@@ -2,6 +2,16 @@
 
 Reference [12 demos](https://x.com/nagi_aiwatch/status/2137854143179989061). Use original ShapeScript and engine code. Check attribution and licenses per upstream before importing code. Keep simulation, baking and rendering on the client. MCP stores and validates source and metadata.
 
+## Status in 8.95.0 development
+
+Twelve pinned public presets. ImpactBloom coordinates light, geometry,
+smoke and sparks from one recorded impact. Start and duration bound the
+whole instance. The impact site is still supplied by the author.
+[Countercurrents](scripts/experimental/fluid/README.md) runs a bounded
+2D WebGPU solver with checkpoint replay and raw frame export. It is a
+standalone experiment. Connecting its output to ShapeScript and testing
+obstacles in three dimensions remain open.
+
 ## Status in 8.94.0 development
 
 Nine public parts now include lightning, flame and splash. Pinned imports passed on 8.91.

@@ -1,3 +1,6 @@
+import { lightAt } from "../src/shapescript/stage";
+import { volumeClock } from "../src/display/volumeTime";
+import { animationOf, seekPose } from "../src/shapescript/pose";
 import { it } from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
@@ -153,4 +156,62 @@ it("keeps compound lights local and rejects unrelated content and out of range p
     () => buildScene(beacon + "effect Beacon { position 0 9999 0 }"),
     /translated/,
   );
+});
+
+it("activates the full effect on a recorded impact, including after rewind", () => {
+  const root = buildScene(
+    `physics {
+ start 2
+ duration 2
+ gravity 0
+ ball {
+ name "pea"
+ position -3 0 0
+ velocity 2 0 0
+ }
+ box { name "bell" }
+}
+` +
+      beacon +
+      `effect Beacon {
+ start impactTime("pea" "bell")
+ duration 1.25
+ delay .25
+}`,
+  );
+  try {
+    const info = sceneInfoOf(root);
+    const light = info?.lights?.[0];
+    const mist = info?.volumes?.[0];
+    const sparks = particlesOf(root)?.object.children[0];
+    const core = root.children.find((c) => c instanceof THREE.Mesh);
+    assert.ok(light && mist && sparks instanceof THREE.Points && core);
+    assert.equal(animationOf(root)?.duration, 4.25);
+    assert.deepEqual(info?.particles?.[0]?.bursts, [3.25]);
+    for (const t of [0, 2.999, 3, 3.5, 4.25, 3.5, 0]) {
+      seekPose(root, t);
+      const active = t >= 3 && t < 4.25;
+      assert.equal(sparks.visible, active);
+      assert.equal(core.visible, active);
+      assert.equal(lightAt(light, t).intensity, active ? 3 : 0);
+      assert.equal(volumeClock(mist, t), active ? t - 3 : -1);
+      if (active) assert.equal(sparks.material.uniforms.time.value, t - 3);
+    }
+  } finally {
+    disposeObject3D(root);
+  }
+});
+it("rejects incomplete and invalid windows", () => {
+  for (const settings of [
+    "start 1",
+    "duration 0",
+    "duration -1",
+    "start -1\n duration 1",
+    "start 99999\n duration 2",
+    "duration 3\n duration 1",
+  ]) {
+    assert.throws(() =>
+      buildScene(beacon + "effect Beacon { " + settings + " }"),
+    );
+  }
 });

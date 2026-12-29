@@ -354,6 +354,8 @@ export function cameraAt(
 /** A light as it is at `time` (seconds): the light itself where it has no
  *  keys and follows nothing. */
 export function lightAt(light: ScriptLight, time: number): ScriptLight {
+  if (light.window && (time < light.window.start || time >= light.window.end))
+    return { ...light, intensity: 0 };
   const { stage } = light;
   if (!stage) return light;
   const at = (channel: StageChannel | undefined): number[] | undefined =>

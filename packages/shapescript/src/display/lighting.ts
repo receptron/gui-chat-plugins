@@ -805,10 +805,10 @@ export function createViewerLighting(
       clearShadows();
       unscript();
       for (const light of lights ?? []) {
-        const made = lightOf(light, largest);
+        const made = lightOf(lightAt(light, 0), largest);
         scripted.push(made);
         if (light.shadowMap) frames.set(made, light.shadowMap);
-        if (light.stage) staged.push({ made, light });
+        if (light.stage || light.window) staged.push({ made, light });
       }
       if (scripted.length > 0) scene.add(...scripted);
       scriptShadows();

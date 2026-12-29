@@ -1,3 +1,4 @@
+import { volumeClock, sameVolumeWindows } from "./volumeTime";
 import * as T from "three";
 import type { VolumeSpec } from "../shapescript/types";
 import { createVolumeCache } from "./volumeCache";
@@ -171,7 +172,7 @@ export function createVolumeRenderer(
     put("g", v.anisotropy);
     put("detail", [v.noiseScale, v.falloff, v.seed * 0.193]);
     put("sigma", isCloud(v) && !v.glsl ? scale / v.size[1] : v.density);
-    put("clock", Math.min(time, v.duration));
+    put("clock", volumeClock(v, time));
     if (!isCloud(v)) return;
     const maps = cache.get(v);
     u.flowNoise = { value: maps.flowNoise };
@@ -249,7 +250,7 @@ export function createVolumeRenderer(
         camera.projectionMatrix,
         camera.matrixWorldInverse,
       );
-      const visible = visibleVolumes(volumes, camera, currentClip);
+      const visible = visibleVolumes(volumes, camera, currentClip, time);
       if (!visible.length) {
         if (!reflection) lastTime = undefined;
         return input;
@@ -270,7 +271,8 @@ export function createVolumeRenderer(
         previousTime !== undefined &&
         previousTime === lastTime &&
         time > previousTime &&
-        time - previousTime < 0.2;
+        time - previousTime < 0.2 &&
+        sameVolumeWindows(volumes, previousTime, time);
       if (!reflection) {
         if (!consecutive) {
           slow = 0;

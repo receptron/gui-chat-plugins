@@ -1517,7 +1517,7 @@ with subtype `effect`. Give `share_shapescript` the part
 Use glow, stars or confetti. Keep follow targets and trails outside the effect.
 From 8.94.0, add static primitives, a volume with position and size, or a
 point light with position and finite falloff range. The instance translates
-all components. Delay shifts particle bursts only.
+all components. Delay shifts particle bursts only. From 8.95, add duration and optional start on separate lines of an effect instance to time the entire group. Use a number or impactTime after physics for start.
 
 ```shapescript
 export define Blast effect {

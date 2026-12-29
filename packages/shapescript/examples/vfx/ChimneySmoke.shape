@@ -1,0 +1,160 @@
+// ChimneySmoke. At default size place the centre 2 units above the outlet.
+// params are horizontal drift, rise speed, initial radius and widening rate.
+// Keep wind zero to pin the source. The plume travels inside the box.
+export define ChimneySmoke volume {
+ type smoke
+ size 5 4 3
+ wind 0 0 0
+ color .92 .81 .79
+ density 3
+ seed 37
+ duration 10
+ quality high
+ params .36 .72 .115 .145
+ glsl "float densityAt(vec3 p, vec3 uvw, vec3 size, vec4 params, float time, float seed) {
+  float h = size.y*uvw.y;
+  float t = h-time*params.y;
+  float a = 3.9*t+.27*seed;
+  float drift = h*(.52+.48*uvw.y);
+  vec2 bend = vec2(params.x*drift+.12*sin(a)*sqrt(h),.13*sin(a*.74)*sqrt(h));
+  vec2 q = p.xz-bend;
+  vec3 f = vec3(q.x,t,q.y)+.35*seed;
+  float w = params.z+h*params.w*(.91+.22*sin(5.0*t));
+  vec2 r = q+w*.71*vec2(fbm(f*2.4)-.5,fbm(f.yzx*2.7)-.5);
+  float d = length(r)/max(.001,w);
+  float textureValue = fbm(f*3.5+.31*sin(f.zxy*6.0));
+  float veil = 1.0-smoothstep(.49,.99,uvw.y);
+  float mist = smoothstep(.17,.77,textureValue+.29-.51*d);
+  return mist*veil*(1.0-smoothstep(.58,1.26,d));
+ }"
+}
+volume ChimneySmoke {
+ position -1.24 2.59 0
+}
+camera {
+ position 0 1.74 8.4
+ target 0 1.56 0
+ fov .219
+}
+sky {
+ sun -.22 .012 -.99
+ horizon .78 .29 .15
+ mid .101 .066 .20
+ midHeight .16
+ zenith .011 .021 .124
+ stars .28
+}
+postprocess {
+ tone aces
+ exposure .91
+ bloom .31
+ threshold .85
+ radius .46
+ samples 4
+ vignette .2
+}
+light { color .5 .51 .85 .73 }
+light {
+ orientation 0 .89 .06
+ color 1 .4 .16 2
+}
+detail 12
+for j in 0 to 2 {
+ for i in 0 to 24 {
+  sphere {
+   position i*2.6-32 -6.7 -33+j*7
+   size 12 12+2.6*sin(i*.66+j)+2*rnd 7
+   color .041-.014*j .045-.012*j .11-.027*j
+  }
+ }
+}
+define Cabin {
+ cube {
+  position 0 -.83 0
+  size 2 2 1.8
+  color .14 .077 .062
+ }
+ for s in (-1 1) {
+  cube {
+   position s*.57 .42 0
+   size 1.42 .14 2.16
+   orientation s*.192 0 0
+   color .037 .042 .08
+  }
+  cube {
+   position s*.57 .493 0
+   size 1.41 .05 2.14
+   orientation s*.192 0 0
+   color .33 .38 .54
+  }
+  for j in (0 1) {
+   cube {
+    position s*.49 -.17-j*.72 .91
+    size .36 .44 .04
+    color 0 0 0
+    glow 2.6 1.04 .18
+   }
+   color .025 .02 .044
+   cube {
+    position s*.49 -.17-j*.72 .95
+    size .034 .46 .03
+   }
+   cube {
+    position s*.49 -.17-j*.72 .95
+    size .39 .034 .03
+   }
+  }
+ }
+ cube {
+  position 0 .262 0
+  size .8 .8 1.78
+  orientation .25 0 0
+  color .13 .08 .057
+ }
+}
+for j in 0 to 2 {
+ for i in 0 to 10 {
+  Cabin {
+   position i*2.8-14+j .12+rnd*.95-j*.48 -13+j*4
+   size .73+rnd*.45
+   orientation 0 rnd*.23-.1 0
+  }
+ }
+}
+for i in 0 to 60 {
+ define x 16*rnd-8
+ define h 1+2.3*rnd
+ for j in (0 1 2) {
+  cone {
+   position x -1.18+h*j*.15 -3
+   size .95-j*.18 h*.81 .95-j*.18
+   color .006 .021 .024
+  }
+ }
+}
+group {
+ position -1.24 0 0
+ for j in 0 to 8 {
+  cube {
+   position 0 .49-j*.15 0
+   size .6 .145 .54
+   color .241 .075 .04
+  }
+  cube {
+   position .125-.25*(j%2) .49-j*.15 .27
+   size .013 .15 .01
+   color .018 .015 .01
+  }
+ }
+ cube {
+  position 0 .57 0
+  size .78 .13 .7
+  color .084 .044 .051
+ }
+}
+cube {
+ position -1.98 -1.46 .1
+ size 8 1.65 4
+ orientation -.038 0 0
+ color .31 .35 .52
+}

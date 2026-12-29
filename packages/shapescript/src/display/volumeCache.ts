@@ -1,3 +1,4 @@
+import { volumeClock } from "./volumeTime";
 import * as T from "three";
 import type { VolumeSpec } from "../shapescript/types";
 import { createCloudField, cloudNoise, fieldSize } from "./cloudField";
@@ -55,7 +56,16 @@ export function planCloudCache(
     if (!v.glsl && !first.has(v.type)) first.set(v.type, v);
   function reserve(v: VolumeSpec) {
     const key = v.glsl
-      ? JSON.stringify([v.glsl, v.seed, v.params, v.size, v.wind, v.duration])
+      ? JSON.stringify([
+          v.glsl,
+          v.seed,
+          v.params,
+          v.size,
+          v.wind,
+          v.duration,
+          v.window?.start,
+          v.window?.end,
+        ])
       : [v.type, v.seed, v.coverage, v.erosion].join("/");
     const field = fields.get(key) ?? {
       key,
@@ -209,7 +219,7 @@ export function createVolumeCache(
       texture: target.texture,
       update(seconds, input) {
         if (input && shader.uniforms.field) shader.uniforms.field.value = input;
-        const t = moving ? Math.min(seconds, source.duration) : 0;
+        const t = moving ? volumeClock(source, seconds) : 0;
         if (t === last) return;
         if (shader.uniforms.clock0) shader.uniforms.clock0.value = t;
         for (let z = 0; z < n; z++) {
