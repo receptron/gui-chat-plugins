@@ -21,6 +21,8 @@ export interface Postprocess extends ExposureTrack {
   rackOn?: string;
   aperture?: number;
   fog?: number;
+  /** Extinction per unit length and surface height in world coordinates. */
+  waterFog?: [number, number];
   fogColor?: [number, number, number];
   rays?: number;
   rayOrigin?: [number, number];
@@ -346,6 +348,35 @@ void main(){
  }
  sum/=max(1.,total);
  gl_FragColor=vec4(c.rgb*sum.a+sum.rgb*sqrt(max(c.rgb,vec3(0.))),c.a);
+}`;
+// Signed height of a view-space point relative to the horizontal water plane.
+// Both backends use the camera matrix from the current scene draw.
+export function waterPlaneAt(
+  out: THREE.Vector4,
+  camera: THREE.Camera,
+  level: number,
+) {
+  return out
+    .set(0, 1, 0, -level)
+    .applyMatrix4(waterMatrix.copy(camera.matrixWorld).transpose());
+}
+const waterMatrix = new THREE.Matrix4();
+const waterShader = `
+varying vec2 coord;
+uniform sampler2D src,depthMap;
+uniform mat4 inverseProjection;
+uniform vec4 waterPlane;
+uniform vec3 tint;
+uniform float density;
+void main(){
+  vec4 c=texture2D(src,coord);
+  vec4 v=inverseProjection*vec4(coord*2.-1.,texture2D(depthMap,coord).r*2.-1.,1.);
+  vec3 ray=v.xyz/max(v.w,1e-9);
+  float eye=waterPlane.w, endY=eye+dot(ray,waterPlane.xyz);
+  float lower=min(eye,endY), upper=max(eye,endY);
+  float wet=upper<0.?1.:clamp(-lower/max(upper-lower,1e-9),0.,1.);
+  float fade=exp(-density*length(ray)*wet);
+  gl_FragColor=vec4(mix(tint*c.a,c.rgb,fade),c.a);
 }`;
 const outputShader = `
 varying vec2 coord;
@@ -686,7 +717,13 @@ export function createPostprocess(
   const weightTAA = options.motionBlur ? 0 : options.temporal;
   hdr.samples = options.samples === 4 ? 4 : 0;
   const indirect = Boolean(options.ao || options.bounce);
-  const depth = Boolean(options.aperture || indirect || volume || weightTAA);
+  const depth = Boolean(
+    options.waterFog?.[0] ||
+    options.aperture ||
+    indirect ||
+    volume ||
+    weightTAA,
+  );
   const focus = { value: options.focus ?? 1 };
   const fog = options.fog
     ? new THREE.FogExp2(
@@ -782,6 +819,31 @@ export function createPostprocess(
   }
   const dof =
     options.aperture && hdr.depthTexture ? makeLens(hdr.depthTexture) : [];
+  const waterPlane = new THREE.Vector4();
+  if (options.waterFog?.[0]) {
+    dof.unshift({
+      to: target(),
+      shader: new THREE.ShaderMaterial({
+        vertexShader,
+        fragmentShader: waterShader,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+        uniforms: {
+          src,
+          depthMap: { value: hdr.depthTexture },
+          inverseProjection: { value: inverseProjection },
+          density: { value: options.waterFog[0] },
+          waterPlane: { value: waterPlane },
+          tint: {
+            value: new THREE.Color(
+              ...(options.fogColor ?? ([0.01, 0.19, 0.25] as const)),
+            ),
+          },
+        },
+      }),
+    });
+  }
   if (indirect)
     dof.unshift(
       {
@@ -940,6 +1002,8 @@ export function createPostprocess(
         }
         // The depth and the projection are the last sample's: the frame's own.
         inverseProjection.copy(camera.projectionMatrixInverse);
+        if (options.waterFog?.[0])
+          waterPlaneAt(waterPlane, camera, options.waterFog[1]);
         base.value = image.texture;
         for (const { to, shader } of dof) {
           quad.material = shader;

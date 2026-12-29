@@ -256,6 +256,7 @@ export type SceneNode =
   | {
       type: "nature";
       effectInstance?: ParticlesLine[];
+      effectPhase?: EffectWindow;
       kind: import("./nature").NatureKind | "volume";
       surface?: SceneNode[];
       boundary?: Expression[];
@@ -296,6 +297,7 @@ export type SceneNode =
 
 export interface ShapeNode {
   effectInstance?: ParticlesLine[];
+  effectPhase?: EffectWindow;
   type: "shape";
   primitive: ShapePrimitive;
   properties: ShapeProperties;
@@ -703,6 +705,7 @@ export interface CameraNode {
 export interface LightNode {
   type: "light";
   effectInstance?: ParticlesLine[];
+  effectPhase?: EffectWindow;
   line?: number;
   fields: SceneField[];
   unread?: string;
@@ -784,6 +787,7 @@ export interface DialogueLineNode {
 export interface ParticlesNode {
   /** Shared by the emitters of one compound invocation. */
   instance?: ParticlesLine[];
+  effectPhase?: EffectWindow;
   type: "particles";
   line?: number;
   kind: string;

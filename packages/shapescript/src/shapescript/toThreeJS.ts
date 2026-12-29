@@ -2894,7 +2894,7 @@ export class Converter {
         );
         const window =
           node.effectInstance &&
-          this.effectSettings(node.effectInstance).window;
+          this.effectWindow(node.effectInstance, node.effectPhase);
         if (object && window)
           this.naturalEffects.push({
             end: window.end,
@@ -3117,7 +3117,10 @@ export class Converter {
           const before = this.lights.length;
           this.handleLight(node);
           const light = this.lights[before];
-          const window = this.effectSettings(node.effectInstance).window;
+          const window = this.effectWindow(
+            node.effectInstance,
+            node.effectPhase,
+          );
           if (light && window) light.window = window;
           if (!light?.range)
             throw Error(
@@ -3175,7 +3178,7 @@ export class Converter {
             if (node.kind === "clouds") this.atmosphere ??= new Atmosphere();
             const window =
               node.effectInstance &&
-              this.effectSettings(node.effectInstance).window;
+              this.effectWindow(node.effectInstance, node.effectPhase);
             if (window) spec.window = window;
             this.volumes.push(spec);
           } catch (error) {
@@ -3494,6 +3497,20 @@ export class Converter {
                 where + " rackFocus needs start, end and final distance",
               );
             fx.rackFocus = [start, end, distance];
+          } else if (name === "waterfog") {
+            const pair = this.fieldNumbers(name, value, 2);
+            const [density, level] = pair;
+            if (
+              pair.length !== 2 ||
+              density === undefined ||
+              level === undefined ||
+              !(density >= 0 && density <= 100 && Math.abs(level) <= 1e6)
+            )
+              throw Error(
+                where +
+                  " waterFog needs density 0..100 and surface Y within ±1000000",
+              );
+            fx.waterFog = [density, level];
           } else if (name === "fogcolor" || name === "rayorigin") {
             const count = name === "fogcolor" ? 3 : 2;
             const values = this.fieldNumbers(name, value, count);
@@ -5886,6 +5903,7 @@ export class Converter {
     });
   }
 
+  private compoundEnd = 0;
   private readonly compoundSettings = new WeakMap<
     NonNullable<ParticlesNode["instance"]>,
     { offset: number[]; delay: number; window?: EffectWindow }
@@ -5922,6 +5940,7 @@ export class Converter {
             "Effect duration must be positive and end by 100000 seconds",
           );
         settings.window = { start, end: start + duration };
+        this.compoundEnd = Math.max(this.compoundEnd, settings.window.end);
       }
       this.compoundSettings.set(instance, settings);
     }
@@ -5933,6 +5952,23 @@ export class Converter {
       return result;
     };
     return { delay: settings.delay, translate, window: settings.window };
+  }
+
+  // All components share one evaluated invocation (including random offsets).
+  // Only the local clock varies between phases.
+  private effectWindow(instance: ParticlesLine[], phase?: EffectWindow) {
+    const outer = this.effectSettings(instance).window;
+    if (!phase) return outer;
+    const origin = outer?.start ?? 0;
+    const start = origin + phase.start;
+    const end = origin + phase.end;
+    if (
+      end > 100000 ||
+      (outer && (end > outer.end + 1e-9 || start >= outer.end)) ||
+      !(end > start)
+    )
+      throw Error("Effect phase exceeds the instance duration or timeline");
+    return { start, end: Math.min(end, outer?.end ?? end) };
   }
 
   private effectPosition(
@@ -6083,6 +6119,17 @@ export class Converter {
               "needs amplitude 0..100, optional frequency (0..1000] and drift -100..100",
             );
           draft.noise = [amount, frequency, speed];
+        } else if (kind === "glow" && name === "morphsurface") {
+          const [target, weight, ...extra] = values;
+          if (
+            target?.type !== "string" ||
+            !target.value.trim() ||
+            !weight ||
+            extra.length
+          )
+            throw said("needs a quoted target name and a blend weight");
+          particleFormula([weight], 1);
+          draft.morphSurface = { target: target.value, weight };
         } else if (glow && name === "morph") {
           particleFormula(values, 4);
           draft.morph = values;
@@ -6183,7 +6230,7 @@ export class Converter {
         else
           throw said(
             glow
-              ? "is not a glow or trail option. Use rate or burst and count, seed, position, emitter, radius, area, surface, follow, motion position, morph, velocity, speed, gravity, wind, drag, vortex, attraction, bakedShadow (glow bursts), curlFlow, forceField, forceField3D, life, scale, brightness, noise, fade, blend or color"
+              ? "is not a glow or trail option. Use rate or burst and count, seed, position, emitter, radius, area, surface, follow, motion position, morph, morphSurface (glow), velocity, speed, gravity, wind, drag, vortex, attraction, bakedShadow (glow bursts), curlFlow, forceField, forceField3D, life, scale, brightness, noise, fade, blend or color"
               : "is not a line of it: it takes burst, count, seed, position, area, velocity, speed, gravity, wind, drag, spin, forceField, forceField3D, life, scale, floor and color",
           );
       }
@@ -6208,6 +6255,10 @@ export class Converter {
         ].some((key) => seen.has(key))
       )
         draft.speed = 1.2;
+      if (draft.morphSurface && (!draft.surface || draft.morph))
+        throw refuse(
+          "morphSurface requires surface and cannot combine with morph",
+        );
       if (draft.bakedShadow && draft.rate)
         throw refuse("bakedShadow needs bursts, remove rate");
       if (kind === "trail" && !draft.follow)
@@ -6230,7 +6281,8 @@ export class Converter {
     let delay = 0;
     if (node.instance) {
       const settings = this.effectSettings(node.instance);
-      if (settings.window) draft.window = settings.window;
+      const window = this.effectWindow(node.instance, node.effectPhase);
+      if (window) draft.window = window;
       delay = settings.delay;
       const translate = settings.translate;
       draft.position = draft.position.map(
@@ -8274,6 +8326,7 @@ export class Converter {
       for (const event of state.imprint.events)
         this.imprintEnd = Math.max(
           this.imprintEnd,
+          this.compoundEnd,
           event.start + state.imprint.response[3],
         );
     }
@@ -14010,6 +14063,8 @@ export class Converter {
     // Volumes read the timeline directly and need no per-volume seek handlers.
     const titlesEnd = Math.max(
       this.imprintEnd,
+      this.compoundEnd,
+      ...this.lights.map((light) => light.window?.end ?? 0),
       ...this.contactJobs.map((job) => job.duration),
       this.volumes.reduce(
         (end, v) => Math.max(end, v.window?.end ?? v.duration),

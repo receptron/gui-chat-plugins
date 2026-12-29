@@ -317,3 +317,59 @@ particles Swirl {
       /morph|particle motion/,
     );
 });
+
+const morphPair = `cube {
+ name "from"
+ size 2
+}
+cube {
+ name "to"
+ size 2
+ position 4 1 0
+}
+particles glow {
+ surface "from"
+ count 4096
+ seed 78
+ life 6
+ morphSurface "to" (.5-.5*cos(time*pi/3))
+}`;
+
+it("matches seeded surfaces by spatial rank without changing the source draws", () => {
+  const root = model(morphPair);
+  const { geometry, material } = points(root);
+  const { position: p, morphEnd: t } = geometry.attributes;
+  const plain = points(model(morphPair.replace(/ morphSurface.*/, "")));
+  assert.deepEqual(p.array, plain.geometry.attributes.position.array);
+  assert.equal(plain.geometry.attributes.morphEnd, undefined);
+  assert.match(material.vertexShader, /mix\(p,morphEnd,clamp/);
+  let error = 0;
+  for (let i = 0; i < t.count; i++) {
+    const x = t.getX(i) - 4,
+      y = t.getY(i) - 1,
+      z = t.getZ(i);
+    assert.equal(Math.max(Math.abs(x), Math.abs(y), Math.abs(z)), 1);
+    error += (x - p.getX(i)) ** 2 + (y - p.getY(i)) ** 2 + (z - p.getZ(i)) ** 2;
+  }
+  // Randomly paired points on unit cubes have mean squared distance ~3.33.
+  assert.ok(error / t.count < 0.6);
+  seekPose(root, 5);
+  seekPose(root, 0.2);
+  assert.deepEqual(
+    t.array,
+    points(model(morphPair)).geometry.attributes.morphEnd.array,
+  );
+});
+it("requires both mesh endpoints and exactly one valid blend expression", () => {
+  for (const script of [
+    morphPair.replace('surface "from"', ""),
+    morphPair.replace('morphSurface "to"', 'morphSurface "missing"'),
+    morphPair.replace('morphSurface "to"', 'morphSurface "to" 2'),
+    morphPair.replace('morphSurface "to"', 'morphSurface "to" bad'),
+    morphPair.replace('morphSurface "to"', 'morph 0 1 2 3\n morphSurface "to"'),
+  ])
+    assert.throws(
+      () => model(script),
+      /morphSurface|morphsurface|particle motion|cannot find/,
+    );
+});

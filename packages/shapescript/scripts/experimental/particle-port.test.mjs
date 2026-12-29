@@ -45,3 +45,35 @@ particles glow {
   assert.deepEqual(calls[3], calls[0]);
   update.dispose();
 });
+
+test("carries the matched surface into both instanced and compute ports", () => {
+  for (const compute of [false, true]) {
+    const root = astToThreeJS(
+      parseShapeScript(`sphere { name "a" }
+ torus { name "b" }
+ particles glow {
+ count 64
+ surface "a"
+ morphSurface "b" (.5-.5*cos(time*pi/3))
+ }`),
+    );
+    const particles = particlesOf(root).object;
+    const target = particles.children[0].geometry.getAttribute("morphEnd");
+    const update = portParticles(particles, {
+      draftOf: glowDraftOf,
+      renderer: compute ? { compute: () => {} } : undefined,
+    });
+    assert.deepEqual(update.unsupported, []);
+    update();
+    const attr = update.meshes[0].geometry.getAttribute(
+      compute ? "storage_morphEnd" : "morphEnd",
+    );
+    assert.equal(attr.count, target.count);
+    for (let i = 0; i < attr.count; i++) {
+      assert.equal(attr.getX(i), target.getX(i));
+      assert.equal(attr.getY(i), target.getY(i));
+      assert.equal(attr.getZ(i), target.getZ(i));
+    }
+    update.dispose();
+  }
+});

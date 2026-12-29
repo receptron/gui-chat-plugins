@@ -160,13 +160,21 @@ assert.ok(luma(mean(plain, ...CORNER)) > 60, "the background is drawn");
 // Defaults, zeros and the neutral look are the block without them.
 const defaults = await draw(
   "defaults",
-  " painterly 0\n grain 0\n vignette 0\n contrast 1\n saturation 1\n look neutral",
+  " waterFog 0 3\n painterly 0\n grain 0\n vignette 0\n contrast 1\n saturation 1\n look neutral",
 );
 assert.equal(
   defaults.base64,
   plain.base64,
   "default fields change the picture",
 );
+
+// At the waterline only the lower half of the view is submerged.
+// Sample the same grey background at equal distances on either side.
+const submerged = await draw("water", " waterFog .8 0\n fogColor 0 0 0");
+assert.ok(
+  Math.abs(luma(mean(plain, 0.1, 0.1)) - luma(mean(submerged, 0.1, 0.1))) < 1,
+);
+assert.ok(luma(mean(submerged, 0.1, 0.9)) < 0.1 * luma(mean(plain, 0.1, 0.9)));
 
 // Vignette: the corner darkens, the centre does not.
 const vignette = await draw("vignette", " vignette 0.8");

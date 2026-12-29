@@ -215,3 +215,67 @@ it("rejects incomplete and invalid windows", () => {
     );
   }
 });
+
+const stages = `export define Staged effect {
+ phase .5 .75 {
+  particles glow { count 42 }
+  sphere { size .3 }
+ }
+ phase 1 .5 {
+  light {
+   position 0 0 0
+   falloff 2 3
+   color 1 .1 .3 4
+  }
+ }
+}
+`;
+it("seeks overlapping phases relative to each invocation and keeps trailing silence", () => {
+  const root = buildScene(
+    stages +
+      `effect Staged {
+ start 2
+ duration 3
+}
+effect Staged {}`,
+  );
+  try {
+    const info = sceneInfoOf(root);
+    assert.equal(animationOf(root)?.duration, 5);
+    assert.deepEqual(
+      info?.particles?.map((p) => p.bursts),
+      [[2.5], [0.5]],
+    );
+    const light = info?.lights?.[0];
+    const points = particlesOf(root)?.object.children[0];
+    const core = root.children.find((c) => c instanceof THREE.Mesh);
+    assert.ok(light && points && core);
+    for (const t of [0, 2.5, 3, 3.25, 3.5, 4, 3, 0]) {
+      assert.equal(lightAt(light, t).intensity, t >= 3 && t < 3.5 ? 4 : 0);
+      seekPose(root, t);
+      assert.equal(points.visible, t >= 2.5 && t < 3.25);
+      assert.equal(core.visible, points.visible);
+    }
+  } finally {
+    disposeObject3D(root);
+  }
+});
+it("rejects empty, nested, invalid and overflowing effect phases", () => {
+  for (const line of [
+    "phase 1 0 { sphere {} }",
+    "phase 1 1 {}",
+    "phase -1 2 { sphere {} }",
+    "phase 1 2 { phase 0 1 { sphere {} } }",
+    "phase 0 1 { camera {} }",
+    "phase 1 1 { ",
+  ])
+    assert.throws(() =>
+      parseShapeScript(
+        "define Bad effect { particles glow {}\n" + line + "\n}",
+      ),
+    );
+  assert.throws(
+    () => buildScene(stages + "effect Staged { duration 1.3 }"),
+    /phase exceeds/,
+  );
+});

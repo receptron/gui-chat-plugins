@@ -2,6 +2,14 @@
 
 Reference [12 demos](https://x.com/nagi_aiwatch/status/2137854143179989061). Use original ShapeScript and engine code. Check attribution and licenses per upstream before importing code. Keep simulation, baking and rendering on the client. MCP stores and validates source and metadata.
 
+## Status in 8.102.0 development
+
+[Afterglow, ShapeDrift, BlueDepth and ShatterGlass](examples/vfx/README.md)
+cover overlapping effect phases, mesh correspondence by spatial rank,
+underwater extinction from depth and local fracture of rectangular slabs.
+Open questions include matching animated surfaces, resolving transparent
+layers below waves and splitting arbitrary solids. No server simulation.
+
 ## Status in 8.101.0 development
 
 Item 5 now has four independent [studies](examples/vfx/README.md).

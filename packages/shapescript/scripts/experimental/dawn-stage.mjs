@@ -199,6 +199,7 @@ export async function openStage({
     const supported = [
       "fog",
       "fogColor",
+      "waterFog",
       "samples",
       "tone",
       "exposure",

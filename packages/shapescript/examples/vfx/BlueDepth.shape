@@ -1,0 +1,101 @@
+// A dive between the columns of a drowned sanctuary.
+background .22 .81 1
+camera {
+ ease curve
+ key 0 position -1.2 -2.05 7 target .6 -1.8 -4 fov .23
+ key 3 position .15 -2.9 4 target 0 -1.35 -4 fov .25
+ key 6 position 1.05 -2.2 .6 target -.42 -1.6 -6 fov .23
+}
+postprocess {
+ waterFog .145 0
+ fogColor .005 .082 .145
+ tone aces
+ exposure 1.03
+ bloom .54
+ threshold .67
+ radius .5
+}
+light { color .22 .66 .88 .62 }
+light {
+ orientation 0 -.62 .36
+ color .52 .93 1 2.4
+}
+surface {
+ size 68 68
+ color .018 .2 .25
+ refraction .94
+ underwater 1
+ absorption .04 .012 .003
+ roughness .33
+ amplitude .16
+ speed .8
+ duration 6
+}
+color .21 .31 .29
+cube {
+ position 0 -5.1 -6
+ size 50 .2 50
+}
+detail 16
+for i in 0 to 7 {
+ for s in (-1 1) {
+  group {
+   position s*3 -5 4-3.5*i
+   for q in ((.18 1.35 .36) (.48 1.07 .26) (.72 .96 .24) (3.16 .79 4.8) (5.58 .91 .26) (5.78 1.05 .14)) {
+    cylinder {
+     position 0 q.x 0
+     size q.y q.z q.y
+    }
+   }
+   for j in 0 to 11 {
+    cylinder {
+     position .4*cos(j*pi/6) 3.16 .4*sin(j*pi/6)
+     size .108 4.65 .108
+    }
+   }
+  }
+ }
+}
+for i in 0 to 84 {
+ sphere {
+  position (2.4+6*rnd)*(1-2*(i%2)) -4.89 7-25*rnd
+  size 1+rnd rnd*.85 1.2
+ }
+}
+for i in 0 to 9 {
+ define x 1.63*cos(i*2.52)
+ define y -2.3+.77*sin(i*1.9)
+ define z 1-i*1.32
+ animate {
+  duration 6
+  steps 120
+  motion position x+.25*sin(time*1.1+i) y+.21*cos(time*2.4+i)+time*.09 z
+  color 1 .33 .06
+  glow 3.8 .73 .125
+  sphere {
+   size .63 .415 .63
+  }
+  glow 1.3 .34 .07
+  for k in 0 to 7 {
+   define a k*pi/4
+   tube {
+    sides 4
+    for j in 0 to 10 {
+     point .245*cos(a)+.054*sin(j*.8+k) -.09*j .245*sin(a)+.041*cos(j*.6+k) radius .014-.001*j
+    }
+   }
+  }
+ }
+}
+particles glow {
+ count 1600
+ position 0 -2.54 -4
+ area 11 4.4 19
+ life 6
+ fade 0
+ seed 46
+ scale .009 .028
+ brightness .28 .86
+ color .31 .88 1
+ motion position .1*sin(i+time) .14*time .2*cos(i+time)
+}

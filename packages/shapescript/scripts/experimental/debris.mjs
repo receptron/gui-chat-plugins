@@ -129,6 +129,30 @@ export function bakeDebris(config = {}) {
     world.addBody(body);
     return { body, rotation: [0, 0, 0], poses: [] };
   });
+  return replayDebris(world, blocks, { fps, ticks, mode }, (i) => {
+    const color = [
+      ".024 .088 .14",
+      ".037 .14 .22",
+      ".066 .205 .27",
+      ".026 .106 .19",
+    ][(i * 7 + Math.floor(i / columns)) % 4];
+    return ` color ${color}
+ metallicity .43
+ roughness .32
+ bevel {
+  radius .024
+  cube { size ${vector(size)} }
+ }
+ glow 3 .69 .07
+ cube {
+  size ${vector([w * 0.86, 0.021, d + 0.003])}
+ }`;
+  });
+}
+
+// Bake once, then reorder the same trajectories for reverse or mirrored playback.
+export function replayDebris(world, blocks, { fps, ticks, mode }, geometry) {
+  const mirrored = mode === "mirror";
   const steps = Math.ceil(120 / fps);
   for (let i = 0; i <= ticks; i++) {
     if (i > 0) for (let s = 0; s < steps; s++) world.step(1 / (steps * fps));
@@ -156,25 +180,9 @@ export function bakeDebris(config = {}) {
         : mode === "reverse"
           ? backwards
           : forwards;
-      const color = [
-        ".024 .088 .14",
-        ".037 .14 .22",
-        ".066 .205 .27",
-        ".026 .106 .19",
-      ][(i * 7 + Math.floor(i / columns)) % 4];
       return `animate {
 ${timeline.join("\n")}
- color ${color}
- metallicity .43
- roughness .32
- bevel {
-  radius .024
-  cube { size ${vector(size)} }
- }
- glow 3 .69 .07
- cube {
-  size ${vector([w * 0.86, 0.021, d + 0.003])}
- }
+${geometry(i)}
 }`;
     })
     .join("\n");

@@ -961,9 +961,11 @@ const EFFECT_REPLACES = new Map<string, string[]>([
   ["count", ["rate"]],
   ["burst", ["rate"]],
   ["surface", ["follow", "emitter", "area", "radius"]],
-  ["follow", ["surface"]],
-  ["emitter", ["surface"]],
-  ["area", ["surface"]],
+  ["follow", ["surface", "morphsurface"]],
+  ["emitter", ["surface", "morphsurface"]],
+  ["area", ["surface", "morphsurface"]],
+  ["morph", ["morphsurface"]],
+  ["morphsurface", ["morph"]],
 ]);
 
 /** A definition's lines under a caller's: every line the caller names (a
@@ -3200,14 +3202,50 @@ export class Parser {
         node.emitters = [];
         let cost = 0;
         node.fixtures = [];
+        let phase: { start: number; end: number } | undefined;
+        let phaseCost = 0;
         while (
+          !!phase ||
+          this.isWord(this.current(), "phase") ||
           this.isParticlesBlock(this.current()) ||
           /^(sphere|cube|cylinder|cone|torus|light|volume)$/.test(
             String(this.current().value),
           )
         ) {
+          if (this.isWord(this.current(), "phase")) {
+            const at = this.advance();
+            if (phase) throw refuse("Effect phases cannot nest", at);
+            const start = Number(this.expect(TokenType.NUMBER).value);
+            const duration = Number(this.expect(TokenType.NUMBER).value);
+            const end = start + duration;
+            if (!(start >= 0 && end > start && end <= 100000))
+              throw refuse(
+                "Use phase OFFSET DURATION with a nonnegative offset and positive duration ending by 100000 seconds",
+                at,
+              );
+            this.expect(TokenType.LBRACE);
+            this.skipNewlines();
+            phase = { start, end };
+            phaseCost = ++cost;
+            continue;
+          }
+          if (phase && this.current().type === TokenType.RBRACE) {
+            if (cost === phaseCost)
+              throw refuse("Empty effect phase", this.current());
+            this.advance();
+            phase = undefined;
+            this.expectEndOfStatement();
+            this.skipNewlines();
+            continue;
+          }
           if (!this.isParticlesBlock(this.current())) {
             const at = this.current();
+            if (
+              !/^(sphere|cube|cylinder|cone|torus|light|volume)$/.test(
+                String(at.value),
+              )
+            )
+              throw refuse("Unsupported effect phase component", at);
             if (this.peek().type !== TokenType.LBRACE)
               throw refuse("Use a literal block inside an effect", at);
             const child = this.parseStatementLine();
@@ -3261,6 +3299,7 @@ export class Parser {
             } else throw refuse("Unsupported effect component", at);
             if (cost > MAX_EFFECT_LINES)
               throw refuse("Too many effect fields", at);
+            if (phase) child.effectPhase = phase;
             node.fixtures.push(child);
             this.skipNewlines();
             continue;
@@ -3269,7 +3308,10 @@ export class Parser {
           if (
             !["glow", "stars", "confetti"].includes(emitter.kind) ||
             emitter.lines.some(
-              (l) => l.name === "surface" || l.name === "follow",
+              (l) =>
+                l.name === "surface" ||
+                l.name === "morphsurface" ||
+                l.name === "follow",
             )
           )
             throw refuse(
@@ -3282,6 +3324,7 @@ export class Parser {
                 MAX_EFFECT_LINES +
                 " emitter headers and lines",
             );
+          if (phase) emitter.effectPhase = phase;
           node.emitters.push(emitter);
           this.expectEndOfStatement();
           this.skipNewlines();
@@ -4681,7 +4724,7 @@ export class Parser {
       this.advance();
       const unit = name === "burst" ? this.timeUnit(token) : undefined;
       const values = this.scoped(() => {
-        if (name === "morph") {
+        if (name === "morph" || name === "morphsurface") {
           for (const variable of ["i", "time", "age"]) this.bindName(variable);
         } else if (name === "motion") {
           if (

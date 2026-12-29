@@ -31,6 +31,7 @@ for (const name of [
   "FrostRift",
   "TideLace",
   "PhaseGhost",
+  "Afterglow",
   "AshSilk",
   "RollingSurf",
   "WindRibbons",
@@ -70,9 +71,13 @@ for (const name of [
             "PulseLattice",
           ].includes(name)
             ? "material"
-            : ["Starfall", "Whirlpool", "EmberBeacon", "ImpactBloom"].includes(
-                  name,
-                )
+            : [
+                  "Afterglow",
+                  "Starfall",
+                  "Whirlpool",
+                  "EmberBeacon",
+                  "ImpactBloom",
+                ].includes(name)
               ? "effect"
               : name === "RollingSurf"
                 ? "surface"

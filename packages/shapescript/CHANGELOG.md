@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.102.0
+
+Add timed phases to compound effects, particle transitions between two mesh
+surfaces, and depth-based underwater fog. A local experimental baker splits
+a slab into convex shards for reversible playback. See [examples](examples/vfx/README.md).
+
 ## 8.101.0
 
 Add a painterly post effect, seeded cloth tears and an experimental local

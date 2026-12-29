@@ -165,6 +165,12 @@ const groups: Record<string, Entry[]> = {
       "define Dart {\ncube { size .2 .045 .05 }\n}\nswarm Flight {\nmodel Dart\ncount 80\nseed 42\nspawn box(4 4 4)\nduration 8\nbehavior Boids\n}",
     ],
     [
+      "phase",
+      "Mulmo3D 8.102.0+. Group components in a compound effect with a local clock. Literal offset and duration in seconds. Phases can overlap within the instance but cannot nest.",
+      "花火 段階 時間差 fireworks sequence",
+      "define Flash effect {\n phase .5 1 {\n particles glow { count 90 }\n }\n}\neffect Flash {}",
+    ],
+    [
       "effect",
       '8.93+ group particle emitters into one reusable part. Use glow, stars or confetti. Each instance accepts position X Y Z and delay SECONDS on separate lines. From 8.94 add simple static primitives, a volume with position and size, or a point light with position and finite falloff range. Delay shifts particle bursts only. From 8.95 set duration in seconds for the entire effect. Optional start takes scene seconds or impactTime("orb" "wall") after physics. Share with part.kind shader, then search_parts with kind shader and query effect.',
       "複合エフェクト 粒子 火花 パーティクル compound emitters vfx sparks 衝突 impactTime",
@@ -175,6 +181,12 @@ const groups: Record<string, Entry[]> = {
       "Bursts and emitters. Reusable as a part: export define Spray particles glow { ... }, then particles Spray { position 0 1 0 }",
       "粒子 火花 花火 パーティクル sparks fireworks 発光",
       "particles glow { count 80 }",
+    ],
+    [
+      "morphSurface",
+      "Mulmo3D 8.102.0+. On glow particles, pair surface samples from two named opening poses by spatial rank. Supply the target and a weight expression. Incompatible with morph.",
+      "粒子 変形 メッシュ correspondence morph surface",
+      'sphere { name "a"\n opacity 0 }\ntorus { name "b"\n opacity 0 }\nparticles glow {\n surface "a"\n morphSurface "b" (.5-.5*cos(time*pi/3))\n life 6\n count 4000\n}',
     ],
     [
       "morph",
@@ -292,6 +304,12 @@ const groups: Record<string, Entry[]> = {
       "Cast shadows from a light",
       "影 shadows 日陰",
       "light {\norientation 0 .2 .25\nshadow true\n}\nsphere\ncube {\nposition 0 -.55 0\nsize 4 .1 4\n}",
+    ],
+    [
+      "waterFog",
+      "Mulmo3D 8.102.0+. Set density 0 to 100 and world Y waterline on one line in postprocess. Uses fogColor below the plane.",
+      "水中 霞 water fog depth",
+      "postprocess { waterFog .14 0 }\ncamera { position 0 -1 3\n target 0 -1 0 }\nsphere { position 0 -1 0 }",
     ],
     [
       "painterly",

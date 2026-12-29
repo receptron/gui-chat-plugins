@@ -262,7 +262,10 @@ function portBlock(points, draft, renderer) {
   geometry.setIndex(FACES);
   geometry.instanceCount = count;
   /** [ours, the engine's, the engine's version last seen]. */
-  const shared = SHARED.map(([theirs, ours, size]) => {
+  const attributes = draft.morphSurface
+    ? [...SHARED, ["morphEnd", "morphEnd", 3]]
+    : SHARED;
+  const shared = attributes.map(([theirs, ours, size]) => {
     const source = points.geometry.getAttribute(theirs);
     if (!source || source.itemSize !== size || source.count !== count)
       throw Error(`its ${theirs} attribute is not as glow.ts makes it`);
@@ -349,6 +352,14 @@ function portBlock(points, draft, renderer) {
   if (draft.morph) {
     const [weight, x, y, z] = motionNodes(draft.morph, { i, time, age }, 4);
     p = mix(p, vec3(x, y, z), clamp(weight, 0, 1));
+  }
+  if (draft.morphSurface) {
+    const [weight] = motionNodes(
+      [draft.morphSurface.weight],
+      { i, time, age },
+      1,
+    );
+    p = mix(p, input("morphEnd"), clamp(weight, 0, 1));
   }
   // p+=terminal*age+(push-terminal)*((1.-exp(-drag*age))/drag);
   if (push)

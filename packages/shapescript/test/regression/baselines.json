@@ -107,6 +107,36 @@
       "sha256": "47667d72d04a06b1529fbf125dd2dcbc8bd6a8978d54db2c8a5e4b2c62120718",
       "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
     },
+    "vfx/Afterglow": {
+      "times": [0, 2, 4, 6],
+      "sha256": "701b0fb2aecca8ebdbfbf3afc6cf4d52da5e57432203a629d542bf010815570b",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 },
+      "updated": {
+        "from": "293bc93760948f581541e9f4fa0e9d3ca2fe86f2716afb632771419b9949bb73",
+        "changes": [
+          {
+            "time": 0,
+            "changedFraction": 1,
+            "meanAbsoluteError": 0.20630352063664972
+          },
+          {
+            "time": 2,
+            "changedFraction": 0.9994695216049383,
+            "meanAbsoluteError": 0.19972029320987655
+          },
+          {
+            "time": 4,
+            "changedFraction": 0.9997106481481481,
+            "meanAbsoluteError": 0.20136890532962157
+          },
+          {
+            "time": 6,
+            "changedFraction": 1,
+            "meanAbsoluteError": 0.20630352063664972
+          }
+        ]
+      }
+    },
     "vfx/AmberDust": {
       "times": [0, 2, 4, 6],
       "sha256": "1d132f19ae08e4147e72e9dfa2310134f95f533c54bc72f3775bd3d597c2bd52",
@@ -115,6 +145,11 @@
     "vfx/AshSilk": {
       "times": [0, 2, 4, 6],
       "sha256": "926e1fef2507384ccb84ea096a4cc07c26c518f68f7e81a1141dc231ee05bdb4",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
+    "vfx/BlueDepth": {
+      "times": [0, 2, 4, 6],
+      "sha256": "260883e52ec35196ed01071d712d2a6d673ecaa177ac1ffc0f09650c185080a3",
       "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
     },
     "vfx/BrushHarbor": {
@@ -240,6 +275,16 @@
     "vfx/ShadowPearl": {
       "times": [0, 1.3333, 2.6667, 4],
       "sha256": "bbdc6278437c7b0981dc328fde1ae99f604a872c9b7658a4500678f309ae6e3b",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
+    "vfx/ShapeDrift": {
+      "times": [0, 2, 4, 6],
+      "sha256": "ffac1d36107560a680dd29960a15ea9ca504bc01952801e3fd642afe342875f5",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
+    "vfx/ShatterGlass": {
+      "times": [0, 2, 4, 6],
+      "sha256": "b564cb5761af852f6aed6ab9ece4315665e23399f8c467eb0b757bebbb528cc5",
       "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
     },
     "vfx/SparkBurst": {

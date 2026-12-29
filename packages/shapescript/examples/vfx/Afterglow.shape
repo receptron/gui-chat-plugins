@@ -1,0 +1,78 @@
+// One shell with a climbing comet, a short flash and secondary starbursts.
+export define Afterglow effect {
+ phase 0 1.3 {
+  particles glow {
+   count 680
+   life 1.36
+   seed 110
+   scale .012 .044
+   brightness .6 3
+   fade .14
+   motion position (.09*sin(age*6)+.055*sin(i*14)*i/680) (-4.1+age*(4.5-1.04*age)-.0016*i*age) (.025*sin(i))
+   color 1 .24 .03
+   color 1 .77 .33
+  }
+ }
+ phase 1.29 .105 {
+  sphere {
+   size .19
+   glow 12 7 3
+  }
+ }
+ phase 1.29 2.6 {
+  particles glow {
+   count 5120
+   life 2.55
+   scale .015 .047
+   fade .8
+   brightness .85 3
+   seed 921
+   gravity 1.05
+   motion position (1-exp(-2.3*age))*2.36*(1-.009*(i%20))*cos(floor(i/20)*2.4)*sin(floor(i/20)*4.03) (1-exp(-2.3*age))*2.36*(1-.009*(i%20))*sin(floor(i/20)*2.4)*sin(floor(i/20)*4.03) (1-exp(-2.3*age))*2.36*cos(floor(i/20)*4.03)
+   color .07 .37 1
+   color .19 .86 1
+  }
+ }
+ phase 2.04 1.92 {
+  particles glow {
+   count 3200
+   life 1.87
+   scale .017 .051
+   brightness 1.5 4
+   fade .82
+   gravity 1.42
+   seed 81
+   motion position (2.04*cos(floor(i/320)*.62831853)+.45*(1-exp(-4*age))*sin(i*2.4)*cos(i*1.18)) (-.29+2.04*sin(floor(i/320)*.62831853)+.45*(1-exp(-4*age))*cos(i*2.4)) (.55*(1-exp(-4*age))*sin(i*1.18))
+   color 1 .16 .017
+   color 1 .76 .23
+  }
+ }
+}
+sky {
+ sun 0 -1 0
+ horizon .006 .009 .032
+ mid .008 .004 .037
+ midHeight .21
+ zenith .002 .002 .015
+ stars .53
+}
+camera {
+ position 0 -.6 10
+ target 0 -.6 0
+ fov .205
+}
+postprocess {
+ tone aces
+ bloom .78
+ radius .42
+ threshold .6
+}
+effect Afterglow {
+ position -2.56 0 0
+ duration 4
+}
+effect Afterglow {
+ position 2.45 .31 -1
+ start 2
+ duration 4
+}

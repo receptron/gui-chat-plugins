@@ -34,13 +34,14 @@ export interface GlowOptions {
   surface?: string;
   formula?: Expression[];
   morph?: Expression[];
+  morphSurface?: { target: string; weight: Expression };
 }
 
 // Only emit fixed scalar operations and numeric literals. No script text or
 // arbitrary function names enter a shader, and the expression tree is bounded.
 export function particleFormula(
   values: Expression[],
-  arity: 3 | 4 = 3,
+  arity: 1 | 3 | 4 = 3,
 ): string {
   if (arity === 4 && values.length !== 4)
     throw Error("morph needs weight and three target expressions on one line");
@@ -84,6 +85,11 @@ export function particleFormula(
       "particle motion accepts numbers, i, time, age, pi, arithmetic and scalar math functions",
     );
   };
+  if (arity === 1) {
+    if (values.length !== 1 || !values[0])
+      throw Error("morphSurface needs a weight");
+    return scalar(values[0]);
+  }
   return "vec" + arity + "(" + values.map(scalar).join(",") + ")";
 }
 
@@ -204,6 +210,31 @@ vec3 turbulence(vec3 p){
     u.z);
 }`;
 
+// Match equal ranks along normalized Morton curves. Keep source order intact
+// so per-particle color, index, velocity and random draws remain unchanged.
+// Two bounded sorts at construction. Neither renderer searches at seek time.
+function surfaceOrder(attr: THREE.BufferAttribute) {
+  const bounds = new THREE.Box3().setFromBufferAttribute(attr);
+  const span = bounds.getSize(new THREE.Vector3());
+  const spread = (v: number) => {
+    let n = Math.min(1023, Math.max(0, Math.floor(v * 1024)));
+    n = (n | (n << 16)) & 0x030000ff;
+    n = (n | (n << 8)) & 0x0300f00f;
+    n = (n | (n << 4)) & 0x030c30c3;
+    return (n | (n << 2)) & 0x09249249;
+  };
+  const keys = new Uint32Array(attr.count);
+  for (let i = 0; i < attr.count; i++) {
+    const x = spread((attr.getX(i) - bounds.min.x) / (span.x || 1));
+    const y = spread((attr.getY(i) - bounds.min.y) / (span.y || 1));
+    const z = spread((attr.getZ(i) - bounds.min.z) / (span.z || 1));
+    keys[i] = x | (y << 1) | (z << 2);
+  }
+  return Uint32Array.from(keys, (_, i) => i).sort(
+    (a, b) => (keys[a] as number) - (keys[b] as number),
+  );
+}
+
 export function drawGlow(
   root: THREE.Object3D,
   d: ParticlesDraft,
@@ -281,6 +312,19 @@ export function drawGlow(
       offset.setXYZ(n, p.x, p.y, p.z);
     }
   }
+  if (d.morphSurface) {
+    const sample = surfaceSampler(root, named(d.morphSurface.target), random);
+    const dest = new THREE.BufferAttribute(new Float32Array(count * 3), 3);
+    for (let i = 0; i < count; i++) {
+      sample(p);
+      dest.setXYZ(i, p.x, p.y, p.z);
+    }
+    const a = surfaceOrder(pos),
+      b = surfaceOrder(dest);
+    const target = attr("morphEnd", 3);
+    for (let i = 0; i < count; i++)
+      target.copyAt(a[i] as number, dest, b[i] as number);
+  }
   if (d.bakedShadow)
     bakeParticleShadow(pos, sizes, tint, d.count, d.bakedShadow);
   const clock = { value: 0 },
@@ -318,6 +362,7 @@ export function drawGlow(
     },
     vertexShader: `
       attribute vec3 tint,push,origin;
+      ${d.morphSurface ? "attribute vec3 morphEnd;" : ""}
       ${d.curlFlow || d.noise ? "uniform float salt;" : ""}
       ${d.noise ? fieldShader : ""}
       attribute float birth,pointDiameter;
@@ -338,6 +383,7 @@ export function drawGlow(
         p=mix(p,targetPoint.yzw,clamp(targetPoint.x,0.,1.));`
             : ""
         }
+        ${d.morphSurface ? `p=mix(p,morphEnd,clamp(${particleFormula([d.morphSurface.weight], 1)},0.,1.));` : ""}
         p+=terminal*age+(push-terminal)*((1.-exp(-drag*age))/drag);
         ${
           d.curlFlow

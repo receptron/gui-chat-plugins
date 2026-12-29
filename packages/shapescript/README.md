@@ -4941,6 +4941,16 @@ particles glow {
   after deformation, follow scene lights or affect nearby geometry.
   Continuous rate emitters and trails are unsupported. See
   [ShadowPearl](examples/vfx/ShadowPearl.shape).
+- In 8.102+, [ShapeDrift](examples/vfx/ShapeDrift.shape) uses `surface "pearl"` and
+  `morphSurface "orbit" (.5-.5*cos(time*pi/3))` on separate lines in `particles glow`.
+  The weight clamps to 0–1. Samples are paired by spatial rank in the initial poses.
+  Both meshes stay in the scene. The match is approximate and does not track later
+  deformation. Choose either `morphSurface` or `morph`.
+- In a compound effect definition, wrap emitters, local lights, volumes or
+  primitives in `phase OFFSET DURATION { … }` to give them a local clock in
+  seconds (8.102+). Use numeric literals. Phases may overlap, must fit inside
+  any specified instance duration and cannot nest. Each phase includes its
+  start and excludes its end. See [Afterglow](examples/vfx/Afterglow.shape).
 - For glow or trail, `morph (.5+.5*cos(time)) sin(i) cos(i) 0` blends
   from the sampled offset plus `motion position` to an emitter-local XYZ
   target. Weight is clamped to 0..1. The four expressions share a budget
@@ -5043,6 +5053,11 @@ postprocess {
 }
 ```
 
+- `waterFog .145 0` (8.102+) applies [underwater fog](examples/vfx/BlueDepth.shape)
+  along the portion of the camera ray below a horizontal plane. Give density
+  (0–100) and the world Y of the waterline. Set `fogColor` to change its tint.
+  Transparent objects use the depth buffer approximation. This attenuation
+  stacks with surface absorption and does not follow waves.
 - `painterly .85` (0 to 1, default 0, 8.101+) mixes in [canvas strokes](examples/vfx/BrushHarbor.shape). The pattern stays fixed in screen space while the camera moves. Both renderers take five extra samples per pixel when enabled.
 - `vignette 0.4` (0 to 1, default 0) darkens the scene light toward the corners,
   before tone mapping.
@@ -6481,6 +6496,12 @@ internal frame may contain at most 16 MiPixels with no axis over 8192.
 At 1280 × 720 both modes fit. At 1920 × 1080 use 2×. Defaults are unchanged.
 
 From 8.99, [colored vertex caches](scripts/experimental/fluid/README.md) animate per-vertex color and motion together.
+
+**Slab fracture (8.102+).** Run `node scripts/experimental/fracture.mjs > shards.shape`
+from `packages/shapescript` to bake a plate in the XY plane. An optional JSON file
+as the first argument sets `count` (2–64), `size` (width, height, thickness),
+`seed`, `impulse`, `seconds`, `fps` and `mode`. Each Voronoi cell becomes a convex
+prism for both collisions and drawing. See [ShatterGlass](examples/vfx/ShatterGlass.shape).
 
 **Local debris experiment (8.101+).** From `packages/shapescript`, run
 `node scripts/experimental/debris.mjs > blocks.shape` to generate animation
