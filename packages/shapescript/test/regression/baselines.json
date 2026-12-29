@@ -110,32 +110,7 @@
     "vfx/Afterglow": {
       "times": [0, 2, 4, 6],
       "sha256": "701b0fb2aecca8ebdbfbf3afc6cf4d52da5e57432203a629d542bf010815570b",
-      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 },
-      "updated": {
-        "from": "293bc93760948f581541e9f4fa0e9d3ca2fe86f2716afb632771419b9949bb73",
-        "changes": [
-          {
-            "time": 0,
-            "changedFraction": 1,
-            "meanAbsoluteError": 0.20630352063664972
-          },
-          {
-            "time": 2,
-            "changedFraction": 0.9994695216049383,
-            "meanAbsoluteError": 0.19972029320987655
-          },
-          {
-            "time": 4,
-            "changedFraction": 0.9997106481481481,
-            "meanAbsoluteError": 0.20136890532962157
-          },
-          {
-            "time": 6,
-            "changedFraction": 1,
-            "meanAbsoluteError": 0.20630352063664972
-          }
-        ]
-      }
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
     },
     "vfx/AmberDust": {
       "times": [0, 2, 4, 6],
