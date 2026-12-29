@@ -4932,6 +4932,16 @@ particles glow {
   emission and 0 for bursts). `vortex` rotates offsets about Y in radians per
   second. `attraction` contracts offsets exponentially per second, with negative
   values expanding them. These are visual effects without particle collisions.
+- For glow or trail, `morph (.5+.5*cos(time)) sin(i) cos(i) 0` blends
+  from the sampled offset plus `motion position` to an emitter-local XYZ
+  target. Weight is clamped to 0..1. The four expressions share a budget
+  of 512 nodes and the same scalar operations as motion. Velocity, gravity
+  and fields still act on the blended result. See [OrbitMorph](examples/vfx/OrbitMorph.shape).
+- `curlFlow .89 5.5 1.8` adds a seeded, divergence-free field evaluated at
+  the moving point before noise. Supply amplitude (0..100), spatial frequency
+  (positive, up to 1000) and phase speed (−100..100). The displacement ramps
+  with age/(1+age). It uses no previous frame or numerical integration.
+  See [CurlStream](examples/vfx/CurlStream.shape).
 - `forceField3D X Y Z radius pull spin` attracts particles toward a fixed point along all three axes. Use positive pull to draw inward and negative to push outward. Spin is in radians per second about Y. Like `forceField`, the warp is analytic, strongest at the centre, fades to zero at the radius and follows compound instance offsets. Use one of the two fields per block. Either overrides the other in a particle preset. Confetti limits its vertical offset near the floor and preserves the original landing time. This is a visual warp with deterministic seeking, not a simulation of collisions.
 - `forceField 1 0 0 4 .7 2` adds a localized horizontal whirl to any particle
   kind after other motion. Supply a fixed world centre X Y Z (each ±10000),

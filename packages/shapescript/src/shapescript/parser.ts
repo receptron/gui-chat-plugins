@@ -4681,7 +4681,9 @@ export class Parser {
       this.advance();
       const unit = name === "burst" ? this.timeUnit(token) : undefined;
       const values = this.scoped(() => {
-        if (name === "motion") {
+        if (name === "morph") {
+          for (const variable of ["i", "time", "age"]) this.bindName(variable);
+        } else if (name === "motion") {
           if (
             this.current().line !== token.line ||
             this.lineWord(this.current()) !== "position"

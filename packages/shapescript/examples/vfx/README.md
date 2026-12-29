@@ -20,6 +20,10 @@ Each file contains one self-contained export and a small showcase. Paste the exp
 | [CherryDrift](CherryDrift.shape)     | ![Petal shower](CherryDrift.png)           | 440 tumbling confetti flakes approximate petals.                                                                   |
 | [MagicCircle](MagicCircle.shape)     | ![Gold sigil](MagicCircle.png)             | Five layers of 6,000 points. Keep the full count.                                                                  |
 | [ImpactBloom](ImpactBloom.shape)     | ![Collision](ImpactBloom.png)              | Collision-triggered sparks with a point light, bright core and smoke.                                              |
+| [OrbitMorph](OrbitMorph.shape)       | ![Helix](OrbitMorph.png)                   | 12,000 points fold into a torus over two seconds and return.                                                       |
+| [CurlStream](CurlStream.shape)       | ![Flow](CurlStream.png)                    | 16,000 points. Adjust amplitude, frequency and speed on curlFlow.                                                  |
+| [ReefLight](ReefLight.shape)         | ![Pool floor](ReefLight.png)               | Simulated light pattern on upward faces. Frequency, width, seconds and emission.                                   |
+| [PulseLattice](PulseLattice.shape)   | ![Scan](PulseLattice.png)                  | Grid pitch, line width fraction, seconds and emission.                                                             |
 | [PointVortex](PointVortex.shape)     | ![Fields](PointVortex.png)                 | 6,200 points per instance. Horizontal and spatial pull at equal strength.                                          |
 | [PlasmaRing](PlasmaRing.shape)       | ![Portal](PlasmaRing.png)                  | XY slab. Radius, relative width, cycle seconds and emission.                                                       |
 | [EmberDissolve](EmberDissolve.shape) | ![Burn](EmberDissolve.png)                 | Pattern frequency, sweep seconds, half height and ember width.                                                     |
@@ -27,6 +31,8 @@ Each file contains one self-contained export and a small showcase. Paste the exp
 ## Published parts
 
 ```shapescript
+import "snakajima/reef-light@1.0" as Caustics
+import "snakajima/pulse-lattice@1.0" as Scan
 import "snakajima/ember-dissolve@1.0" as Burn
 import "snakajima/plasma-ring@1.0" as Portal
 import "snakajima/chimney-smoke@1.0" as Plume

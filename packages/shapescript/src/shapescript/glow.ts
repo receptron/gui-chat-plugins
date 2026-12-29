@@ -15,6 +15,7 @@ export interface GlowOptions {
   radius?: number;
   vortex?: number;
   attraction?: number;
+  curlFlow?: [number, number, number];
   forceField?: {
     x: number;
     y: number;
@@ -30,12 +31,18 @@ export interface GlowOptions {
   follow?: string;
   surface?: string;
   formula?: Expression[];
+  morph?: Expression[];
 }
 
 // Only emit fixed scalar operations and numeric literals. No script text or
 // arbitrary function names enter a shader, and the expression tree is bounded.
-export function particleFormula(values: Expression[]): string {
-  if (values.length !== 3)
+export function particleFormula(
+  values: Expression[],
+  arity: 3 | 4 = 3,
+): string {
+  if (arity === 4 && values.length !== 4)
+    throw Error("morph needs weight and three target expressions on one line");
+  if (arity === 3 && values.length !== 3)
     throw Error("motion position needs three expressions on one line");
   let budget = MAX_MOTION_NODES;
   const scalar = (e: Expression): string => {
@@ -75,7 +82,7 @@ export function particleFormula(values: Expression[]): string {
       "particle motion accepts numbers, i, time, age, pi, arithmetic and scalar math functions",
     );
   };
-  return "vec3(" + values.map(scalar).join(",") + ")";
+  return "vec" + arity + "(" + values.map(scalar).join(",") + ")";
 }
 
 // Sample a named mesh or group in its opening pose, proportional to triangle
@@ -180,7 +187,6 @@ function originAt(
 // shared by neighbours. Drift is absolute time so seeking never accumulates error.
 const fieldShader = `
 uniform vec3 field;
-uniform float salt;
 vec3 lattice(vec3 p){
   p = fract(p * vec3(.1031,.1030,.0973));
   p += dot(p, p.yxz + 33.33);
@@ -298,6 +304,9 @@ export function drawGlow(
       salt: { value: (d.seed % 4096) * 0.137 },
       vortex: { value: d.vortex ?? 0 },
       attraction: { value: d.attraction ?? 0 },
+      ...(d.curlFlow && {
+        curlFlow: { value: new THREE.Vector3(...d.curlFlow) },
+      }),
       ...(f && {
         fieldCentre: { value: new THREE.Vector3(f.x, f.y, f.z) },
         fieldRates: { value: new THREE.Vector3(f.radius, f.pull, f.spin) },
@@ -305,10 +314,12 @@ export function drawGlow(
     },
     vertexShader: `
       attribute vec3 tint,push,origin;
+      ${d.curlFlow || d.noise ? "uniform float salt;" : ""}
       ${d.noise ? fieldShader : ""}
       attribute float birth,pointDiameter;
       uniform float time,period,life,fade,drag,viewportHeight,vortex,attraction;
       uniform vec3 centre,terminal;
+      ${d.curlFlow ? "uniform vec3 curlFlow;" : ""}
       ${f ? "uniform vec3 fieldCentre,fieldRates;" : ""}
       varying vec4 shade;
       void main(){
@@ -317,7 +328,23 @@ export function drawGlow(
         if(age<0.0 || age>=life){ gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;return; }
         float i=float(gl_VertexID);
         vec3 p=position+${d.formula ? particleFormula(d.formula) : "vec3(0.)"};
+        ${
+          d.morph
+            ? `vec4 targetPoint=${particleFormula(d.morph, 4)};
+        p=mix(p,targetPoint.yzw,clamp(targetPoint.x,0.,1.));`
+            : ""
+        }
         p+=terminal*age+(push-terminal)*((1.-exp(-drag*age))/drag);
+        ${
+          d.curlFlow
+            ? `
+        // Arnold-Beltrami-Childress field. Each component is independent
+        // of its own axis. Ramp from zero displacement at birth.
+        vec3 coord=(p+origin)*curlFlow.y+vec3(salt,time*curlFlow.z,0.);
+        p+=(sin(coord.zxy)+cos(coord.yzx))*(.5*curlFlow.x*age/(1.+age));
+        `
+            : ""
+        }
         ${d.noise ? "p+=field.x*turbulence((p+origin)*field.y+vec3(salt,time*field.z,0.));" : ""}
         float angle=vortex*age;
         p.xz=mat2(cos(angle),sin(angle),-sin(angle),cos(angle))*p.xz;

@@ -2,6 +2,13 @@
 
 Reference [12 demos](https://x.com/nagi_aiwatch/status/2137854143179989061). Use original ShapeScript and engine code. Check attribution and licenses per upstream before importing code. Keep simulation, baking and rendering on the client. MCP stores and validates source and metadata.
 
+## Status in 8.97.0 development
+
+Sixteen public presets with ReefLight and PulseLattice. Expression-based
+morph targets and bounded analytic curl displacement run on WebGL and WebGPU.
+Next steps include particle self-shadowing and performance measurements at
+multiple counts. Mesh correspondence and fluid integration are open.
+
 ## Status in 8.96.0 development
 
 Fourteen public presets including EmberDissolve and PlasmaRing. Both physics solvers

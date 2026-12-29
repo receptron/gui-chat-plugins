@@ -165,6 +165,18 @@ const groups: Record<string, Entry[]> = {
       "particles glow { count 80 }",
     ],
     [
+      "morph",
+      "8.97+ particles glow or trail. Blend initial offset plus motion position toward local XYZ before velocity and fields. Weight clamps to 0..1. Use i, time, age and scalar math.",
+      "モーフィング 粒子 変形 morph targets",
+      "particles glow {\n life 4\n area 2 2 2\n morph (.5-.5*cos(time*pi*.5)) sin(i) cos(i) 0\n}",
+    ],
+    [
+      "curlFlow",
+      "8.97+ seeded analytic curl for glow and trail. Amplitude 0..100, positive frequency up to 1000, speed -100..100.",
+      "渦 粒子 煙 乱流 curl field",
+      "particles glow {\n area 2 .1 .1\n curlFlow .9 5 2\n}",
+    ],
+    [
       "forceField3D",
       "8.96+ pull or repel along XYZ and spin around Y. Same arguments as forceField. Choose one per particle block.",
       "粒子 引力 渦 立体 attraction",

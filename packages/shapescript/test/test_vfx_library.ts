@@ -25,6 +25,10 @@ for (const name of [
   "ChimneySmoke",
   "MagicCircle",
   "CherryDrift",
+  "OrbitMorph",
+  "CurlStream",
+  "ReefLight",
+  "PulseLattice",
   "PointVortex",
   "PlasmaRing",
   "EmberDissolve",
@@ -43,7 +47,13 @@ for (const name of [
       [
         [
           name,
-          ["EnergyShield", "PlasmaRing", "EmberDissolve"].includes(name)
+          [
+            "EnergyShield",
+            "PlasmaRing",
+            "EmberDissolve",
+            "ReefLight",
+            "PulseLattice",
+          ].includes(name)
             ? "material"
             : ["Starfall", "Whirlpool", "EmberBeacon", "ImpactBloom"].includes(
                   name,

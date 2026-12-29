@@ -6032,6 +6032,23 @@ export class Converter {
             draft.scale = min;
             if (max !== undefined) draft.maxScale = max;
           } else draft.brightness = [min, max ?? min];
+        } else if (glow && name === "curlflow") {
+          const [strength, frequency, speed, ...extra] = numbers();
+          if (
+            strength === undefined ||
+            strength < 0 ||
+            strength > 100 ||
+            frequency === undefined ||
+            frequency <= 0 ||
+            frequency > 1000 ||
+            speed === undefined ||
+            Math.abs(speed) > 100 ||
+            extra.length
+          )
+            throw said(
+              "needs strength 0..100, frequency (0..1000] and drift -100..100",
+            );
+          draft.curlFlow = [strength, frequency, speed];
         } else if (glow && name === "noise") {
           const [amount, frequency = 1, speed = 0, ...extra] = numbers();
           if (
@@ -6047,6 +6064,9 @@ export class Converter {
               "needs amplitude 0..100, optional frequency (0..1000] and drift -100..100",
             );
           draft.noise = [amount, frequency, speed];
+        } else if (glow && name === "morph") {
+          particleFormula(values, 4);
+          draft.morph = values;
         } else if (glow && name === "motion") {
           particleFormula(values);
           draft.formula = values;
@@ -6144,7 +6164,7 @@ export class Converter {
         else
           throw said(
             glow
-              ? "is not a glow or trail option. Use rate or burst and count, seed, position, emitter, radius, area, surface, follow, motion position, velocity, speed, gravity, wind, drag, vortex, attraction, forceField, forceField3D, life, scale, brightness, noise, fade, blend or color"
+              ? "is not a glow or trail option. Use rate or burst and count, seed, position, emitter, radius, area, surface, follow, motion position, morph, velocity, speed, gravity, wind, drag, vortex, attraction, curlFlow, forceField, forceField3D, life, scale, brightness, noise, fade, blend or color"
               : "is not a line of it: it takes burst, count, seed, position, area, velocity, speed, gravity, wind, drag, spin, forceField, forceField3D, life, scale, floor and color",
           );
       }
@@ -6159,6 +6179,7 @@ export class Converter {
       if (
         ![
           "motion",
+          "morph",
           "follow",
           "surface",
           "area",
