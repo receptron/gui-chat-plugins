@@ -39,6 +39,7 @@ try {
     "cloud-shadow",
     "cloud-overlap",
     "clouds-water",
+    "relief",
     "surface",
     "focus",
     "grain",
@@ -166,7 +167,7 @@ try {
           await page.$eval("#backend", (b) => b.title),
           /caustics|wet masks|realistic wave shading|omits local lights/,
         );
-      if (["canopy", "deform", "mist", "titles"].includes(name))
+      if (["canopy", "deform", "mist", "titles", "relief"].includes(name))
         assert.equal(await page.$eval("#backend", (b) => b.title), "");
       if (name === "clouds-water") {
         assert.doesNotMatch(

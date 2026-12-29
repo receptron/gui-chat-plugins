@@ -5,7 +5,8 @@
 Publish and import [scatter, motion and behavior rules](docs/rules.md).
 Batch compatible repeated shader surfaces including wind deformation.
 Add opt-in WebGPU particle compute and preserve the scene behind titles
-with postprocessing in the browser View.
+with postprocessing in the browser View. WebGPU now evaluates bounded
+vertex displacement for untextured GLSL surfaces and their masked overlays.
 
 ## 8.88.0
 
