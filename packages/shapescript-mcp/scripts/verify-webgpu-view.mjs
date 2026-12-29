@@ -16,6 +16,7 @@ const browser = await puppeteer.launch({
 });
 try {
   for (const name of [
+    "fog-mirror",
     "cloud-mirror",
     "gravel",
     "snow",
@@ -98,34 +99,42 @@ try {
         t.dispatchEvent(new Event("input"));
       });
     }
-    // A refractive surface must continue casting a shadow when its own
-    // color is suppressed to capture the river bed.
-    const bedGreen = async () => {
+    // Compare the central river bed and an oblique ray that reaches fog
+    // only via reflection. Neither measurement includes the View controls.
+    const probeGreen = async () => {
       const data = await (
         await page.$("#stage")
       ).screenshot({ encoding: "base64" });
-      return page.evaluate(async (data) => {
-        const blob = new Blob(
-          [Uint8Array.from(atob(data), (c) => c.charCodeAt(0))],
-          { type: "image/png" },
-        );
-        const img = await createImageBitmap(blob);
-        const ctx = new OffscreenCanvas(1, 1).getContext("2d");
-        ctx.drawImage(
-          img,
-          img.width / 2 - 16,
-          img.height / 2 - 16,
-          32,
-          32,
-          0,
-          0,
-          1,
-          1,
-        );
-        return ctx.getImageData(0, 0, 1, 1).data[1];
-      }, data);
+      return page.evaluate(
+        async ({ data, y }) => {
+          const blob = new Blob(
+            [Uint8Array.from(atob(data), (c) => c.charCodeAt(0))],
+            { type: "image/png" },
+          );
+          const img = await createImageBitmap(blob);
+          const ctx = new OffscreenCanvas(1, 1).getContext("2d");
+          ctx.drawImage(
+            img,
+            img.width / 2 - 16,
+            img.height * y - 16,
+            32,
+            32,
+            0,
+            0,
+            1,
+            1,
+          );
+          return ctx.getImageData(0, 0, 1, 1).data[1];
+        },
+        { data, y: name === "fog-mirror" ? 0.29 : 0.5 },
+      );
     };
-    const bed = name === "river-shadow" ? await bedGreen() : null;
+    const bed = name === "river-shadow" ? await probeGreen() : null;
+    if (name === "fog-mirror")
+      assert.ok(
+        (await probeGreen()) > 150,
+        "WebGL lost fog at grazing incidence",
+      );
     await page.click("#backend");
     await page.waitForFunction(
       () =>
@@ -240,8 +249,13 @@ try {
             "Reflected cloud width: " + result,
           );
       }
+      if (name === "fog-mirror")
+        assert.ok(
+          (await probeGreen()) > 150,
+          "WebGPU lost fog at grazing incidence",
+        );
       if (bed !== null) {
-        const gpu = await bedGreen();
+        const gpu = await probeGreen();
         assert.ok(
           bed > 5 && bed < 170 && Math.abs(bed - gpu) < 12,
           "River bed shadow: " + bed + " vs " + gpu,

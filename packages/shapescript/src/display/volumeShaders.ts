@@ -285,9 +285,12 @@ export function traceShader(volumes: readonly VolumeSpec[], compact = false) {
  ${densityNoise(volumes.map((v) => v.glsl ?? "").join("\n"))}
  ${each((v) => medium(v, compact))}
  void main(){
- vec3 start=viewAt(uvScreen,0.);
- vec3 o=(eyeWorld*vec4(start,1.)).xyz;
- vec3 d=mat3(eyeWorld)*normalize(viewAt(uvScreen,.5)-start);
+ // Oblique mirror projections can put mid-depth past infinity. Form
+ // the ray before dividing by w so it still points into the scene.
+ vec4 nearH=invProjection*vec4(uvScreen*2.-1.,-1.,1.);
+ vec4 delta=invProjection[2];
+ vec3 o=(eyeWorld*vec4(nearH.xyz/nearH.w,1.)).xyz;
+ vec3 d=mat3(eyeWorld)*normalize(delta.xyz*nearH.w-nearH.xyz*delta.w);
  float stopAt=distanceAt(uvScreen);
  // The main pass already integrates media in front of a refracting sheet.
  float front=dot(entryPlane,vec4(o,1.));

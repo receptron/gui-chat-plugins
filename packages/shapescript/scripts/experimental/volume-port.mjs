@@ -92,17 +92,21 @@ fn marchCloud(uv:vec2f, sceneDepth:${depthType}, inv:mat4x4f, eye:mat4x4f, clip:
  let pos=inv*vec4f(xy,depth,1.);
  // In the mirror the near plane is the water surface, not the virtual eye.
  let nearPoint=inv*vec4f(xy,0.,1.);
- var nearDist=length(nearPoint.xyz)/max(nearPoint.w,1.e-8);
- let far=select(length(pos.xyz)/max(pos.w,1.e-8),1.e9,depth>=1.);
- let ray=(eye*vec4f(normalize(pos.xyz),0.)).xyz;
-
- let origin=eye[3].xyz;
+ let start=nearPoint.xyz/nearPoint.w;
+ // The homogeneous derivative stays forward even when an oblique
+ // projection crosses w=0. It also handles parallel camera rays.
+ let delta=inv[2];
+ let direction=normalize(delta.xyz*nearPoint.w-nearPoint.xyz*delta.w);
+ let ray=(eye*vec4f(direction,0.)).xyz;
+ let origin=(eye*vec4f(start,1.)).xyz;
+ let far=select(distance(pos.xyz/pos.w,start),1.e9,depth>=1.);
+ var nearDist=0.;
  // Refraction samples only the segment below the sheet. The main
  // pass already integrates the atmosphere between the eye and the water.
- let front=dot(entry,vec4f(origin+ray*nearDist,1.));
+ let front=dot(entry,vec4f(origin,1.));
  if(front>0.){
   let approach=-dot(entry.xyz,ray);
-  nearDist=select(far,nearDist+front/max(approach,1.e-6),approach>1.e-6);
+  nearDist=select(far,front/max(approach,1.e-6),approach>1.e-6);
  }
  var shadow=1.;
  var edges:array<f32,${n}>;
