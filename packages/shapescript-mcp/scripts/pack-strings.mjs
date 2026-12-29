@@ -227,7 +227,7 @@ export function packStrings(
         ts.isPropertyAccessExpression(node) &&
         !node.questionDotToken &&
         ts.isIdentifier(node.name) &&
-        node.name.text.length >= 7
+        node.name.text.length >= 4
       )
         counts.set(node.name.text, (counts.get(node.name.text) ?? 0) + 1);
       ts.forEachChild(node, count);
@@ -236,15 +236,28 @@ export function packStrings(
     // Common properties occur hundreds of times. A short alias
     // beats a table lookup after a few uses. Exclude identifiers in every
     // scope (including escaped spellings) to avoid shadowing or capture.
-    let candidate = 0;
-    const alias = (i) => "_" + shortKey(i);
-    for (const [key, n] of [...counts].sort((a, b) => b[1] - a[1])) {
-      if ((key.length - 6) * n < key.length + 5 || kept.has(key)) continue;
-      keys.add(key);
-      if (n >= 8) {
-        while (candidate < 52 * 53 && used.has(alias(candidate))) candidate++;
-        if (candidate < 52 * 53) aliases.set(key, alias(candidate++));
+    // Prefer unused two-character identifiers. The shorter the alias,
+    // the more common properties (including length) pay for themselves.
+    const names = [];
+    for (const prefix of "_$" + LETTERS)
+      for (const suffix of LETTERS + "0123456789_$") {
+        const id = prefix + suffix;
+        if (!used.has(id) && !["do", "in", "if", "of", "as", "is"].includes(id))
+          names.push(id);
       }
+    for (let i = 52; i < 52 * 53; i++) {
+      const id = "_" + shortKey(i);
+      if (!used.has(id)) names.push(id);
+    }
+    let candidate = 0;
+    for (const [key, n] of [...counts].sort((a, b) => b[1] - a[1])) {
+      if (kept.has(key)) continue;
+      const id = names[candidate];
+      if (id && n >= 8 && (key.length - id.length - 1) * n > key.length + 12) {
+        aliases.set(key, id);
+        candidate++;
+      } else if ((key.length - 6) * n < key.length + 5) continue;
+      keys.add(key);
       table.set(key, table.size);
     }
   }

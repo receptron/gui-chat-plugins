@@ -249,6 +249,16 @@ export default [thing, lazy];`;
     assert.match(packed, /const _c=\$S\.a/);
   });
 
+  it("packs frequent short properties without capturing two-letter locals", () => {
+    const source = `const _a=1,_b=2, items=[];
+      ${"items.push(items.length+_a+_b);".repeat(64)}
+      return items;`;
+    const packed = packStrings(source, { compact: true });
+    assert.ok(!packed.includes("items.length"));
+    assert.ok(!packed.includes("items.push"));
+    assert.deepEqual(run(packed), run(source));
+  });
+
   it("takes a name the script does not use", () => {
     const source = `const $S = ["mine"]; return [$S[0], "${LONG}"];`;
     const packed = packStrings(source);
