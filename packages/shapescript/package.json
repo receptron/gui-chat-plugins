@@ -53,6 +53,10 @@
     "demos/physics/*.shape",
     "demos/physics/flight.py",
     "demos/physics/fabric.mjs",
+    "demos/physics/tassels.mjs",
+    "demos/materials/CedarDistance.shape",
+    "docs/world.md",
+    "docs/buoyancy.md",
     "CHANGELOG.md"
   ],
   "publishConfig": {

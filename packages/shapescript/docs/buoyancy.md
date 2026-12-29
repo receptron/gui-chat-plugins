@@ -1,6 +1,6 @@
 # A buoyant board on the CPU swell
 
-From the ShapeScript package directory, using the built CLI, run
+The TypeScript solver example imports engine internals from the [source tree](https://github.com/receptron/gui-chat-plugins/tree/shapescript-v8.81.0/packages/shapescript/demos/physics). From a built checkout in packages/shapescript, run
 
 ```sh
 yarn tsx demos/physics/buoyancy.ts board.physics
