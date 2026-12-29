@@ -13,6 +13,7 @@ mkdirSync(root);
 const cases = {
   "param-plots": [],
   puffs: [],
+  toon: [],
   relief: [],
   titles: [],
   snow: [],
@@ -112,6 +113,7 @@ for (const [name, flags] of Object.entries(cases)) {
       if (
         [
           "param-plots",
+          "toon",
           "puffs",
           "relief",
           "surface",

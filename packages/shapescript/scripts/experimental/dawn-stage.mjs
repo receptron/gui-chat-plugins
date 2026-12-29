@@ -1,3 +1,5 @@
+import { prepareInk } from "./ink-port.mjs";
+import { prepareToon } from "./toon-port.mjs";
 import { pinLodCamera } from "./lod-port.mjs";
 import { portSmoke } from "./smoke-port.mjs";
 import { prepareThin } from "./thin-port.mjs";
@@ -334,11 +336,13 @@ export async function openStage({
         if (one.isNodeMaterial) continue;
         try {
           const thin = prepareThin(one);
+          const toon = prepareToon(one);
           if (prepareWind(object, one, shelter)) {
             shaders.prepare(one);
             continue;
           }
           if (
+            prepareInk(one) ||
             prepareProbes(one) ||
             prepareSurvey(object, one, gap) ||
             prepareTurf(object, one, gap) ||
@@ -346,7 +350,8 @@ export async function openStage({
             shaders.prepare(one) ||
             prepareNoise(one) ||
             prepareSnow(one) ||
-            thin
+            thin ||
+            toon
           )
             continue;
         } catch (error) {

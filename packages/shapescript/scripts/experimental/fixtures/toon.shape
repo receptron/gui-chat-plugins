@@ -1,0 +1,21 @@
+camera {
+ position 0 .25 4
+ target 0 0 0
+ fov .2
+}
+background .64 .78 .95
+light { color 1 1 1 .35 }
+light {
+ orientation 0 .85 .1
+ color 1 .95 .85 3
+}
+sphere {
+ position -.65 0 0
+ color .7 .2 .08
+ toon shade .5 .3 .8 outline 4 gloss .6
+}
+cube {
+ position .65 0 0
+ color .1 .65 .4
+ toon shade 1 1 1 outline 2 ink .1 .04 .03
+}
