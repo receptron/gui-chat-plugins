@@ -1,0 +1,129 @@
+import { createHash } from "node:crypto";
+import { it } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { run } from "../src/cli/main";
+import { packPhysics, samplePhysics } from "../src/cli/physicsChunks";
+import { encodePhysicsBake } from "../src/shapescript/physicsBake";
+
+it("samples independent pose chunks, including seams, reversals and a short endpoint", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "poses-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const source = join(dir, "in.physics"),
+    file = join(dir, "out.m3p");
+  const text = fixture();
+  await writeFile(source, text);
+  const meta = await packPhysics(source, file, 1);
+  assert.equal(meta.chunks, 3);
+  await assert.rejects(packPhysics(source, file, 1), /EEXIST/);
+  for (const time of [1, 2.25, 0.875, 2.125, 0, 1]) {
+    const result = await samplePhysics(file, time);
+    assert.equal(result.chunk, Math.floor(time));
+    assert.equal(result.sourceSha256, meta.sourceSha256);
+    assert.ok(result.bytesRead < result.bytes);
+    assert.equal(result.poses.length, 2);
+    for (const p of result.poses) {
+      assert.deepEqual(p.position, [time, p.id + 1, 0]);
+      assert.ok(Math.abs((p.quaternion[2] ?? 0) - Math.sin(time)) < 1e-12);
+    }
+  }
+  for (const time of [-1, 2.26, NaN])
+    await assert.rejects(samplePhysics(file, time), /outside/);
+  const bytes = await readFile(file);
+  // A valid directory checksum cannot authorize a disproportionately large read.
+  const padded = Buffer.concat([bytes, Buffer.alloc(65536)]);
+  const lastEntry = 52 + 2 * 36;
+  padded.writeUInt32LE(padded.length, lastEntry);
+  createHash("sha256")
+    .update(padded.subarray(0, lastEntry + 36))
+    .digest()
+    .copy(padded, lastEntry + 36);
+  await writeFile(file, padded);
+  await assert.rejects(samplePhysics(file, 2), /damaged/);
+  const flip = (n: number) => {
+    bytes[n] = (bytes[n] ?? 0) ^ 1;
+  };
+  flip(bytes.length - 1);
+  await writeFile(file, bytes);
+  await samplePhysics(file, 0);
+  await assert.rejects(samplePhysics(file, 2), /damaged/);
+  flip(20);
+  await writeFile(file, bytes);
+  await assert.rejects(samplePhysics(file, 0), /damaged/);
+  await writeFile(file, bytes.subarray(0, 5));
+  await assert.rejects(samplePhysics(file, 0), /damaged/);
+  await writeFile(source, "{}");
+  await assert.rejects(
+    packPhysics(source, join(dir, "bad")),
+    /Invalid physics bake/,
+  );
+});
+
+function fixture() {
+  const ball = {
+    position: [0, 0, 0],
+    velocity: [1, 0, 0],
+    angularVelocity: [0, 0, 0],
+    quaternion: [0, 0, 0, 1],
+    radius: 1,
+    friction: 0,
+    restitution: 0,
+  } as const;
+  const times = [0, 0.5, 1, 1.5, 2, 2.25];
+  return encodePhysicsBake(
+    { duration: 2.25, gravity: [0, 0, 0], balls: [ball, ball], boxes: [] },
+    [1, 2].map((y) => ({
+      times,
+      positions: times.flatMap((x) => [x, y, 0]),
+      quaternions: times.flatMap((x) => [0, 0, Math.sin(x), Math.cos(x)]),
+    })),
+    2,
+  );
+}
+
+it("CLI packs and samples relative paths, preserves existing files and reports syntax errors", async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), "cache-cli-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await writeFile(join(cwd, "take.physics"), fixture());
+  let out = "",
+    err = "";
+  const cli = (...args: string[]) => {
+    out = err = "";
+    return run(args, {
+      cwd,
+      stdout: (s) => {
+        out += s;
+      },
+      stderr: (s) => {
+        err += s;
+      },
+    });
+  };
+  const pack = [
+    "physics-pack",
+    "take.physics",
+    "-o",
+    "cache.m3p",
+    "--seconds",
+    "1",
+  ];
+  assert.equal(await cli(...pack), 0, err);
+  assert.equal(JSON.parse(out).chunks, 3);
+  assert.equal(await cli(...pack), 1);
+  assert.match(err, /EEXIST/);
+  const sample = ["physics-sample", "cache.m3p"];
+  assert.equal(await cli(...sample, "--time", ".25"), 0, err);
+  assert.deepEqual(JSON.parse(out).poses[0].position, [0.25, 1, 0]);
+  for (const args of [
+    sample,
+    [...sample, "--time", "Infinity"],
+    [...sample, "--unknown"],
+    [...pack, "--time", "1"],
+    ["physics-pack", "take.physics"],
+  ]) {
+    assert.equal(await cli(...args), 2, err);
+    assert.equal(out, "");
+  }
+});

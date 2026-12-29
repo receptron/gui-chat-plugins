@@ -6389,6 +6389,22 @@ cannot be run. The command does not load a `vrm` or `model` file. It reads PNGs 
 
 ### `mulmo3d benchmark`: how the model is drawn (`drawing`)
 
+```sh
+mulmo3d benchmark scene.shape --times 0,1,2 --profile --json
+mulmo3d benchmark scene.shape --times 0,1,2 --preview timing.html
+```
+
+Profiling is opt-in. The HTML option enables profiling and writes a self-contained report.
+Expand a frame to see the CPU wall times inside Chromium. The first frame includes shader
+setup during drawing. The other frames use a shared bar scale. In JSON, `drawing.profile`
+holds the first frame and up to 64 samples. Scene submission excludes nested shadow draws
+and secondary views. The volume phase covers light updates and volume compositing.
+CPU times can include GPU waits. The WebGL timer query measures the whole draw before
+readback. It overlaps CPU work. Pending, unsupported or disjoint measurements give
+`gpuMs: null`. Use the end-to-end frame timings for total elapsed time.
+
+For local random access to baked motion, see [physics caches](docs/physika.md#random-access-to-local-poses-874).
+
 `benchmark` also says where a scene's objects go when it is drawn, from the page it already
 timed (nothing is built or drawn again for it). Three numbers that are not the same thing:
 

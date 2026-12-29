@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.74.0
+
+Profile WebGL frames locally with `benchmark --profile` or save an expandable report with `--preview profile.html`. Inspect compressed pose intervals with `physics-pack` and `physics-sample`. MCP View adds optional playback resolution controls.
+
 ## 8.73.0
 
 Add held visibility keys to animate and the Physika conversion example. Diagnose tile residency using Snapshot or `tile-shot`. Reduce foliage shimmer and trails during camera motion with WebGL temporal filtering and 4× MSAA.

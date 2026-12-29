@@ -95,3 +95,26 @@ poses can differ from simulation. The converter accepts up to 512 ticks,
 100,000 body samples and 16 MiB of mesh data before Base64. The resulting
 script can exceed sharing limits. Run it locally. No native solver runs
 in the viewer.
+
+## Random access to local poses (8.74+)
+
+```sh
+mulmo3d physics-pack flight.physics -o flight.m3p --seconds 0.5
+mulmo3d physics-sample flight.m3p --time 0.75
+```
+
+Packing validates the entire version 1 take. Choose a positive chunk duration
+up to 30 seconds (default 2). The interval rounds to the nearest whole
+number of frames, minimum one. Each independently compressed chunk stores
+float64 positions and XYZW quaternions in the original Y-up frame and
+includes the next boundary pose. Both files are limited to 20 MiB.
+
+Sampling reads the index and one chunk. Time is local to the physics block
+in seconds, including its final instant. Pose IDs are zero-based in take
+order. Positions use linear interpolation and rotations use spherical
+interpolation. The JSON reports bytes read and the original file's SHA-256.
+The reader checks the index and selected chunk digests. Corruption in other
+chunks is detected only when those chunks are accessed.
+
+Keep the original .physics file for rendering and sharing. The .m3p cache
+contains only pose samples and timing metadata and is for local inspection.

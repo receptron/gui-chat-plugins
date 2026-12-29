@@ -110,6 +110,7 @@ export interface CliOptions {
   end?: number;
   width: number;
   height: number;
+  profile?: boolean;
   evidence?: boolean;
   supersample?: 2;
   /** A directory of font pages (`fontDirectoryLoader`). */
@@ -161,6 +162,8 @@ ${MATERIAL_HELP}
   mulmo3d tile-movie standalone.html -o output.mp4 [--width W --height H --fps N]  Render a tile camera path.
   mulmo3d tiles tiles.json [--standalone]  Write index.html for HTTP or standalone.html with local assets embedded.
   mulmo3d boundary scene.shape -o evidence --axis z --step 0.00001 --threshold 0.001
+  mulmo3d physics-pack take.physics -o take.m3p [--seconds 2]
+  mulmo3d physics-sample take.m3p --time S
   mulmo3d bake-physics scene.shape --engine cannon --fps 24 -o scene.physics [--preview replay.html]
   mulmo3d render scene.shape --physics scene.physics --time 1 -o preview.png
   mulmo3d impostor bake scene.shape -o scene.imp
@@ -172,7 +175,7 @@ ${MATERIAL_HELP}
   mulmo3d audio scene.shape [--start 0] [--end 2] -o audio.wav
   mulmo3d breakdown scene.shape [--time 0] [--width 1280] [--height 720] -o comparison.html [--json]
   mulmo3d breakdown scene.shape --json [--time 0]
-  mulmo3d benchmark scene.shape [--times 0,1,2] [--width 1280] [--height 720] [--json]
+  mulmo3d benchmark scene.shape [--profile] [--preview profile.html] [--times 0,1,2] [--width 1280] [--height 720] [--json]
   mulmo3d storyboard scene.shape [--frames 8] [--columns 3] -o sheet.png
   mulmo3d storyboard scene.shape --around 60 --fps 30 --frames 5 -o detail.png
   mulmo3d compare before.shape after.shape [--frames 8] -o pair.png
@@ -276,6 +279,7 @@ Commands:
 
 Options:
   -o, --output <path>  Where to write. An existing file is never overwritten.
+  --profile            benchmark only. Capture browser CPU phases and GPU time when available.
   --evidence           Save matching frame.json beside each WebGL colour PNG with camera, object IDs, bounds and visibility.
   --supersample 2      Render colour PNGs at twice each dimension and reduce to output size.
   --width <pixels>     Frame width (default 1280).
@@ -378,7 +382,7 @@ const VALUED: Record<string, readonly Command[]> = {
   threshold: ["boundary"],
   backend: ["render", "movie"],
   engine: ["bake-physics"],
-  preview: ["bake-physics"],
+  preview: ["bake-physics", "benchmark"],
   physics: ["render", "movie", "inspect"],
   impostors: ["render", "movie"],
   output: [
@@ -449,6 +453,7 @@ const FLAGS: Record<string, readonly Command[]> = {
     "refine",
   ],
   "inputs-only": ["bake-physics"],
+  profile: ["benchmark"],
   evidence: ["render"],
   legacy: ["check"],
   offline: SCENES,
@@ -703,6 +708,7 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
         `--backend webgpu does not support --${unsupported}. Use --backend webgl`,
       );
   }
+  if (flags.has("profile")) options.profile = true;
   if (flags.has("evidence")) {
     if (backend === "webgpu" || values.has("pass") || values.has("supersample"))
       throw new UsageError(
@@ -728,6 +734,7 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
     if (!/\.html$/i.test(preview))
       throw new UsageError("--preview needs an .html file");
     options.preview = preview;
+    if (command === "benchmark") options.profile = true;
   }
   const physics = text("physics");
   if (physics !== undefined) options.physics = physics;
