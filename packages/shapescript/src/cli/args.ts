@@ -157,6 +157,7 @@ Usage:
   mulmo3d production resume --out NEW_DIR [--revision N]
 ${MATERIAL_HELP}
   mulmo3d gi scene.shape -o lit.shape [--grid 10 --samples 96 --bounces 2]
+  mulmo3d tile-shot standalone.html -o frame.png [--time S --width W --height H]  Save PNG and tile diagnostics JSON.
   mulmo3d tile-movie standalone.html -o output.mp4 [--width W --height H --fps N]  Render a tile camera path.
   mulmo3d tiles tiles.json [--standalone]  Write index.html for HTTP or standalone.html with local assets embedded.
   mulmo3d boundary scene.shape -o evidence --axis z --step 0.00001 --threshold 0.001

@@ -5,7 +5,7 @@ mulmo3d render wall.shape --times 0,0.5,2.95 -o frames
 
 Uses one static M3D1 mesh per piece available from Take.meshes(). Pose samples
 are exact at ticks up to rounding, with Euler interpolation between ticks.
-Missing poses use a near-zero scale. Material and camera are demo defaults.
+Missing poses use stepped visibility. Material and camera are demo defaults.
 """
 import base64
 import math
@@ -54,15 +54,11 @@ def track(piece, frames, fps):
         t = index / fps
         pose = frame.get(piece)
         state = pose is not None
-        # A zero-sized ShapeScript key is invalid. Hide missing pieces by
-        # shrinking to a billionth of their size during the last 100 ns.
         if not state and state == visible and index < len(frames) - 1:
             continue
         line = f"key {t:.17f}"
         if state != visible or not state:
-            if state != visible and visible is not None:
-                yield f"key {t-1e-7:.10f} size {1 if visible else '0.000000001'}"
-            line += f" size {1 if state else '0.000000001'}"
+            line += f" visible {int(state)}"
             visible = state
         if state:
             pos, q = pose

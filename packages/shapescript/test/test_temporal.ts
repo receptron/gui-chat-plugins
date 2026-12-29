@@ -79,4 +79,15 @@ it("reprojects continuous camera motion and invalidates history after cuts, resi
   assert.equal(draw(0.39, 0.39), undefined);
   assert.equal(draw(0.02, 0.39), undefined);
   fx.dispose();
+  const msaa = createPostprocess(renderer, { ...settings(0.6), samples: 4 });
+  msaa.render(scene, camera, 0.1, undefined, 0.09);
+  msaa.render(scene, camera, 0.11, undefined, 0.1);
+  assert.ok(shift);
+  camera.position.x += 0.03;
+  msaa.render(scene, camera, 0.12, undefined, 0.11);
+  assert.equal(shift, 0);
+  assert.equal(feedback, 0.6);
+  msaa.render(scene, camera, 0.13, undefined, 0.12);
+  assert.ok(shift);
+  msaa.dispose();
 });

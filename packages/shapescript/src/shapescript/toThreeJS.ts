@@ -13379,7 +13379,7 @@ export class Converter {
   private animateChannels(
     node: AnimateLines,
     refuse: (why: string) => Error,
-  ): Partial<Record<PoseChannelName, PoseChannel>> {
+  ): Partial<Record<PoseChannelName | "visibility", PoseChannel>> {
     // The lines are read before the block's statements run, so the functions
     // the block itself defines (`define sway(t) { … }` beside its `motion`)
     // are declared for the reading, in a scope that ends with it. Functions
@@ -13399,7 +13399,7 @@ export class Converter {
   private readAnimateChannels(
     node: AnimateLines,
     refuse: (why: string) => Error,
-  ): Partial<Record<PoseChannelName, PoseChannel>> {
+  ): Partial<Record<PoseChannelName | "visibility", PoseChannel>> {
     if (node.motion && Object.keys(node.motion).length > 0)
       return this.animateFormulas(node, node.motion, refuse);
     for (const name of ["duration", "steps"] as const)
@@ -13416,7 +13416,10 @@ export class Converter {
         `has ${node.keys.length} keys, and the most is ${MAX_POSE_KEYS}`,
       );
     const built: Partial<
-      Record<PoseChannelName, { times: number[]; values: number[] }>
+      Record<
+        PoseChannelName | "visibility",
+        { times: number[]; values: number[] }
+      >
     > = {};
     let before = -1;
     for (const key of node.keys) {
@@ -13429,6 +13432,14 @@ export class Converter {
           `needs its keys in order of time, each later than the one before: ${at} is at ${time}, after one at ${before}`,
         );
       before = time;
+      if (key.visible !== undefined) {
+        const visible = this.evaluator.evaluate(key.visible);
+        if (visible !== 0 && visible !== 1)
+          throw refuse(`needs visible 0 or visible 1 at ${at}`);
+        const channel = (built.visibility ??= { times: [], values: [] });
+        channel.times.push(time);
+        channel.values.push(visible);
+      }
       for (const name of ["position", "orientation", "size"] as const) {
         const written = key[name];
         if (written === undefined) continue;

@@ -1155,6 +1155,7 @@ export interface ModifierNode {
  *  `position`, `orientation` and `size` are then. Each is the numbers written
  *  after its word. */
 export interface AnimateKey {
+  visible?: Expression;
   line: number;
   time: Expression;
   position?: Expression[];

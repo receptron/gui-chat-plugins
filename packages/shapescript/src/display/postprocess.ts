@@ -452,6 +452,7 @@ uniform sampler2D src;
 uniform sampler2D history;
 uniform sampler2D currentDepth;
 uniform sampler2D previousDepth;
+uniform bool movingMSAA;
 uniform mat4 reprojection;
 uniform mat4 inverseProjection;
 uniform float feedback;
@@ -496,6 +497,12 @@ void main(){
   }
   float difference=length(c.rgb-prior)/max(.01,length(hi-lo));
   float weight=feedback*support*(1.-.65*smoothstep(.35,1.,difference));
+  // MSAA resolves coverage before this pass. A single depth cannot
+  // reproject mixed leaf/sky samples, even if the depth test succeeded.
+  if(movingMSAA){
+    float contrast=length(hi-lo)/max(1.,length(hi));
+    weight*=1.-smoothstep(.1,.25,contrast);
+  }
   gl_FragColor=vec4(mix(c.rgb,clamp(prior,lo,hi),weight),c.a);
 }`;
 
@@ -503,7 +510,9 @@ function temporalPass(
   target: (depth: boolean) => THREE.WebGLRenderTarget,
   strength: number,
   depth: THREE.DepthTexture,
+  multisampled: boolean,
 ) {
+  const movingMSAA = { value: false };
   function buffer() {
     const rt = target(true);
     rt.depthTexture = new THREE.DepthTexture(1, 1);
@@ -526,6 +535,7 @@ function temporalPass(
       feedback,
       currentDepth: { value: depth },
       previousDepth,
+      movingMSAA,
       reprojection,
       inverseProjection,
     },
@@ -575,7 +585,10 @@ function temporalPass(
         reprojection.value.copy(previousVP).multiply(view).multiply(inverse);
       else reprojection.value.identity();
       previousVP.multiplyMatrices(projection, camera.matrixWorldInverse);
-      if (valid) {
+      // Preserve the current MSAA sample pattern during a pan. Jitter
+      // otherwise shifts narrow geometry by half a pixel between frames.
+      movingMSAA.value = multisampled && !still;
+      if (valid && !movingMSAA.value) {
         const dx = phase === 0 || phase === 3 ? -0.25 : 0.25;
         const dy = phase < 2 ? -0.25 : 0.25;
         phase = (phase + 1) % 4;
@@ -647,7 +660,7 @@ export function createPostprocess(
   if (depth) hdr.depthTexture = new THREE.DepthTexture(1, 1);
   const temporal =
     weightTAA && hdr.depthTexture
-      ? temporalPass(target, weightTAA, hdr.depthTexture)
+      ? temporalPass(target, weightTAA, hdr.depthTexture, hdr.samples > 0)
       : undefined;
   const inverseProjection = new THREE.Matrix4();
   const highlights = options.bloom > 0 ? target() : undefined;

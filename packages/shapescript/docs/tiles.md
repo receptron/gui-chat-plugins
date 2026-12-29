@@ -137,3 +137,27 @@ mulmo3d tile-movie standalone.html -o harbour.mp4 --fps 24 --width 1280 --height
 ```
 
 The command reads only the embedded data and runs its own viewer with external requests disabled. The film camera evaluates each frame at i / fps, starting at zero, for ceil(duration × fps) frames. It waits for selected visible levels, excludes controls and uses exact thresholds without interactive history or speculative loading. Budget choices can differ from interactive playback. Duration is at most 300 seconds. Frame rate is 1 to 60. Dimensions must be even and between 16 and 4096. Choose a new MP4 path.
+
+## Diagnose a missing tile (8.73+)
+
+Click **Snapshot** in a newly generated viewer to pause and save a local JSON
+file containing a PNG data URL and a report. It can capture an unfinished
+load. For a standalone page with a camera path, capture a specific time with
+
+```sh
+mulmo3d tile-shot standalone.html --time 3 -o street.png
+```
+
+The CLI writes street.png and street.json at the movie budget, without
+starting an encoder. It waits for selected tiles to settle. Check
+`complete` before accepting the frame. Failed and over-budget tiles produce
+an incomplete diagnostic pair, while movie export still rejects such frames.
+
+Each tile records its ID, distance-selected level (including hysteresis in
+interactive mode), budget-adjusted target and currently displayed level.
+Level zero is the most detailed. A fallback may remain displayed while a
+replacement is loading or failed. The states are `outside-frustum`,
+`distance-cutoff`, `over-budget`, `queued`, `loading`, `failed` and
+`resident`. A resident tile can still be hidden by other geometry.
+`reducedForBudget` identifies a cheaper level chosen to preserve coverage.
+The snapshot reads the existing selection and never fetches extra assets.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.73.0
+
+Add held visibility keys to animate and the Physika conversion example. Diagnose tile residency using Snapshot or `tile-shot`. Reduce foliage shimmer and trails during camera motion with WebGL temporal filtering and 4× MSAA.
+
 ## 8.72.0
 
 Pair WebGL frames with inspection JSON using `render --evidence`. Reproject live temporal history during gradual camera movement. Add a local Physika fracture conversion example.

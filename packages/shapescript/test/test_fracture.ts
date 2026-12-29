@@ -1,3 +1,4 @@
+import { createModelDisplay } from "../src/display/instancing";
 import { it } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -39,7 +40,8 @@ print("\\n".join(track(p,[a,{},a],24)))
       assert.ok(piece);
       for (const tick of [0, 1, 2, 1, 0]) {
         poseModel(model, tick / 24);
-        assert.ok(Math.abs(piece.scale.x - (tick === 1 ? 0 : 1)) < 0.001);
+        assert.equal(piece.visible, tick !== 1);
+        assert.equal(piece.scale.x, 1);
         if (tick !== 1) {
           assert.deepEqual(piece.position.toArray(), [1, 3, -2]);
           assert.ok(
@@ -57,3 +59,48 @@ print("\\n".join(track(p,[a,{},a],24)))
     }
   },
 );
+
+it("holds visibility on exact boundaries even under smooth easing and display batching", () => {
+  const model = buildScene(`cube {}
+cube {}
+animate {
+ name "piece"
+ ease smooth
+ key 0 visible 0
+ key 1 visible 1
+ key 2 visible 0
+ sphere { name "part" }
+}`);
+  const display = createModelDisplay(model);
+  try {
+    assert.ok(display.stats.batches > 0);
+    const piece = model.getObjectByName("piece");
+    assert.ok(piece);
+    for (const time of [0, 0.99999999, 1, 1.99999999, 2, 1, 0]) {
+      poseModel(model, time);
+      display.sync();
+      const expected = time >= 1 && time < 2;
+      assert.equal(piece.visible, expected);
+      assert.equal(piece.scale.x, 1);
+      let seen = false;
+      display.object.traverseVisible((obj) => {
+        if (obj.name === "part") seen = true;
+      });
+      assert.equal(seen, expected);
+    }
+  } finally {
+    display.dispose();
+    disposeObject3D(model);
+  }
+});
+it("rejects invalid visibility values", () => {
+  for (const value of ["", "2", "-1", ".5"])
+    assert.throws(
+      () =>
+        buildScene(`animate {
+key 0 visible ${value}
+cube {}
+}`),
+      /visible 0 or visible 1/,
+    );
+});

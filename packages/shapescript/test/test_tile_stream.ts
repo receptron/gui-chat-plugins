@@ -532,3 +532,45 @@ it("retains the same visible blocks and upgrades more facades on desktop", async
     stream.dispose();
   }
 });
+
+it("diagnoses distance, frustum, budget, incomplete loads and resident LOD without new requests", async () => {
+  const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
+  const stream = new TileStream(
+    [
+      tile("near", -3),
+      tile("next", -4),
+      tile("omitted", -5),
+      tile("behind", 8),
+      tile("far", -55),
+    ],
+    async (t) => {
+      if (t.id === "near") throw Error("failed");
+      return new THREE.Group();
+    },
+    { budget: 8, concurrency: 1 },
+  );
+  stream.update(camera);
+  const before = stream.stats();
+  assert.deepEqual(
+    stream.diagnostics().map((t) => t.state),
+    ["loading", "queued", "over-budget", "outside-frustum", "distance-cutoff"],
+  );
+  assert.deepEqual(stream.stats(), before);
+  await Promise.all([
+    stream.waitForSnapshot(),
+    assert.rejects(stream.waitForVisible()),
+  ]);
+  const entries = stream.diagnostics();
+  assert.equal(entries[0]?.state, "failed");
+  assert.deepEqual(entries[1], {
+    id: "next",
+    state: "resident",
+    distanceLevel: 0,
+    targetLevel: 1,
+    displayedLevel: 1,
+    displayedBytes: 4,
+    reducedForBudget: true,
+  });
+  stream.dispose();
+  await assert.rejects(stream.waitForSnapshot(), /disposed/);
+});
