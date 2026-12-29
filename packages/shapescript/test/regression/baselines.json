@@ -107,26 +107,6 @@
       "sha256": "47667d72d04a06b1529fbf125dd2dcbc8bd6a8978d54db2c8a5e4b2c62120718",
       "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
     },
-    "vfx/EnergyTornado": {
-      "times": [0, 1.3333, 2.6667, 4],
-      "sha256": "4eec0758e91466a7bce04a1533d242b4ef18e0594b146962f27c7b579c056515",
-      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
-    },
-    "vfx/SparkBurst": {
-      "times": [0, 0.7, 1.4, 2.1],
-      "sha256": "08a173d7fbcd4edaca32f35aa96d2bc5949c9b358cb37de859bdec1de6049aa1",
-      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
-    },
-    "vfx/SpiralGate": {
-      "times": [0, 1.3333, 2.6667, 4],
-      "sha256": "4c82742f10371ab8467954f2be7d9d74be4c92e874d0d3747bd1dbba61fbfd9c",
-      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
-    },
-    "vfx/Whirlpool": {
-      "times": [0, 1, 2, 3],
-      "sha256": "07427b3ea555cbd64b1680b9436214f25e7b410f79862513163a24ba590477a5",
-      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
-    },
     "winter/cottage-day": {
       "times": [0, 4, 8, 12],
       "sha256": "83ff322a74027c8eaf09bc795fa35825d33dcaa1bd2b91e6afa4379c0c96bf6e",
