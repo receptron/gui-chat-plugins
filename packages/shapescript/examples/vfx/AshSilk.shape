@@ -1,0 +1,59 @@
+// Radial burn through a wave print in local XY.
+// params = centre X, centre Y, burn speed in units/s, ignition time in seconds.
+export define AshSilk material {
+ color .012 .096 .18
+ coverageMode cutout
+ params -.32 .18 .45 .42
+ glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+  vec2 q = p.xy * 2.4;
+  vec2 row = fract(q+vec2(.5,0.0))-vec2(.5,1.0);
+  vec2 alt = fract(q+vec2(0.0,.5))-vec2(.5,1.0);
+  float r = min(length(row),length(alt));
+  float line = smoothstep(.75,.98,cos(43.0*r));
+  vec3 printColor = mix(base,vec3(.95,.59,.22),line*.77);
+  vec2 a = sin(q*5.2+1.7*sin(q.yx*3.9));
+  vec2 b = sin(q*19.4+a*2.4+sin(q.yx*28.1));
+  float fleck = sin(q.x*93.0+b.x*4.0)*sin(q.y*87.0+b.y*4.0);
+  float warp = .05*(a.x+a.y)+.019*(b.x+b.y)+.012*fleck;
+  float d = length(p.xy-params.xy)*(1.0+warp)-params.z*(time-params.w);
+  float edge = 1.0-smoothstep(.0,.06+.018*b.y,d);
+  float heat = edge*(.84+.16*sin(18.0*time+6.0*b.x));
+  vec3 glowColor = heat*vec3(6.0,.47,.013)+heat*heat*heat*vec3(5.0,3.4,.26);
+  vec3 silk = mix(vec3(.014,.004,.002),printColor,smoothstep(.05,.24,d+warp*.4));
+  return Surface(silk,.001*fleck,glowColor,.64,.08,step(.0,d));
+ }"
+}
+background .001 .003 .011
+light { color 1 .88 .75 1.5 }
+camera {
+ position 0 0 5
+ target 0 0 0
+ fov .18
+}
+postprocess {
+ tone aces
+ bloom .61
+ radius .35
+ threshold .72
+ samples 4
+}
+animate {
+ key 0 position 0 0 0
+ key 6 position 0 0 0
+ cube {
+  size 4.54 2.54 .009
+  material AshSilk
+ }
+}
+// Showcase only. Birth radius follows the burn front.
+particles glow {
+ position -.32 .18 .04
+ rate 380
+ life .96
+ seed 171
+ scale .006 .024
+ brightness 1.8 4
+ color 1 .13 .01
+ color 1 .59 .08
+ motion position (.45*(time-age-.42)*cos(2.4*i)+age*.21*sin(i*8+age*6)) (.45*(time-age-.42)*sin(2.4*i)+age*(.44+.27*sin(i*3.7))+age*age*.24+100*min(1,max(0,(.42-time+age)*1000))) (.08*age)
+}

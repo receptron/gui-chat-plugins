@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.101.0
+
+Add a painterly post effect, seeded cloth tears and an experimental local
+debris baker with reverse playback. See the [examples](examples/vfx/README.md)
+and the public AshSilk material.
+
 ## 8.100.0
 
 Add directional wave trains with `breakers` and underwater transmission

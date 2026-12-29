@@ -31,6 +31,8 @@ export interface Postprocess extends ExposureTrack {
   tone: "aces" | "reinhard" | "linear";
   /** Darkening toward the corners, 0 to 1. Absent or 0 leaves the frame alone. */
   vignette?: number;
+  /** Fixed canvas brush strength, from 0 to 1. */
+  painterly?: number;
   /** Display contrast about middle grey, 0 to 2. Absent or 1 is unchanged. */
   contrast?: number;
   /** Colourfulness, 0 (monochrome) to 2. Absent or 1 is unchanged. */
@@ -356,6 +358,36 @@ uniform vec2 rayOrigin;
 uniform sampler2D nearGlow,midGlow,farGlow,haze;
 uniform float strength,radius;
 #endif
+#ifdef PAINTERLY
+uniform float painterly;
+// Fixed canvas coordinates. Bend the rows and stagger the strokes to
+// avoid a rigid grid. Every pixel in a stroke samples the same bristles.
+vec3 paint(vec4 original){
+  vec2 dims=vec2(textureSize(src,0));
+  float scale=max(0.65,dims.y/540.);
+  vec2 q=coord*dims/scale;
+  float row=floor((q.y+3.*sin(.062*q.x+.03*q.y)+1.2*sin(.21*q.x))/4.);
+  float stagger=fract(row*.618034);
+  float col=floor(q.x/13.+stagger);
+  float x=(col+.5-stagger)*13.;
+  float y=(row+.5)*4.;
+  float phase=.062*x+.03*y;
+  y-=3.*sin(phase)+1.2*sin(.21*x);
+  float ink=fract((col+row*13.)*(stagger+.37));
+  vec2 axis=vec2(1.,-.186*cos(phase)-.252*cos(.21*x));
+  vec3 sum=original.rgb*.45;
+  float weights=.45;
+  for(int i=-2;i<=2;i++){
+    vec4 dab=texture2D(src,(vec2(x,y)+float(i)*2.4*axis)*scale/dims);
+    // Reject unrelated values across edges and transparent cutouts.
+    vec3 d=(original.rgb-dab.rgb)/(vec3(.22)+original.rgb+dab.rgb);
+    float w=max(0.,1.-abs(original.a-dab.a)*8.)/(1.+dot(d,d)*3.);
+    sum+=dab.rgb*w;
+    weights+=w;
+  }
+  return mix(original.rgb,(sum/weights)*(.84+.32*ink),painterly);
+}
+#endif
 #ifdef VIGNETTE
 uniform float vignette;
 #endif
@@ -376,6 +408,9 @@ float grainAt(uvec3 v){
 #endif
 void main(){
   vec4 c=texture2D(src,coord);
+  #ifdef PAINTERLY
+    c.rgb=paint(c);
+  #endif
   #ifdef SHAFTS
     // Screen-space scattering from visible highlights toward the light.
     vec3 scatter=vec3(0.);
@@ -792,6 +827,7 @@ export function createPostprocess(
       ...(levels.length ? { BLOOM: 1 } : {}),
 
       ...(options.rays ? { SHAFTS: 1 } : {}),
+      ...(options.painterly ? { PAINTERLY: 1 } : {}),
       ...(options.vignette ? { VIGNETTE: 1 } : {}),
       ...(graded ? { GRADE: 1 } : {}),
       ...(options.grain ? { GRAIN: 1 } : {}),
@@ -813,6 +849,7 @@ export function createPostprocess(
       haze: { value: levels[3]?.vertical.texture },
       strength: { value: options.bloom },
       radius: { value: options.radius },
+      painterly: { value: options.painterly ?? 0 },
       vignette: { value: options.vignette ?? 0 },
       contrast: { value: options.contrast ?? 1 },
       saturation: { value: options.saturation ?? 1 },

@@ -3444,13 +3444,17 @@ export class Converter {
               );
             preset = found;
           } else if (
+            name === "painterly" ||
             name === "vignette" ||
             name === "grain" ||
             name === "contrast" ||
             name === "saturation"
           ) {
             const [n] = this.fieldNumbers(name, value, 1);
-            const hi = name === "vignette" || name === "grain" ? 1 : 2;
+            const hi =
+              name === "painterly" || name === "vignette" || name === "grain"
+                ? 1
+                : 2;
             if (n === undefined || !(n >= 0 && n <= hi))
               throw Error(where + ": " + name + " needs 0 to " + hi);
             fx[name] = n;

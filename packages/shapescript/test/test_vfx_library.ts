@@ -31,6 +31,7 @@ for (const name of [
   "FrostRift",
   "TideLace",
   "PhaseGhost",
+  "AshSilk",
   "RollingSurf",
   "WindRibbons",
   "NorthernVeil",
@@ -57,6 +58,7 @@ for (const name of [
         [
           name,
           [
+            "AshSilk",
             "EnergyShield",
             "MagmaPulse",
             "FrostRift",

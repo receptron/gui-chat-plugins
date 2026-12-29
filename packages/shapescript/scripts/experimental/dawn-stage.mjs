@@ -209,6 +209,7 @@ export async function openStage({
       "bloom",
       "threshold",
       "radius",
+      "painterly",
       "vignette",
       "grain",
       "contrast",

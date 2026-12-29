@@ -57,6 +57,7 @@ export function portBloom(
       indirect ||
       options.aperture ||
       options.bloom > 0 ||
+      options.painterly > 0 ||
       options.vignette > 0 ||
       options.grain > 0 ||
       grade
@@ -179,6 +180,43 @@ export function portBloom(
     ? temporalPass(imageSource, source, temporalWeight, target, addPass)
     : null;
   let light = source.rgb;
+  if (options.painterly > 0) {
+    // Match paint() in display/postprocess.ts, with lower-left canvas origin.
+    const stroke = wgslFn(`fn stroke(q:vec2f)->vec4f {
+      let row=floor((q.y+3.*sin(.062*q.x+.03*q.y)+1.2*sin(.21*q.x))/4.);
+      let stagger=fract(row*.618034);
+      let col=floor(q.x/13.+stagger);
+      let x=(col+.5-stagger)*13.;
+      let y=(row+.5)*4.;
+      let phase=.062*x+.03*y;
+      let ink=fract((col+row*13.)*(stagger+.37));
+      return vec4f(x,y-3.*sin(phase)-1.2*sin(.21*x),-.186*cos(phase)-.252*cos(.21*x),ink);
+    }`);
+    const scale = Math.max(0.65, height / 540);
+    const dims = vec2(width / scale, height / scale);
+    const mark = stroke(uv().mul(dims));
+    let sum = source.rgb.mul(0.45);
+    let weights = float(0.45);
+    for (let i = -2; i <= 2; i++) {
+      const at = mark.xy.add(vec2(1, mark.z).mul(i * 2.4)).div(dims);
+      const dab = texture(imageSource.texture, at);
+      const d = source.rgb.sub(dab.rgb).div(source.rgb.add(0.22).add(dab.rgb));
+      const w = source.a
+        .sub(dab.a)
+        .abs()
+        .mul(8)
+        .oneMinus()
+        .max(0)
+        .div(dot(d, d).mul(3).add(1));
+      sum = sum.add(dab.rgb.mul(w));
+      weights = weights.add(w);
+    }
+    light = mix(
+      source.rgb,
+      sum.div(weights).mul(mark.w.mul(0.32).add(0.84)),
+      options.painterly,
+    );
+  }
   if (options.bloom > 0) {
     let w = Math.ceil(width / 2),
       h = Math.ceil(height / 2);

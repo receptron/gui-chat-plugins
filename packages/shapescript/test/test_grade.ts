@@ -70,6 +70,18 @@ function outputOf(options: Postprocess, time?: number) {
   return { ...render(time), render, dispose: () => fx.dispose() };
 }
 
+it("keeps brush placement independent of playback time and disables it at zero", () => {
+  assert.deepEqual(outputOf(optionsOf("painterly 0")).defines, {});
+  for (const invalid of ["painterly -0.1", "painterly 1.1"])
+    assert.throws(() => optionsOf(invalid), /painterly needs 0 to 1/);
+  const pass = outputOf(optionsOf("painterly .85"), 1);
+  assert.equal(pass.defines.PAINTERLY, 1);
+  assert.equal(pass.uniforms.painterly?.value, 0.85);
+  assert.equal(pass.render(4).uniforms.painterly?.value, 0.85);
+  assert.equal(pass.render(1).fragmentShader, pass.fragmentShader);
+  pass.dispose();
+});
+
 it("reads the grade fields and keeps a plain block as it was", () => {
   assert.deepEqual(optionsOf(""), DEFAULTS);
   assert.deepEqual(
