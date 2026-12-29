@@ -38,6 +38,13 @@ particles trail {
  life 1
  blend normal
 }
+particles trail {
+ follow "comet"
+ forceField3D 4 1 0 3 -.4 -1
+ rate 4
+ life 1
+ blend normal
+}
 `,
 );
 for (const mode of ["vertex", "compute"]) {
@@ -72,7 +79,7 @@ for (const mode of ["vertex", "compute"]) {
   if (result.error) throw result.error;
   assert.equal(result.status, 0, result.stderr);
   if (mode === "compute")
-    assert.match(result.stderr, /particle compute: 2 \/ 2 blocks/);
+    assert.match(result.stderr, /particle compute: 3 \/ 3 blocks/);
   else assert.doesNotMatch(result.stderr, /particle compute:/);
   console.log(
     mode,

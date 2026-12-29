@@ -110,6 +110,8 @@ export interface PhysicsScene {
 
 /** The first participant indexes moving paths (balls then dynamic boxes). */
 export interface RawImpact {
+  /** Contact in physics-local coordinates. */
+  position: [number, number, number];
   time: number;
   speed: number;
   ball: number;
@@ -144,6 +146,8 @@ export interface PhysicsBodyName {
 
 /** An impact in model time. The legacy `ball` field can also name a moving box. */
 export interface PhysicsImpact {
+  /** Contact in physics-local coordinates. */
+  position: [number, number, number];
   /** Seconds into the motion. */
   time: number;
   /** How fast the two came together just before, along the line they push
@@ -674,7 +678,14 @@ export function simulatePhysics(
       dropped += 1;
       return;
     }
-    impacts.push({ time, speed, ball: pair.a.index, other });
+    const { a, nx, ny, nz } = pair;
+    impacts.push({
+      time,
+      speed,
+      ball: a.index,
+      other,
+      position: [a.x - a.r * nx, a.y - a.r * ny, a.z - a.r * nz],
+    });
     pair.a.key(time);
     pair.b?.key(time);
   };

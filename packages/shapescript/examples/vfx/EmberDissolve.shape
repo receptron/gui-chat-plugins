@@ -1,0 +1,46 @@
+// Object-space burn. params: frequency, sweep seconds, half height, ember width.
+export define EmberDissolve material {
+ color .023 .23 .35
+ coverageMode cutout
+ params 7 3 1.4 .07
+ glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+  vec3 q = p*params.x;
+  vec3 a = sin(q+1.2*sin(q.zxy*1.51));
+  vec3 b = sin(3.2*q+1.4*sin(q.yzx*4.31)+a);
+  vec3 c = sin(11.6*q+1.8*sin(q.zxy*17.15)+b);
+  float field = dot(a,.083*vec3(1.0))+dot(b,.04*vec3(1.0))+dot(c,.019*vec3(1.0));
+  float phase = cos(3.141593*time/max(.01,params.y));
+  float d = .5*p.y/max(.001,params.z)+phase+field;
+  float edge = 1.0-smoothstep(.0,max(.001,params.w),d);
+  vec3 fire = edge*vec3(4.5,.31,.018)+edge*edge*edge*vec3(4.0,3.0,.57);
+  vec3 dye = base*(.92+.18*a.x+.12*b.z)*smoothstep(.0,.21,d);
+  return Surface(dye,.004*field,fire,.32,.27,step(0.0,d));
+ }"
+}
+background .002 .005 .019
+light { color .34 .47 .85 .85 }
+light {
+ orientation 0 .2 .18
+ color .9 .98 1 3
+}
+camera {
+ position 0 .32 6
+ target 0 0 0
+ fov .18
+}
+postprocess {
+ tone aces
+ bloom .85
+ threshold .65
+ radius .53
+ samples 4
+}
+animate {
+ key 0 position 0 0 0
+ key 6 position 0 0 0
+ sphere {
+  detail 96
+  size 2.8
+  material EmberDissolve
+ }
+}

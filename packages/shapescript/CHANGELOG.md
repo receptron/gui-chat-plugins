@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.96.0
+
+Place effects at recorded contacts with impactPosition. Add forceField3D for
+vertical and horizontal attraction. Compare both fields in PointVortex and
+try two new public [material presets](examples/vfx/README.md).
+
 ## 8.95.0
 
 Time a compound effect with start and duration, including the result of

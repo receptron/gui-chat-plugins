@@ -255,3 +255,40 @@ it("shares field defaults and per-instance overrides without touching ordinary g
       /forcefield/i,
     );
 });
+
+it("pulls through all three axes with forceField3D, including particle overrides", () => {
+  const root = model(`export define Fall particles stars {
+ position 0 1 0
+ area 0 0 0
+ count 1
+ gravity 0
+ velocity 0 0 0
+ speed 0
+ forceField 0 0 0 2 1 0
+ }
+ particles Fall { forceField3D 0 0 0 2 1 0 }
+ particles Fall { forceField3D 0 0 0 2 -1 0 }
+ particles Fall {}
+ `);
+  for (const t of [1, 0.25, 1]) {
+    seekPose(root, t);
+    const ys = particlesOf(root)?.object.children.map((stars) => {
+      assert.ok(stars instanceof THREE.InstancedMesh);
+      const matrix = new THREE.Matrix4();
+      stars.getMatrixAt(0, matrix);
+      return new THREE.Vector3().setFromMatrixPosition(matrix).y;
+    });
+    const shift = ((9 / 16) * t) / (1 + t);
+    assert.deepEqual(ys, [Math.fround(1 - shift), Math.fround(1 + shift), 1]);
+  }
+  const glow = points(model("particles glow { forceField3D 0 0 0 3 1 0 }"));
+  assert.match(glow.material.vertexShader, /world\.y\+=/);
+  assert.throws(
+    () =>
+      model(`particles glow {
+ forceField3D 0 0 0 2 1 0
+ forceField 0 0 0 2 1 0
+ }`),
+    /either forceField/,
+  );
+});

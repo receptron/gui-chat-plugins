@@ -2283,7 +2283,7 @@ export class Converter {
         args.length > (query === "impactcount" ? 2 : 3)
       )
         throw Error(
-          "Use two distinct body names and a positive occurrence number for impactTime or impactSpeed",
+          "Use two distinct body names and a positive occurrence number for impactTime, impactPosition or impactSpeed",
         );
       const bodies = [...result.balls, ...result.boxes];
       for (const id of [a, b])
@@ -2298,6 +2298,7 @@ export class Converter {
       const hit = hits[n - 1];
       if (!hit)
         throw Error("No recorded impact " + n + " between " + a + " and " + b);
+      if (query === "impactposition") return [...hit.position];
       return query === "impacttime" ? hit.time : hit.speed;
     };
     // `detail` is readable as a symbol before any `detail` command runs.
@@ -6099,7 +6100,9 @@ export class Converter {
         else if (name === "count")
           draft.count = one(1, glow ? MAX_GLOW : MAX_PARTICLES, true);
         else if (name === "position") draft.position = three(10_000);
-        else if (name === "forcefield") {
+        else if (name === "forcefield" || name === "forcefield3d") {
+          if (seen.has("forcefield") && seen.has("forcefield3d"))
+            throw said("use either forceField or forceField3D");
           const [x, y, z, radius, pull, spin, ...rest] = numbers();
           if (
             x === undefined ||
@@ -6118,7 +6121,16 @@ export class Converter {
             throw said(
               "needs x y z (±10000), radius .001..10000, pull ±100 and spin ±1000",
             );
-          if (pull || spin) draft.forceField = { x, y, z, radius, pull, spin };
+          if (pull || spin)
+            draft.forceField = {
+              x,
+              y,
+              z,
+              radius,
+              pull,
+              spin,
+              spatial: name === "forcefield3d",
+            };
         } else if (name === "area") draft.area = three(10_000);
         else if (name === "velocity") draft.velocity = three(1_000);
         else if (name === "wind") draft.wind = three(1_000);
@@ -6132,8 +6144,8 @@ export class Converter {
         else
           throw said(
             glow
-              ? "is not a glow or trail option. Use rate or burst and count, seed, position, emitter, radius, area, surface, follow, motion position, velocity, speed, gravity, wind, drag, vortex, attraction, forceField, life, scale, brightness, noise, fade, blend or color"
-              : "is not a line of it: it takes burst, count, seed, position, area, velocity, speed, gravity, wind, drag, spin, forceField, life, scale, floor and color",
+              ? "is not a glow or trail option. Use rate or burst and count, seed, position, emitter, radius, area, surface, follow, motion position, velocity, speed, gravity, wind, drag, vortex, attraction, forceField, forceField3D, life, scale, brightness, noise, fade, blend or color"
+              : "is not a line of it: it takes burst, count, seed, position, area, velocity, speed, gravity, wind, drag, spin, forceField, forceField3D, life, scale, floor and color",
           );
       }
     } catch (error) {
@@ -14867,7 +14879,8 @@ export class Converter {
       duration,
       balls: ballDrafts.map(({ name }) => name),
       boxes: boxDrafts.map(({ name }) => name),
-      impacts: run.impacts.map(({ time, speed, ball, other }) => ({
+      impacts: run.impacts.map(({ time, speed, ball, other, position }) => ({
+        position,
         time: start + time,
         speed,
         ball: at(moving, ball).name,

@@ -71,7 +71,7 @@ postprocess {
  radius .6
 }
 effect ImpactBloom {
- position -.12 0 0
+ position impactPosition("orb" "wall")
  start impactTime("orb" "wall")
  duration 1.2
 }

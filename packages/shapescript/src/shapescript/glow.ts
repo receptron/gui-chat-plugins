@@ -20,6 +20,7 @@ export interface GlowOptions {
     y: number;
     z: number;
     radius: number;
+    spatial?: boolean;
     pull: number;
     spin: number;
   };
@@ -330,6 +331,7 @@ export function drawGlow(
           float a=fieldRates.z*age*w*w;
           float q=fieldRates.y*age;
           float gain=1.-w*w*q/(1.+abs(q));
+          ${f.spatial ? "world.y+=(gain-1.)*delta.y;" : ""}
           world.xz+=gain*(mat2(cos(a),sin(a),-sin(a),cos(a))*delta.xz)-delta.xz;
         `
             : ""
