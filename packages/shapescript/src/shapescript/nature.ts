@@ -257,6 +257,11 @@ function sheet(
   return { object, update };
 }
 
+const smokeMaterials = new WeakSet<THREE.Material>();
+export function isSmokeMaterial(material: THREE.Material) {
+  return smokeMaterials.has(material);
+}
+
 // One draw call for soft camera-facing puffs. The quad corners live in UV.
 function smoke(
   w: number,
@@ -313,6 +318,7 @@ function smoke(
    }`,
     }),
   );
+  smokeMaterials.add(object.material);
   object.frustumCulled = false;
   function update(t: number) {
     for (let i = 0; i < count; i++) {

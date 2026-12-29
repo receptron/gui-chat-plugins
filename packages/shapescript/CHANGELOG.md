@@ -1,5 +1,12 @@
 # Changelog
 
+## 8.90.0
+
+Keep camera-selected vegetation detail through WebGPU shadow passes and
+resolution changes. Match backlit foliage transmission and render animated
+smoke billboards in the WebGPU View and CLI. Keep shader parameters separate
+when multiple materials reuse the same function.
+
 ## 8.89.0
 
 Publish and import [scatter, motion and behavior rules](docs/rules.md).

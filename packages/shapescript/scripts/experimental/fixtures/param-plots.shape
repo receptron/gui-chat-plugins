@@ -1,0 +1,22 @@
+background .02 .02 .02
+camera {
+ position 0 0 4
+ target 0 0 0
+ fov .18
+}
+light { color 1 1 1 1 }
+define Plot shader {
+ color 1 1 1
+ params 0 0 0 0
+ glsl "vec3 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) { return params.xyz; }"
+}
+cube {
+ position -.65 0 0
+ material Plot
+ params 1 .04 .03 0
+}
+cube {
+ position .65 0 0
+ material Plot
+ params .06 .9 .02 0
+}

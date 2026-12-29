@@ -39,6 +39,7 @@ try {
     "cloud-shadow",
     "cloud-overlap",
     "clouds-water",
+    "puffs",
     "relief",
     "surface",
     "focus",
