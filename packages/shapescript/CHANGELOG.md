@@ -1,5 +1,10 @@
 # Changelog
 
+## 8.91.0
+
+Render toon shading, hard highlights, flat colours and silhouette ink in
+the WebGPU View and CLI. Animated toon scenes can now switch backends.
+
 ## 8.90.0
 
 Keep camera-selected vegetation detail through WebGPU shadow passes and

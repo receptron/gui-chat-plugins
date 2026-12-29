@@ -40,6 +40,7 @@ try {
     "cloud-overlap",
     "clouds-water",
     "puffs",
+    "toon",
     "relief",
     "surface",
     "focus",

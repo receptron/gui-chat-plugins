@@ -83,7 +83,7 @@ void RE_IndirectDiffuse_Toon( const in vec3 irradiance, const in vec3 geometryPo
 #define RE_IndirectSpecular RE_IndirectSpecular_Toon
 void RE_IndirectSpecular_Toon( const in vec3 radiance, const in vec3 irradiance, const in vec3 clearcoatRadiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {}
 `;
-const TOON_PROGRAM = "shapescript-toon-4";
+export const TOON_PROGRAM = "shapescript-toon-4";
 
 /** Whether a toon is flat: no shade at all (every channel of `shade` is 1), so
  *  its surface shows its colour and its picture just as they are, lit by
