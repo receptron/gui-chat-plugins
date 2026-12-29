@@ -1724,9 +1724,11 @@ opaque meshes batch by level. Distant scattering materials soften normals
 and broaden highlights. Keep existing distance syntax for streamed tiles.
 
 Use `samples 4` for edges. Optional `temporal` (0–0.9, default 0) blends
-clamped history on consecutive live frames with a fixed camera. Two extra
-half-float targets are needed. A changed camera, resize, seek, pause, loop
-or gap above 150 ms invalidates history. Motion blur, stills and CLI movie
+clamped history on consecutive WebGL live frames. From 8.72 gradual camera
+motion and zoom reproject history using depth. Two extra half-float targets
+with depth are needed. Large camera changes, resize, seek, pause, loop or
+a gap above 150 ms invalidate history. Independently moving surfaces have
+no velocity vectors and may still leave trails. Motion blur, stills and CLI movie
 frames do not accumulate history. For supersampling, render at twice the
 width and height and downsample the result.
 

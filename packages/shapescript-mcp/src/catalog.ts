@@ -421,7 +421,7 @@ cube {
     ],
     [
       "pixel lod",
-      "Mulmo3D 8.50.0+. Inside material scatter use lod with descending pixel thresholds per prototype unit at the root. Keep the same root across levels. Replace thin leaves with wider clumps, then a broad low-poly canopy. Seeded transitions, batching and distant highlight filtering are automatic. Add postprocess samples 4 for edges and temporal .6 for fixed-camera live playback only.",
+      "Mulmo3D 8.50.0+. Inside material scatter use lod with descending pixel thresholds per prototype unit at the root. Keep the same root across levels. Replace thin leaves with wider clumps, then a broad low-poly canopy. Seeded transitions, batching and distant highlight filtering are automatic. Add postprocess samples 4 for edges and temporal .6 for WebGL live playback (gradual camera motion supported from 8.72).",
       "遠景 ちらつき 稲 植生 間引き アンチエイリアス LOD foliage aliasing temporal MSAA",
       `export define Field material {
  scatter {

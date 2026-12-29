@@ -50,6 +50,8 @@ export interface ObjectEntry {
    *  objects inside it are theirs. 0 for one that is switched off, or that
    *  only holds others. */
   drawables: number;
+  outsideFrustum?: boolean;
+  occluded?: true;
 }
 
 export interface InspectedObject extends ObjectEntry {
@@ -65,6 +67,11 @@ export interface InspectedObject extends ObjectEntry {
 }
 
 export interface Inspection {
+  camera?: { world: number[]; view: number[]; projection: number[] };
+  backend?: "webgl";
+  exposure?: number;
+  warnings?: string[];
+  lodCounts?: Record<number, number>;
   /** The time the frame is of, in seconds, within the model's motion. */
   time: number;
   width: number;

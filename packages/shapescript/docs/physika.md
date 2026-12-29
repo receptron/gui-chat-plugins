@@ -31,7 +31,7 @@ The optional HTML contains the source, motion, credits, local renderer and suppl
 
 Use --physics with render, inspect or movie. Normal rendering dependencies still apply. Render and movie also support --backend webgpu. Export fps is independent of the bake rate (integer 1–60, default 24). The original physics start delay is applied on playback. Removing --physics restores the built-in simulation, which can give different results.
 
-Use one existing physics block, with balls and static or moving boxes. A ball uses unit density. The solver receives SI values in a Z-up frame. Visual geometry follows its collider. Physika cannot bake joints. All pose-only takes exclude collision sounds and impact queries. There is no fracture, fluid or cloth import yet. Unsupported features fail explicitly. The CLI passes data to a fixed Python program, never Python supplied by a scene.
+Use one existing physics block, with balls and static or moving boxes. A ball uses unit density. The solver receives SI values in a Z-up frame. Visual geometry follows its collider. Physika cannot bake joints. All pose-only takes exclude collision sounds and impact queries. The CLI solver bridge handles rigid poses only. See the separate fracture example below. Unsupported features fail explicitly. The CLI passes data to a fixed Python program, never Python supplied by a scene.
 
 Version 1 .physics files are JSON. They store the evaluated physical inputs, fps and position and quaternion tracks. Changing colliders, gravity or initial motion requires a fresh bake. Lighting, camera and colours are independent. Use deterministic inputs. Replaying a saved take avoids recomputing past frames. Identical new bakes on different machines are not guaranteed. Limits are 100,000 moving body samples in total, 20 MiB per take and 120 seconds of solver time. Use a new output path for each bake. The bake is local and is not uploaded by the CLI.
 
@@ -71,3 +71,22 @@ node dist/mulmo3d.mjs render demos/physics/float.shape --physics float.physics -
 ```
 
 The box follows the CPU water mesh at its centre and tilts according to four samples at its edges. Fine shader ripples, buoyancy and feedback into the water are excluded.
+
+## Local fracture conversion experiment
+
+With Physika 0.4.2 and NumPy in a local Python environment, convert a trusted
+Z-up standalone take with rigid piece meshes. The input is a native take,
+not a GLB. Use fresh output paths.
+
+```sh
+python3 demos/physics/fracture.py hit.vsim hit.shape
+node dist/mulmo3d.mjs render hit.shape --times 0,.5,2.958333,.5 --evidence -o wall
+```
+
+The sample camera and lighting come from the adjacent fracture.shape.
+Each integer piece ID names one animated mesh. XYZ maps to X,Z,−Y.
+Missing poses use a tiny scale (1e-9). Euler interpolation between sampled
+poses can differ from simulation. The converter accepts up to 512 ticks,
+100,000 body samples and 16 MiB of mesh data before Base64. The resulting
+script can exceed sharing limits. Run it locally. No native solver runs
+in the viewer.

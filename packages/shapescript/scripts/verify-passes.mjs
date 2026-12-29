@@ -372,6 +372,21 @@ if (!existsSync(cli)) {
     const seen = JSON.parse(stdout);
     assert.equal(seen.objects.length, 8);
     assert.equal(seen.objects[1].visible, false);
+    await run(
+      "render",
+      file,
+      "--evidence",
+      "-o",
+      join(dir, "pair.png"),
+      ...size,
+    );
+    const pair = JSON.parse(await readFile(join(dir, "pair.json"), "utf8"));
+    assert.equal(pair.camera.view.length, 16);
+    assert.equal(pair.objects.find((o) => o.name === "behind").occluded, true);
+    assert.equal(
+      pair.objects.find((o) => o.name === "front").occluded,
+      undefined,
+    );
     const table = await run("inspect", file, ...size);
     assert.match(table.stdout, /\thidden\tbehind\n/);
     console.log("ok  mulmo3d render --pass and mulmo3d inspect");

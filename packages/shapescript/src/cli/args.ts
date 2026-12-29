@@ -110,6 +110,7 @@ export interface CliOptions {
   end?: number;
   width: number;
   height: number;
+  evidence?: boolean;
   supersample?: 2;
   /** A directory of font pages (`fontDirectoryLoader`). */
   fonts?: string;
@@ -274,6 +275,7 @@ Commands:
 
 Options:
   -o, --output <path>  Where to write. An existing file is never overwritten.
+  --evidence           Save matching frame.json beside each WebGL colour PNG with camera, object IDs, bounds and visibility.
   --supersample 2      Render colour PNGs at twice each dimension and reduce to output size.
   --width <pixels>     Frame width (default 1280).
   --height <pixels>    Frame height (default 720).
@@ -446,6 +448,7 @@ const FLAGS: Record<string, readonly Command[]> = {
     "refine",
   ],
   "inputs-only": ["bake-physics"],
+  evidence: ["render"],
   legacy: ["check"],
   offline: SCENES,
 };
@@ -698,6 +701,13 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
       throw new UsageError(
         `--backend webgpu does not support --${unsupported}. Use --backend webgl`,
       );
+  }
+  if (flags.has("evidence")) {
+    if (backend === "webgpu" || values.has("pass") || values.has("supersample"))
+      throw new UsageError(
+        "--evidence needs a WebGL colour render without --pass or --supersample",
+      );
+    options.evidence = true;
   }
   const engine = text("engine");
   if (engine !== undefined) {

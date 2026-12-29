@@ -85,6 +85,7 @@ export interface PageJob {
   supersample?: 2;
   physicsBake?: string;
   impostorPieces?: number;
+  evidence?: boolean;
   freezeEffects?: boolean;
   script: string;
   width: number;
@@ -758,8 +759,29 @@ function makeStage(
     },
     inspect(asked) {
       const time = pose(asked);
-      const { entries, ids } = passes.ids();
+      setLodViewport(camera, renderer.domElement.height);
+      camera.updateMatrixWorld(true);
+      model.updateMatrixWorld(true);
+      const levels: Record<number, number> = {};
+      model.traverseVisible((node) => {
+        if (node instanceof THREE.LOD && node.levels.length) {
+          if (node.autoUpdate) node.update(camera);
+          const level = node.getCurrentLevel();
+          levels[level] = (levels[level] ?? 0) + 1;
+        }
+      });
+      const { entries, ids } = passes.ids(job.evidence);
       const seen = inspectionOf(entries, ids, width, height, time);
+      seen.camera = {
+        world: camera.matrixWorld.toArray(),
+        view: camera.matrixWorldInverse.toArray(),
+        projection: camera.projectionMatrix.toArray(),
+      };
+      seen.backend = "webgl";
+      seen.exposure =
+        info.postprocess?.exposure ?? renderer.toneMappingExposure;
+      seen.warnings = warnings;
+      seen.lodCounts = levels;
       const lens = info.postprocess;
       if (lens && (lens.focusOn ?? lens.rackOn) !== undefined)
         seen.focus = {

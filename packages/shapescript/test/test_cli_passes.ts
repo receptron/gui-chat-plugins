@@ -596,3 +596,61 @@ describe("a material's shader with the passes", () => {
     assert.ok(passFragment("void main ( void ) { gl_FragColor = vec4(1.0); }"));
   });
 });
+
+describe("render with --evidence", () => {
+  it("pairs each image and inspection at the requested time, including reverse seeks", async () => {
+    const calls: Call[] = [];
+    const result = await cli(
+      ["render", "scene.shape", "--times", "1,0", "--evidence", "-o", "frames"],
+      { frames: fakeFrames(calls) },
+    );
+    assert.equal(result.code, 0, result.err);
+    assert.deepEqual(
+      calls.map((c) => c.slice(0, 2)),
+      [
+        ["frame", 1],
+        ["inspect", 1],
+        ["frame", 0],
+        ["inspect", 0],
+      ],
+    );
+    const frame = JSON.parse(read("frames/frame-0002.json"));
+    assert.equal(frame.image, "frame-0002.png");
+    assert.equal(frame.time, 0);
+    assert.equal(frame.objects[0].pixels, 2);
+    assert.match(frame.pngSha256, /^[0-9a-f]{64}$/);
+  });
+
+  it("refuses existing metadata before rendering or writing any PNG", async () => {
+    writeFileSync(path.join(dir, "frame.json"), "original");
+    const calls: Call[] = [];
+    const result = await cli(
+      ["render", "scene.shape", "--evidence", "-o", "frame.png"],
+      { frames: fakeFrames(calls) },
+    );
+    assert.notEqual(result.code, 0);
+    assert.equal(read("frame.json"), "original");
+    assert.deepEqual(calls, []);
+    assert.ok(!existsSync(path.join(dir, "frame.png")));
+  });
+
+  it("rejects modes without a matching ID pass", () => {
+    for (const flags of [
+      ["--backend", "webgpu"],
+      ["--pass", "depth"],
+      ["--supersample", "2"],
+    ])
+      assert.throws(
+        () =>
+          parseArgs([
+            "render",
+            "scene.shape",
+            "--evidence",
+            "-o",
+            "frame.png",
+            ...flags,
+          ]),
+        /evidence/,
+      );
+  });
+});
