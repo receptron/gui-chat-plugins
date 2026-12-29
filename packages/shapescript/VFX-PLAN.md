@@ -2,6 +2,26 @@
 
 Reference [12 demos](https://x.com/nagi_aiwatch/status/2137854143179989061). Use original ShapeScript and engine code. Check attribution and licenses per upstream before importing code. Keep simulation, baking and rendering on the client. MCP stores and validates source and metadata.
 
+## Status in 8.99.0 development
+
+Twenty public presets with TideLace and PhaseGhost. The local
+[fluid experiment](scripts/experimental/fluid/README.md) now exports animated
+relief for CLI and offline HTML playback. Baking runs separately from
+playback. Full 3D flow and publishing cached mesh data remain open.
+
+### Verify the WebGPU adapter
+
+From packages/shapescript, run a single 96 × 54 frame with the actual Node CLI before recording software performance. Use the same Dawn sidecar and environment for all samples. On Linux with an installed SwiftShader Vulkan ICD:
+
+```sh
+export VK_ICD_FILENAMES=/absolute/path/to/vk_swiftshader_icd.json
+export VFX_REQUIRE_SWIFTSHADER=1
+node scripts/experimental/benchmark-vfx.mjs --preflight /path/to/mulmo3d.mjs
+node scripts/experimental/benchmark-vfx.mjs NEW_DIR dist/mulmo3d.mjs /path/to/mulmo3d.mjs
+```
+
+The guard checks the actual adapter description and fails before timing if it does not identify SwiftShader. The full run writes environment.json and verifies every WebGPU sample against the probe. This does not establish which GPU Chromium uses for WebGL. Omit the environment variables for default adapter measurements. The local Mac selected Metal even with the SwiftShader ICD and provided no Dawn Vulkan fallback, so Linux software timings are still open.
+
 ## Status in 8.98.0 development
 
 Eighteen public presets with MagmaPulse and FrostRift. Directional particle

@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.99.0
+
+Replay animated vertex color with position in v2 vertex caches. Bring
+[locally simulated dye](scripts/experimental/fluid/README.md) into a lit
+scene. Add a benchmark adapter check and two public material examples.
+
 ## 8.98.0
 
 Bake directional self-shadowing into glow bursts. Reuse WebGPU particle

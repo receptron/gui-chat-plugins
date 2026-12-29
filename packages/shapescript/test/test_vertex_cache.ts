@@ -155,3 +155,37 @@ it("offline HTML requires full playback and supported options", () => {
     ]),
   );
 });
+
+it("interpolates linear RGB alongside positions in a version 2 take", () => {
+  const frames = sample.frames.map((frame, i) => ({
+    ...frame,
+    colors: frame.positions.map((_, j) => (j % 3 === i ? 1 : 0)),
+  }));
+  const cache = load({ version: 2, frames });
+  const attr = cache.mesh.geometry.getAttribute("color");
+  assert.ok(cache.mesh.material.vertexColors);
+  for (const [time, expected] of [
+    [-0.3, [1, 0, 0]],
+    [0.125, [0.5, 0.5, 0]],
+    [2, [0, 0, 1]],
+    [0.625, [0, 0.5, 0.5]],
+    [0.125, [0.5, 0.5, 0]],
+  ] as const) {
+    cache.seek(time);
+    assert.deepEqual(Array.from(attr.array.slice(0, 3)), expected);
+  }
+  cache.dispose();
+  for (const colors of [
+    undefined,
+    [1, 0, 0],
+    Array(12).fill(-1),
+    Array(12).fill(1.1),
+    Array(12).fill(null),
+  ])
+    assert.throws(
+      () => load({ version: 2, frames: [frames[0], { ...frames[1], colors }] }),
+      /Invalid vertex cache/,
+    );
+  assert.throws(() => load({ frames }), /Invalid vertex cache/);
+  assert.throws(() => load({ version: 3, frames }), /Invalid vertex cache/);
+});

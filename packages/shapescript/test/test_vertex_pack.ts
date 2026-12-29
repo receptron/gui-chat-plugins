@@ -64,6 +64,8 @@ it("refuses invalid topology, malformed UTF-8 and ambiguous command lines before
   const dir = await setup(t),
     input = join(dir, "take.json");
   await writeFile(input, source.replace('"version": 1', '"version": 2'));
+  await assert.rejects(vertexPack(args, dir), /colors positions time/);
+  await writeFile(input, source.replace('"version": 1', '"version": 3'));
   await assert.rejects(vertexPack(args, dir), /version/);
   await writeFile(input, Buffer.from([255]));
   await assert.rejects(vertexPack(args, dir), /utf-8/i);

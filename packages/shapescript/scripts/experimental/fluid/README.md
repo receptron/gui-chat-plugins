@@ -17,6 +17,26 @@ node bake.mjs /tmp/new-clip 30
 
 The bake writes a new directory containing a manifest and 1–300 raw frames at 30 fps, from t=0. Each 256×144 frame contains interleaved native-endian float32 rightward and downward face velocity (cells per tick) and cyan and orange concentrations. This is an experimental raw cache for offline processing. The production CLI and View do not load it.
 
+## ShapeScript relief (8.99+)
+
+From the package directory with a built CLI and Dawn available to the baker,
+choose a fresh output directory and run
+
+```sh
+demo=scripts/experimental/fluid
+node "$demo/bake.mjs" clip --relief
+node dist/mulmo3d.mjs vertex-pack clip/relief.json -o clip/relief.json.gz
+node dist/mulmo3d.mjs render "$demo/Countercurrents.shape" --vertex-cache clip/relief.json.gz -o clip/replay.html
+```
+
+The baker averages dye concentrations in 2 × 2 blocks from the 256 × 144
+simulation. Each of the 60 samples from 0 to 5.9 s stores a 128 × 72 grid
+of positions and colors in [vertex cache v2](../../../docs/physika.md).
+The +Z height encodes dye concentration. The motion is a visualization of
+2D transport. The cylinder and lighting are ShapeScript objects. Exported
+HTML runs offline in WebGL without Dawn. The CLI also renders PNGs with
+WebGPU. The cache stays local and is not included in a shared script.
+
 ## Contract
 
 - 60 fixed steps per second. Bilinear semi-Lagrangian transport, continuous injection, closed faces at walls, divergence, 20 Jacobi iterations from zero pressure and a pressure gradient correction. Projection reduces residual divergence approximately. The two dye channels dissipate over time. The approximate backtrace does not resolve thin or moving barriers.
