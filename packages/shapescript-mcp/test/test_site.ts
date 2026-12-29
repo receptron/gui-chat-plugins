@@ -7038,3 +7038,100 @@ PineStand {}`;
   assert.match(partNeeds(script) ?? "", /8\.57\.0/);
   fine(await me(CHECK_TOOL, { script: `import "${ref}" as Plant\nPlant {}` }));
 });
+
+it("keeps a private baked take out of MCP text and reopens its public copy", async () => {
+  const { env, token } = await member();
+  const model_id = "7".repeat(32);
+  const url = ORIGIN + "/api/textures/" + model_id + "?token=" + "3".repeat(32);
+  const script =
+    "physics {\n duration 1\n ball {\n radius .2\n position 0 2 0\n }\n}";
+  const scene = {
+    duration: 1,
+    gravity: [0, -9.8, 0],
+    boxes: [],
+    balls: [
+      {
+        position: [0, 2, 0],
+        quaternion: [0, 0, 0, 1],
+        velocity: [0, 0, 0],
+        angularVelocity: [0, 0, 0],
+        radius: 0.2,
+        restitution: 0.5,
+        friction: 0.5,
+      },
+    ],
+  };
+  const take = {
+    version: 1,
+    scene,
+    fps: 1,
+    paths: [
+      {
+        times: [0, 1],
+        positions: [0, 2, 0, 1, 3, 0],
+        quaternions: [0, 0, 0, 1, 0, 0, 0, 1],
+      },
+    ],
+  };
+  const bytes = new TextEncoder().encode(JSON.stringify(take));
+  let owner = "";
+  env.textureStore = {
+    ...memoryStore(),
+    async save(user, data, kind) {
+      assert.equal(kind, "physics");
+      assert.deepEqual(data, bytes);
+      owner = user;
+      return model_id;
+    },
+    async read(user, id) {
+      return user === owner && id === model_id ? { url, png: bytes } : null;
+    },
+  };
+  const upload = (value: unknown) =>
+    tool(
+      env,
+      "upload_model",
+      { base64: Buffer.from(JSON.stringify(value)).toString("base64") },
+      token,
+    );
+  assert.ok((await upload({ ...take, paths: [] })).isError);
+  const uploaded = await upload(take);
+  assert.equal(
+    uploaded.structuredContent?.model_id,
+    model_id,
+    wordsOf(uploaded),
+  );
+  const args = { title: "Flight", script, model_id };
+  const stale = await tool(
+    env,
+    PRESENT_TOOL,
+    { ...args, script: script.replace(".2", ".4") },
+    token,
+  );
+  assert.ok(stale.isError);
+  assert.match(wordsOf(stale), /scene does not match/);
+  const shown = await tool(env, PRESENT_TOOL, args, token);
+  assert.equal(shown.isError, undefined, wordsOf(shown));
+  assert.equal((shown._meta?.shape as { modelUrl: string }).modelUrl, url);
+  assert.doesNotMatch(JSON.stringify(shown), /quaternions/);
+  const shared = await tool(
+    env,
+    SHARE_TOOL,
+    { draft: shown.structuredContent?.draft, model_id, acceptLicense: true },
+    token,
+  );
+  assert.equal(shared.isError, undefined, wordsOf(shared));
+  owner = "";
+  const opened = await tool(env, SHOW_TOOL, {
+    shape: shared.structuredContent?.id,
+  });
+  assert.equal(opened.isError, undefined, wordsOf(opened));
+  const publicUrl = (opened._meta?.shape as { modelUrl: string }).modelUrl;
+  assert.match(publicUrl, /permanent\/[a-f0-9]{32}\.physics$/);
+  assert.deepEqual(
+    await env.textureStore.shared(
+      publicUrl.slice(publicUrl.indexOf("permanent/")),
+    ),
+    bytes,
+  );
+});

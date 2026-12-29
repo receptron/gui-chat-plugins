@@ -93,6 +93,15 @@ it("separates owner access and the view capability and expires both after a day"
     (await get(terrain.url)).headers.get("content-type"),
     "application/zip",
   );
+  const take = await store.save("alice", png, "physics");
+  assert.equal(await store.read("bob", take), null);
+  const replay = await store.read("alice", take);
+  assert.ok(replay);
+  const motion = await get(replay.url);
+  assert.equal(motion.headers.get("content-type"), "application/json");
+  assert.deepEqual(new Uint8Array(await motion.arrayBuffer()), png);
+  uploaded.setTime(Date.now() - 86400000);
+  assert.equal((await get(replay.url)).status, 404);
 });
 
 it("streams a pinned public PNG into a new work without buffering it", async () => {
@@ -147,6 +156,7 @@ it("streams a pinned public PNG into a new work without buffering it", async () 
   for (const path of [
     "draft/" + "a".repeat(32),
     parent + ".zip",
+    parent + ".physics",
     parent + ".maps/../1.png",
     parent + ".maps/00.png",
   ]) {

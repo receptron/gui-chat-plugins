@@ -136,7 +136,7 @@ import {
   MOST_PICTURES,
   picturesIn,
 } from "./pictures";
-import { loadModelAsset, isZip } from "./modelAsset";
+import { loadModelAsset, isZip, isPhysics, physicsOptions } from "./modelAsset";
 import { partDirectives } from "@gui-chat-plugin/shapescript";
 import {
   compareWithReference,
@@ -1224,7 +1224,7 @@ function toolsOf(env: McpEnv): unknown[] {
                     type: "string",
                     pattern: "^[a-f0-9]{32}$",
                     description:
-                      "ID from upload_model for model.glb or terrain ZIP",
+                      "ID from upload_model for model.glb, scene.physics or terrain ZIP",
                   },
                   texture_id: {
                     type: "string",
@@ -1565,6 +1565,7 @@ async function build(
       ...(model
         ? {
             models: model,
+            ...physicsOptions(model),
             onModelUsed: () => {
               usedModel = true;
             },
@@ -1574,7 +1575,7 @@ async function build(
       drawTextures: "mapped",
       vrm: ani.library,
     });
-    if (model && !usedModel)
+    if (model && !usedModel && !model.has("scene.physics"))
       throw Error(
         'Unused model_id. Place terrain or model "model.glb" in the scene.',
       );
@@ -2096,9 +2097,11 @@ async function share(
   let assetKey: string | undefined;
   if (env.glb && (pixels || bundle))
     return failed(
-      isZip(env.glb.bytes)
-        ? "Not shared: only one public file is supported, and a terrain ZIP cannot be shared with texture.png."
-        : "Embed the texture in the GLB before sharing. Only one public file is supported.",
+      isPhysics(env.glb.bytes)
+        ? "Not shared: a physics take and texture uploads need separate asset slots."
+        : isZip(env.glb.bytes)
+          ? "Not shared: only one public file is supported, and a terrain ZIP cannot be shared with texture.png."
+          : "Embed the texture in the GLB before sharing. Only one public file is supported.",
     );
   if (env.glb || pixels || bundle) {
     if (!store)
@@ -2110,7 +2113,11 @@ async function share(
       : !pixels || !data
         ? "permanent/" +
           crypto.randomUUID().replaceAll("-", "") +
-          (env.glb && isZip(env.glb.bytes) ? ".zip" : ".glb")
+          (env.glb && isPhysics(env.glb.bytes)
+            ? ".physics"
+            : env.glb && isZip(env.glb.bytes)
+              ? ".zip"
+              : ".glb")
         : `permanent/${crypto.randomUUID().replaceAll("-", "")}-${pixels.width}-${pixels.height}-${pinned?.checksum ?? crc32(data)}.png`;
     // A failed or interrupted publish leaves a collectible object. Only
     // committing this exact key in works makes the object accessible.
@@ -2323,7 +2330,7 @@ async function open(
       if (shape.assetKey.endsWith(".maps")) {
         saved = savedMaps(bytes);
         mapsUrl = terrainUrl(store.origin, shape.id, shape.assetKey);
-      } else if (/\.(glb|zip)$/.test(shape.assetKey)) {
+      } else if (/\.(glb|zip|physics)$/.test(shape.assetKey)) {
         glb = {
           bytes,
           url:
@@ -2887,6 +2894,10 @@ async function dispatch(
         return failed("Expected model_id from upload_model.");
       const file = await store.read(user.id, id);
       if (!file) return failed("Model unavailable or expired. Upload again.");
+      if (isPhysics(file.png) && (calling.stream || args.part !== undefined))
+        return failed(
+          "Physics takes require an ordinary scene, without tile streaming or part publication.",
+        );
       calling = {
         ...calling,
         env: { ...env, glb: { bytes: file.png, url: file.url } },
@@ -3995,7 +4006,7 @@ async function present(
     };
   }
   const how = draft
-    ? ` with { "draft": "${draft}" }${env.glb && !partTerrain ? " and the same model_id with permission to publish the entire GLB or terrain ZIP" : ""}`
+    ? ` with { "draft": "${draft}" }${env.glb && !partTerrain ? " and the same model_id with permission to publish the entire GLB, physics take or terrain ZIP" : ""}`
     : voiced
       ? " with this title and script (which publishes it WITHOUT the synthesized voice: tell the user first)"
       : " with this title and script";
@@ -4008,7 +4019,10 @@ async function present(
   // Only for a draft that is really kept: the address carries its id and
   // nothing else (no fragment, no asset address), and its owner alone opens it.
   const playbackUrl =
-    kept && draft && /^[A-Za-z0-9]{12}$/.test(draft)
+    kept &&
+    draft &&
+    !(env.glb && isPhysics(env.glb.bytes)) &&
+    /^[A-Za-z0-9]{12}$/.test(draft)
       ? `${(kept.site.origin ?? new URL(request.url).origin).replace(/\/+$/, "")}/movie/open/${draft}`
       : undefined;
   // What the draft does not keep: the files a call sends, and the
@@ -4025,9 +4039,12 @@ async function present(
     ...(draft ? { draft } : {}),
     ...(playbackUrl ? { playbackUrl } : {}),
   };
-  const link = playbackUrl
-    ? `BROWSER PLAYBACK LINK: ${playbackUrl}\nAlways give the user this link as a clickable link in your answer, every time: also when the build has warnings and when a draft is reopened. Only the user who owns the draft can open it, signed in, while the draft is kept (two days). Nothing is published by it.${unkept ? " Limitation: the draft keeps the title and script only. The private files this model uses (textures, pictures or an uploaded model) are not saved in it, so the link may play the model without them: tell the user so." : ""}\n\n`
-    : "";
+  const link =
+    env.glb && isPhysics(env.glb.bytes)
+      ? "Baked motion is private. The draft stores only source. Resend model_id to replay or publish the take. No private browser playback link. "
+      : playbackUrl
+        ? `BROWSER PLAYBACK LINK: ${playbackUrl}\nAlways give the user this link as a clickable link in your answer, every time: also when the build has warnings and when a draft is reopened. Only the user who owns the draft can open it, signed in, while the draft is kept (two days). Nothing is published by it.${unkept ? " Limitation: the draft keeps the title and script only. The private files this model uses (textures, pictures or an uploaded model) are not saved in it, so the link may play the model without them: tell the user so." : ""}\n\n`
+        : "";
   // Of a script that was not built, only that it was sent, and what builds
   // one: no report, no warning and no picture is claimed.
   if (calling.stream)

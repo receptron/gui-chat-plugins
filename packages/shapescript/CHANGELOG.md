@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.70.0
+
+Export the physics take validator and decoder for hosts that replay saved motion.
+
 ## 8.69.0
 
 Bake a physics block with the built-in ball solver, cannon-es or local Physika. Export solver inputs for independent Python programs. Replay validated poses with render, inspect or movie, or make a standalone HTML preview. See [the CLI example](docs/physika.md).

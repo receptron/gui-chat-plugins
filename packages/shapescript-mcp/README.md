@@ -1157,6 +1157,22 @@ For `render_frames`, where a host of its own offers it (not deployed, [above](#l
 
 For a packed material map, use the existing texture upload and reference the same `"texture.png"` in the desired `finish` fields. See the [channel layout and examples](../shapescript/README.md#lighting-and-natural-surfaces).
 
+### Replay a local physics take
+
+Bake with the [CLI](../shapescript/docs/physika.md), then sign in and send the
+version 1 `.physics` file to `upload_model` (up to 12 MB). Pass its
+`model_id` with the original physics block to `check_shapescript` and
+`present_shapescript`. The take replaces simulation. The View fetches the
+file directly. A private draft keeps only the script, so always resend the
+ID when reopening. No private browser link is generated for these takes.
+
+Only with permission to publish both source and **all** motion data, send
+`share_shapescript` the same `model_id` and draft (or title and script).
+The permanent copy stays playable after the private upload expires. The
+attachment occupies the work's single model slot. No GLB, terrain ZIP,
+separate surface texture upload, streaming tiles or part publication with
+a take. Changing solver inputs requires a matching new take.
+
 ### GLB in View r36
 
 With private asset storage enabled, sign in and call `upload_model` with

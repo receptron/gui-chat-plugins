@@ -239,8 +239,8 @@ export function publishDialog(
     // its size limit. A server from before says `modelId` alone.)
     (info.modelId || zip
       ? tr(
-          `Anyone can download the ${zip ? "imported part's " : ""}entire ${zip == null ? "GLB or terrain ZIP" : "terrain ZIP, with routing metadata,"} and view the source.`,
-          `${zip ? "部品の" : ""}${zip == null ? "GLBまたは地形ZIP" : "地形ZIP（ルーティング情報を含む）"}の全内容とソースコードが公開されます。`,
+          `Anyone can download the ${zip ? "imported part's " : ""}entire ${zip == null ? "GLB, .physics file or terrain ZIP" : "terrain ZIP, with routing metadata,"} and view the source.`,
+          `${zip ? "部品の" : ""}${zip == null ? "GLB、.physicsファイル、または地形ZIP" : "地形ZIP（ルーティング情報を含む）"}の全内容とソースコードが公開されます。`,
         )
       : shape.partMaps
         ? tr(

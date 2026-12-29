@@ -4,6 +4,7 @@ import {
   decodePhysicsBake,
   encodePhysicsBake,
   MAX_BAKE_BYTES,
+  validatePhysicsUpload,
 } from "../src/shapescript/physicsBake";
 import type { BallPath } from "../src/shapescript/physics";
 import type { RigidScene } from "../src/shapescript/rigid";
@@ -113,4 +114,20 @@ it("bounds file size before parsing and body frames before inspecting samples", 
     () => encodePhysicsBake(many, Array(6).fill(path), 60),
     /100000/,
   );
+});
+
+it("validates an upload before the script is available", () => {
+  validatePhysicsUpload(encode());
+  const take = JSON.parse(encode());
+  for (const invalid of [
+    { ...take, hidden: "unused data" },
+    { ...take, scene: { ...scene, boxes: [{ ...box, size: [1] }] } },
+    { ...take, scene: { ...scene, balls: [null] } },
+    { ...take, paths: [{ ...path, positions: [1] }] },
+    { ...take, paths: [{ ...path, times: [0, 0.5, 0.8] }] },
+  ])
+    assert.throws(
+      () => validatePhysicsUpload(JSON.stringify(invalid)),
+      /Invalid physics bake/,
+    );
 });

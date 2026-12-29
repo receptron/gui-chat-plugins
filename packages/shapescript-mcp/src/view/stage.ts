@@ -1,3 +1,4 @@
+import { physicsOptions } from "../modelAsset";
 import { gpuSwitch, previewUrl } from "./gpu";
 import { streamParts, type StreamView } from "./stream";
 import { castVoice } from "../characters";
@@ -355,10 +356,12 @@ export function makeStage(holder: HTMLElement): Stage {
       voiced = audio;
     },
     draw(script, home, time, vrm, again, stream) {
+      const baked = physicsOptions(models);
       let group: ReturnType<typeof astToThreeJS>;
       try {
         group = astToThreeJS(parseShapeScript(script), {
           fonts,
+          ...baked,
           ...(models ? { models } : {}),
           ...(assets ? { textures: assets } : {}),
           ...(vrm ? { vrm } : {}),
@@ -406,11 +409,14 @@ export function makeStage(holder: HTMLElement): Stage {
             hostModel: group,
             updateTitles: info.overlays?.length ? updateTitles : undefined,
             streamRoot: streamed?.root,
+            ...baked,
             terrain: models?.get("terrain.zip"),
           },
           vrm
             ? "VRM avatar"
-            : models?.size && (models.size !== 1 || !models.has("terrain.zip"))
+            : models?.size &&
+                (models.size !== 1 ||
+                  !(models.has("terrain.zip") || models.has("scene.physics")))
               ? "external model"
               : info.dialogue
                 ? "dialogue"
