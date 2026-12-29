@@ -1,3 +1,4 @@
+import { parseArgs } from "../src/cli/args";
 import { createHash } from "node:crypto";
 import { it } from "node:test";
 import assert from "node:assert/strict";
@@ -10,7 +11,11 @@ import {
   samplePhysics,
   unpackPhysics,
 } from "../src/cli/physicsChunks";
-import { encodePhysicsBake } from "../src/shapescript/physicsBake";
+import {
+  encodePhysicsBake,
+  decodePhysicsWindow,
+  validatePhysicsUpload,
+} from "../src/shapescript/physicsBake";
 
 it("samples independent pose chunks, including seams, reversals and a short endpoint", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "poses-"));
@@ -133,4 +138,82 @@ it("CLI packs and samples relative paths, preserves existing files and reports s
     assert.equal(await cli(...args), 2, err);
     assert.equal(out, "");
   }
+});
+
+it("window reads retain endpoints, check time grids and skip unrelated corrupt chunks", async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), "window-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const input = join(cwd, "in.physics"),
+    file = join(cwd, "out.m3p");
+  const script =
+    "physics {\n start 1\n duration 4\n ball {\n radius .2\n position 0 2 0\n }\n}";
+  await writeFile(join(cwd, "a.shape"), script);
+  const args = [
+    "bake-physics",
+    "a.shape",
+    "--engine",
+    "builtin",
+    "--fps",
+    "30",
+    "-o",
+    "in.physics",
+  ];
+  assert.equal(await run(args, { cwd, stdout: () => {} }), 0);
+  await packPhysics(input, file, 0.5);
+  const bytes = await readFile(file);
+  // Break chunk six, outside the sampled interval.
+  const offset = bytes.readUInt32LE(52 + 5 * 36);
+  bytes[offset] = (bytes[offset] ?? 0) ^ 1;
+  await writeFile(file, bytes);
+  await assert.rejects(unpackPhysics(file));
+  const raw = JSON.parse(await readFile(input, "utf8"));
+  const sample = await unpackPhysics(file, { from: 1.125, to: 1.125 });
+  const path = decodePhysicsWindow(raw.scene, sample).paths[0];
+  assert.ok(path);
+  assert.deepEqual(path.times, [0, 32 / 30, 33 / 30, 34 / 30, 35 / 30, 4]);
+  assert.throws(() => validatePhysicsUpload(sample));
+  const bad = JSON.parse(sample);
+  bad.indices[1] = 0;
+  assert.throws(
+    () => decodePhysicsWindow(raw.scene, JSON.stringify(bad)),
+    /sample order/,
+  );
+  let seen = false,
+    err = "";
+  assert.equal(
+    await run(
+      [
+        "render",
+        "a.shape",
+        "--physics",
+        "out.m3p",
+        "--physics-window",
+        "--time",
+        "2.125",
+        "-o",
+        "clip.png",
+      ],
+      {
+        cwd,
+        stdout: () => {},
+        stderr: (s) => {
+          err += s;
+        },
+        frames: async (job, use) => {
+          assert.equal(job.physicsWindow, true);
+          assert.equal(job.physicsBake, sample);
+          seen = true;
+          await use(async () => new Uint8Array([1]));
+        },
+      },
+    ),
+    0,
+    err,
+  );
+  assert.ok(seen);
+  assert.match(err, /3\/8 chunks/);
+  assert.throws(
+    () => parseArgs(["inspect", "a.shape", "--physics-window"]),
+    /needs --physics/,
+  );
 });

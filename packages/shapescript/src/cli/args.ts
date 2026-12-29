@@ -122,6 +122,7 @@ export interface CliOptions {
   bundleGeometry?: string;
   textures?: Record<string, string>;
   physics?: string;
+  physicsWindow?: boolean;
   engine?: import("./bakeMotion").BakeEngine;
   inputsOnly?: boolean;
   preview?: string;
@@ -326,6 +327,7 @@ Options:
                        experimental WebGPU preview uses Node and the webgpu
                        package without Chromium. Use the matching
                        mulmo3d-webgpu.mjs. Passes and impostors require WebGL.
+  --physics-window   Load only the requested interval and endpoints of a local .m3p take.
   --physics FILE    Replay .physics or .m3p (M3P2) with render, inspect or movie.
   --impostors FILE  Use a baked .imp atlas bundle for render or movie.
                     The scene must contain matching impostor prototypes.
@@ -457,6 +459,7 @@ const FLAGS: Record<string, readonly Command[]> = {
   "inputs-only": ["bake-physics"],
   meter: ["benchmark"],
   profile: ["benchmark"],
+  "physics-window": ["render", "inspect", "movie"],
   evidence: ["render"],
   legacy: ["check"],
   offline: SCENES,
@@ -745,6 +748,11 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
   }
   const physics = text("physics");
   if (physics !== undefined) options.physics = physics;
+  if (flags.has("physics-window")) {
+    if (!physics || !/[.]m3p$/i.test(physics))
+      throw new UsageError("--physics-window needs --physics take.m3p");
+    options.physicsWindow = true;
+  }
   const impostors = text("impostors");
   if (impostors !== undefined) options.impostors = impostors;
   const review = REVIEWS.includes(command);

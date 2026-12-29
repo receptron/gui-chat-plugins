@@ -1282,7 +1282,7 @@ export async function ensureCsgEngine(engine?: CsgEngine): Promise<void> {
 
 export interface ConversionOptions {
   /** Optional local pose source, supplied only for explicit physics bakes. */
-  physicsSolver?: (scene: RigidScene) => PhysicsRun;
+  physicsSolver?: (scene: RigidScene, start?: number) => PhysicsRun;
   wireframe?: boolean;
   /** The VRM models `vrm "name"` may place, loaded beforehand
    *  (`loadVrmLibrary`, the `./vrm` entry). A script that names one without
@@ -14579,7 +14579,7 @@ export class Converter {
           "uses impact sounds, which are unavailable with baked poses",
         );
       run = this.options.physicsSolver
-        ? this.options.physicsSolver(scene)
+        ? this.options.physicsSolver(scene,start)
         : dynamic.length
           ? simulateRigid(scene, () => this.checkDuration())
           : simulatePhysics(scene, {

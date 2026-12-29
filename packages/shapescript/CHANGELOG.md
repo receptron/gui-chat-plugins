@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.77.0
+
+Read a local physics interval and its endpoints with `--physics-window`. WebGL and WebGPU share the same checked samples. Full replay remains the default.
+
 ## 8.76.0
 
 Replay local M3P2 compressed physics caches with render, inspect or movie. Add paired images to offline metering reports. JSON remains image-free.

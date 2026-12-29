@@ -123,3 +123,21 @@ every chunk, overlap samples and scene before playback. Playback expands the
 full take locally. Sampling alone reads one interval. M3P1 remains readable
 with `physics-sample`. Pack the original take again for playback.
 Use the original .physics JSON for sharing.
+
+### Partial local playback (8.77+)
+
+```sh
+mulmo3d render flight.shape --physics flight.m3p --physics-window --time .75 -o sample.png
+```
+
+This opt-in flag also works with inspect and movie. Times use the scene clock.
+The CLI checks the physics block start in a separate scene build, handles the
+motion blur shutter, and loads the interval from the earliest to latest requested
+time plus interpolation padding and the first and last chunks. Endpoints preserve
+the starting pose and timeline length. The CLI reports chunk counts and bytes
+read on stderr. This reduces pose I/O for short selections in long takes. The
+extra build can cost more than reading the whole file for a short take.
+
+Only loaded chunks are verified. Run without the flag to check every chunk or
+to evaluate paths outside the requested interval, including whole-trajectory
+diagnostics. Internal sparse tracks cannot be uploaded or reused as a full take.

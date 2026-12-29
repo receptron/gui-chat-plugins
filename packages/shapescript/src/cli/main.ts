@@ -31,6 +31,7 @@ import {
   bakeTimes,
   encodePhysicsBake,
   decodePhysicsBake,
+  decodePhysicsWindow,
   MAX_BAKE_BYTES,
 } from "../shapescript/physicsBake";
 import type { RigidScene } from "../shapescript/rigid";
@@ -138,6 +139,7 @@ export type WithFrames = (
     texture?: PageJob["texture"];
     /** The survey a `terrain` block draws: a part's, or `--terrain`'s. */
     terrain?: Survey;
+    physicsWindow?: boolean;
     physicsBake?: string;
     impostors?: Uint8Array;
   },
@@ -230,6 +232,7 @@ async function writeNew(
 }
 
 interface Scene {
+  physicsWindow?: boolean;
   physicsBake?: string;
   impostors?: Uint8Array;
   /** The script, with each import as its part's block. */
@@ -348,7 +351,7 @@ async function readScene(
   if (linked?.terrain) scene.terrain = linked.terrain.survey;
   else if (options.terrain !== undefined)
     scene.terrain = await readTerrain(options.terrain, deps);
-  if (options.physics !== undefined) {
+  if (options.physics !== undefined && !options.physicsWindow) {
     const file = path.resolve(cwd, options.physics);
     const info = await stat(file);
     if (!info.isFile() || info.size > MAX_BAKE_BYTES)
@@ -397,6 +400,7 @@ const frameOptions = (
   ...(scene.fonts ? { fonts: scene.fonts } : {}),
   ...(scene.texture ? { texture: scene.texture } : {}),
   ...(scene.terrain ? { terrain: scene.terrain } : {}),
+  ...(scene.physicsWindow ? { physicsWindow: true } : {}),
   ...(scene.physicsBake !== undefined
     ? { physicsBake: scene.physicsBake }
     : {}),
@@ -460,7 +464,13 @@ function replayInfo(scene: Scene) {
     scene.fonts,
     scene.textures,
     scene.terrain,
-    text === undefined ? undefined : (input) => decodePhysicsBake(input, text),
+    text === undefined
+      ? undefined
+      : (input) =>
+          (scene.physicsWindow ? decodePhysicsWindow : decodePhysicsBake)(
+            input,
+            text,
+          ),
   );
 }
 
@@ -1621,11 +1631,45 @@ export async function run(
         next.previous,
       );
     }
-    return await RUN[parsed.command](
-      parsed,
-      await readScene(parsed, deps),
-      deps,
-    );
+    const scene = await readScene(parsed, deps);
+    if (parsed.physicsWindow && parsed.physics) {
+      let offset: number | undefined;
+      const { info } = sceneOf(
+        scene.script,
+        scene.fonts,
+        scene.textures,
+        scene.terrain,
+        (_, start) => {
+          offset = start;
+          return { paths: [], impacts: [], dropped: 0 };
+        },
+      );
+      if (offset === undefined) throw new CliError("Expected a physics block");
+      const times = parsed.times ?? [parsed.time ?? 0];
+      const movie = parsed.command === "movie";
+      const from = (movie ? parsed.start : Math.min(...times)) - offset;
+      const to =
+        (movie ? (parsed.end ?? Infinity) : Math.max(...times)) - offset;
+      scene.physicsWindow = true;
+      scene.physicsBake = await unpackPhysics(
+        path.resolve(deps.cwd, parsed.physics),
+        {
+          from: from - (info.postprocess?.motionBlur ? 1 / 24 : 0),
+          to,
+          report: (loaded, total, bytes) =>
+            deps.stderr(
+              "physics window: " +
+                loaded +
+                "/" +
+                total +
+                " chunks, " +
+                bytes +
+                " bytes read\n",
+            ),
+        },
+      );
+    }
+    return await RUN[parsed.command](parsed, scene, deps);
   } catch (error) {
     if (error instanceof UsageError) {
       deps.stderr(`mulmo3d: ${error.message}\nRun mulmo3d --help for usage.\n`);
