@@ -489,6 +489,11 @@ export function describeBenchmark(
                 : [row.light.changeStops.toFixed(2) + " stops"]),
             ]
           : []),
+        ...(row.programWork
+          ? [
+              `included: ${row.programWork.compiles} shader compiles, ${row.programWork.links} links, submission ${row.programWork.submissionMs.toFixed(2)} ms, link status ${row.programWork.linkStatusMs.toFixed(2)} ms`,
+            ]
+          : []),
         ...Object.entries(row.cpuMs).map(
           ([k, v]) => k + " " + v.toFixed(2) + " ms",
         ),

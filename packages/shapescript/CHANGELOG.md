@@ -2,6 +2,8 @@
 
 ## 8.83.0
 
+Report per-frame shader compile and link calls in WebGL profiles. Submission
+and link-status CPU times overlap the frame phases and exclude deferred work.
 Set reproducible [exposure ramps](docs/exposure.md) with `exposureKey`
 and obtain suggested keys from `benchmark --meter --json`.
 Float spheres alongside boxes with `--ball-density`. Support bridges on

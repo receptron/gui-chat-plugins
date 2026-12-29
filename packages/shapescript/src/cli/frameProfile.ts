@@ -15,6 +15,12 @@ export interface FrameProfile {
   requestedTime: number;
   cpuMs: Record<Phase, number>;
   gpuMs: number | null;
+  programWork?: {
+    compiles: number;
+    links: number;
+    submissionMs: number;
+    linkStatusMs: number;
+  };
 }
 
 // The initial frame and at most 64 requested samples. No blocking waits for
@@ -48,6 +54,46 @@ export function createFrameProfile(
   let phase: Phase = "pose",
     last = 0;
   let row: FrameProfile | undefined;
+  // Time only calls already made by Three. A driver may defer compilation
+  // until link, first use or later. These times overlap the enclosing phases.
+  const compile = gl.compileShader,
+    link = gl.linkProgram,
+    parameter = gl.getProgramParameter;
+  const work = () =>
+    row
+      ? (row.programWork ??= {
+          compiles: 0,
+          links: 0,
+          submissionMs: 0,
+          linkStatusMs: 0,
+        })
+      : undefined;
+  gl.compileShader = function (shader) {
+    const start = performance.now();
+    compile.call(gl, shader);
+    const stats = work();
+    if (stats) {
+      stats.compiles++;
+      stats.submissionMs += performance.now() - start;
+    }
+  };
+  gl.linkProgram = function (program) {
+    const start = performance.now();
+    link.call(gl, program);
+    const stats = work();
+    if (stats) {
+      stats.links++;
+      stats.submissionMs += performance.now() - start;
+    }
+  };
+  gl.getProgramParameter = function (program, key) {
+    if (key !== gl.LINK_STATUS) return parameter.call(gl, program, key);
+    const start = performance.now();
+    const result = parameter.call(gl, program, key);
+    const stats = work();
+    if (stats) stats.linkStatusMs += performance.now() - start;
+    return result;
+  };
   const mark = (next: Phase) => {
     const previous = phase;
     const now = performance.now();
@@ -141,6 +187,9 @@ export function createFrameProfile(
     dispose() {
       endGpu();
       poll(true);
+      gl.compileShader = compile;
+      gl.linkProgram = link;
+      gl.getProgramParameter = parameter;
       renderer.render = render;
       renderer.shadowMap.render = shadows;
     },

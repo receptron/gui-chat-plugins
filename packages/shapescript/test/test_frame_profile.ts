@@ -6,7 +6,14 @@ import { parseArgs } from "../src/cli/args";
 import { profileReport } from "../src/cli/profileReport";
 function setup(supported = true) {
   const state = { ready: false, disjoint: false, deleted: 0 };
+  const compile = () => {};
   const gl = {
+    compileShader: compile,
+    linkProgram() {},
+    LINK_STATUS: 4,
+    getProgramParameter() {
+      return true;
+    },
     getExtension: () =>
       supported ? { TIME_ELAPSED_EXT: 1, GPU_DISJOINT_EXT: 2 } : null,
     createQuery: () => ({}),
@@ -39,7 +46,7 @@ function setup(supported = true) {
     recorder.readback();
     recorder.end();
   }
-  return { state, recorder, renderer, render, draw };
+  return { state, recorder, renderer, render, draw, gl, compile };
 }
 it("polls without blocking and drops disjoint queries", () => {
   const { state, recorder, draw, renderer, render } = setup();
@@ -103,4 +110,21 @@ it("profiling is opt-in and benchmark only", () => {
   assert.throws(() =>
     parseArgs(["render", "a.shape", "--profile", "-o", "x.png"]),
   );
+});
+
+it("counts shader submissions on their own frame and restores the original calls", () => {
+  const { recorder, gl, compile, draw } = setup(false);
+  recorder.begin(0);
+  gl.compileShader();
+  gl.compileShader();
+  gl.linkProgram();
+  assert.equal(gl.getProgramParameter(), true);
+  recorder.end();
+  draw();
+  const [cold, warm] = recorder.results();
+  assert.equal(cold?.programWork?.compiles, 2);
+  assert.equal(cold?.programWork?.links, 1);
+  assert.equal(warm?.programWork, undefined);
+  recorder.dispose();
+  assert.equal(gl.compileShader, compile);
 });

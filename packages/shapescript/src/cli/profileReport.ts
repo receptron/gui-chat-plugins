@@ -85,7 +85,7 @@ export function profileReport(
     ? `<h2>Scene brightness</h2><strong>${trend ? describeTrend(trend) : ""}</strong><p>Steady means at least four consecutive final samples spanning ≤0.05 stops in mean Y, with mean absolute pixel ΔY ≤0.005 between each pair (linear Y from 0 to 1). Motion or cuts can cause jumps. These measurements cannot isolate reflection convergence.</p><p>Linear luminance after tone mapping, sampled without overlays. Amber marks a change of at least one stop. Timing includes sampling.</p><div style="overflow:auto"><table style="width:100%;min-width:540px;text-align:right"><thead><tr><th>Time</th><th>Mean Y</th><th>Δ stops</th><th>Pixel ΔY</th><th>Near black</th><th>Near white</th><th>Channel at max</th></tr></thead><tbody>${lightRows}</tbody></table></div>`
     : "";
   const frames = rows
-    .map(({ cpuMs, requestedTime, gpuMs }, index) => {
+    .map(({ cpuMs, requestedTime, gpuMs, programWork }, index) => {
       const scale = index === 0 ? Math.max(0.001, totals[0] ?? 0) : max;
       const bars = phases
         .map(
@@ -96,7 +96,7 @@ export function profileReport(
       const stats = phases
         .map((key, i) => `<span>${labels[i]} <b>${ms(cpuMs[key])}</b></span>`)
         .join("");
-      return `<details ${index === 1 ? "open" : ""}><summary><strong>${index === 0 ? "First" : requestedTime + " s"}</strong><span class="bar">${bars}</span><b>${ms(totals[index] ?? 0)}</b><b>${ms(gpuMs)}</b></summary><section>${stats}</section></details>`;
+      return `<details ${index === 1 ? "open" : ""}><summary><strong>${index === 0 ? "First" : requestedTime + " s"}</strong><span class="bar">${bars}</span><b>${ms(totals[index] ?? 0)}</b><b>${ms(gpuMs)}</b></summary><section>${stats}${programWork ? `<span>Included · ${programWork.compiles} compiles · ${programWork.links} links · submission ${ms(programWork.submissionMs)} · link status ${ms(programWork.linkStatusMs)}</span>` : ""}</section></details>`;
     })
     .join("");
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Frame profile · ${name}</title>
