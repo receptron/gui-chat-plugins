@@ -49,6 +49,9 @@
     "demos/nursery/GrowingPalm.shape",
     "demos/solids/Scales.shape",
     "docs/bake-glb.md",
+    "docs/physika.md",
+    "examples/physics/*.shape",
+    "examples/physics/flight.py",
     "CHANGELOG.md"
   ],
   "publishConfig": {
