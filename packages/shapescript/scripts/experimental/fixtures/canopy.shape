@@ -1,0 +1,53 @@
+// Short glossy leaves in the screen-space canopy filter's transition range.
+background .5 .7 .91
+postprocess {
+ samples 4
+ temporal .6
+}
+camera {
+ position 1 2 5
+ target 0 .25 0
+ fov .27
+}
+light { color 1 1 1 .6 }
+light {
+ orientation 0 .15 .32
+ color 1 .91 .75 2
+}
+export define Leaves material {
+ color .09 .16 .04
+ scatter {
+  density 16
+  seed 42
+  turn 1
+  size .8 1.2
+  lod {
+   near pixels 75 {
+    sphere {
+     color .29 .55 .09
+     roughness .23
+     orientation 0 0 .12
+     size .14 .5 .09
+     position 0 .23 0
+    }
+   }
+   far {
+    cone {
+     color .31 .49 .05
+     roughness .27
+     size .16 .46 .16
+     position 0 .23 0
+    }
+   }
+  }
+ }
+}
+cube {
+ size 4 .05 4
+ material Leaves
+ wind {
+  amplitude .16
+  gust 1
+  period 6
+ }
+}

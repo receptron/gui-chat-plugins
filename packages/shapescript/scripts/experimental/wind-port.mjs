@@ -10,10 +10,12 @@ import {
   referenceAttribute,
   transpose,
   uniform,
+  vec3,
   vec4,
   wgslFn,
   Fn,
 } from "three/tsl";
+import { prepareCanopy } from "./canopy-port.mjs";
 import { deformWGSL } from "./wgsl-shade.mjs";
 
 const bounded = wgslFn(`fn boundedWind(d:vec3f, limit:f32)->vec3f {
@@ -46,9 +48,39 @@ const gustNormal =
   return n;
 }`);
 
+const safeNormal = wgslFn(`fn safeWindNormal(n:vec3f, fallback:vec3f)->vec3f {
+  let magnitude = length(n);
+  if (magnitude > 0. && bitcast<u32>(magnitude) < 0x7f800000u) {
+    return n / magnitude;
+  }
+  return fallback;
+}`);
+
+// Probe the bounded displacement along world tangents, keeping the input
+// normal and root fixed. normalLocal already includes the instance transform.
+function deformNormal(p, n, limit, sample, delta) {
+  const axis = n.y
+    .abs()
+    .lessThan(0.9)
+    .select(vec3(0, 1, 0), vec3(1, 0, 0));
+  const u = axis.cross(n).normalize();
+  const v = n.cross(u);
+  const step = p.length().max(limit.min(1)).mul(0.0001).max(0.00001);
+  const tangent = (t) =>
+    t.add(
+      sample(p.add(t.mul(step)))
+        .sub(delta)
+        .div(step),
+    );
+  const bent = transpose(mat3(modelWorldMatrix)).mul(
+    tangent(u).cross(tangent(v)),
+  );
+  return safeNormal(bent, normalLocal);
+}
+
 // Three applies its instance transform before evaluating positionNode.
 // Recover the root via the identical transform and apply offsets in world units.
-export function prepareWind(object, material, gap) {
+export function prepareWind(object, material) {
   const key = material.customProgramCacheKey();
   const match = /:scatter-(wind-2|canopy-1):/.exec(key);
   if (!match || !object.isMesh) return false;
@@ -67,6 +99,7 @@ export function prepareWind(object, material, gap) {
   const seed = uniform(u.groveSeed.value);
   const height = uniform(u.groveHeight.value);
   const gust = u.groveGust && uniform(u.groveGust.value);
+  const canopy = prepareCanopy(material, match[1], u.groveUp);
   // Three's node cache shares the first material's uniforms along with
   // the graph. Keep bend, height and origin distinct across prototypes.
   material.customProgramCacheKey = () => key + ":wgsl-" + material.id;
@@ -87,10 +120,16 @@ export function prepareWind(object, material, gap) {
       const p = modelWorldMatrix.mul(
         vec4(positionLocal.sub(localRoot.xyz), 0),
       ).xyz;
-      const n = transpose(modelWorldMatrixInverse)
-        .mul(vec4(normalLocal, 0))
-        .xyz.normalize();
-      delta = bounded(deform(p, root, n, params, clock, id), bend.x);
+      const n = safeNormal(
+        transpose(modelWorldMatrixInverse).mul(vec4(normalLocal, 0)).xyz,
+        vec3(0, 1, 0),
+      ).toVar();
+      const sample = (point) =>
+        bounded(deform(point, root, n, params, clock, id), bend.x);
+      delta = sample(p).toVar();
+      if (mesh.geometry.hasAttribute("normal")) {
+        normalLocal.assign(deformNormal(p, n, bend.x, sample, delta));
+      }
     } else {
       const h = height.dot(vec4(positionGeometry, 1)).clamp(0, 1);
       const phase = clock
@@ -112,11 +151,8 @@ export function prepareWind(object, material, gap) {
         );
       }
     }
+    canopy?.(instance, delta);
     return positionLocal.add(modelWorldMatrixInverse.mul(vec4(delta, 0)).xyz);
   })();
-  if (deform || u.groveUp)
-    gap(
-      "scatter wind: custom deformation normals or canopy filtering approximated",
-    );
   return true;
 }

@@ -32,7 +32,7 @@ test("validated world-space deformation and ordinary wind install vertex nodes",
       { value: 0 },
     )(copy);
     const tree = copy.children[0];
-    assert.ok(prepareWind(tree, tree.material, () => {}));
+    assert.ok(prepareWind(tree, tree.material, assert.fail));
     assert.ok(tree.material.positionNode.isNode);
   }
   assert.equal(mesh.material.positionNode, undefined);

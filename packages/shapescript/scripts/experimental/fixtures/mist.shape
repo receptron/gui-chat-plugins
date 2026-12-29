@@ -1,0 +1,31 @@
+// Exponential distance fog with single-sample postprocessing.
+background .08 .10 .16
+camera {
+ position 2 2.7 5
+ target 0 .6 0
+ fov .18
+}
+light { color 1 1 1 2 }
+postprocess {
+ fog .14
+ fogColor .12 .22 .45
+}
+cube {
+ position 0 -.1 0
+ size 6 .2 4
+ color .8 .8 .8
+}
+cube {
+ position -.98 .85 0
+ size .5 1.7 2
+ color 1 .05 .025
+}
+animate {
+ key 0 position 0 .7 0
+ key 1 position .6 .92 0
+ sphere {
+  size 1.4
+  color .72 .72 .72
+  detail 48
+ }
+}

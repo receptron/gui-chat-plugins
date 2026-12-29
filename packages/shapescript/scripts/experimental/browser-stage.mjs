@@ -15,7 +15,7 @@ export async function preview(script, options, canvas, width, height, fail) {
     if (live) fail(e.error.message);
   });
   try {
-    const { hostModel, streamRoot, terrain, ...assets } = options;
+    const { hostModel, streamRoot, updateTitles, terrain, ...assets } = options;
     // The lazy module has a separate Survey constructor. Reuse the decoded
     // arrays and registration from the host, without a second ZIP download.
     if (terrain) Object.assign(assets, await conversionOptions({ terrain }));
@@ -28,6 +28,7 @@ export async function preview(script, options, canvas, width, height, fail) {
       device,
       canvas,
       streamRoot,
+      updateTitles,
     });
     return {
       present: stage.present,

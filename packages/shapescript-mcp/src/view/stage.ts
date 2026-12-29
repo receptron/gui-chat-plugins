@@ -215,6 +215,14 @@ export function makeStage(holder: HTMLElement): Stage {
   let gpu: ReturnType<typeof gpuSwitch> | undefined;
   let modeName = "default";
   let streamed: ReturnType<typeof streamParts> | undefined;
+  const updateTitles = () => {
+    const width = overlayWidth();
+    for (const label of labels) label(playback?.time ?? 0, width);
+    screen.right = width;
+    screen.top = OVERLAY_HEIGHT;
+    screen.updateProjectionMatrix();
+    return { titles, screen };
+  };
   const renderScene = (previousTime?: number) => {
     detail?.(camera.position);
     setLodViewport(camera, renderer.domElement.height);
@@ -234,11 +242,7 @@ export function makeStage(holder: HTMLElement): Stage {
       fx.render(scene, camera, playback?.time, undefined, previousTime);
     else renderer.render(scene, camera);
     if (labels.length) {
-      const width = overlayWidth();
-      for (const label of labels) label(playback?.time ?? 0, width);
-      screen.right = width;
-      screen.top = OVERLAY_HEIGHT;
-      screen.updateProjectionMatrix();
+      updateTitles();
       const auto = renderer.autoClear;
       renderer.autoClear = false;
       try {
@@ -302,7 +306,10 @@ export function makeStage(holder: HTMLElement): Stage {
       firstDraw = false;
       // True while the damped turn is still moving; its `change` asks again.
       controls.update();
-      if (held || !gpu?.draw(playback?.time ?? 0, camera, modeName))
+      if (
+        held ||
+        !gpu?.draw(playback?.time ?? 0, camera, modeName, previousTime)
+      )
         renderScene(previousTime);
       // A frame in which no time passed (the first of a playback): the next.
       if (playback?.playing) redraw();
@@ -397,6 +404,7 @@ export function makeStage(holder: HTMLElement): Stage {
             fonts,
             textures: assets,
             hostModel: group,
+            updateTitles: info.overlays?.length ? updateTitles : undefined,
             streamRoot: streamed?.root,
             terrain: models?.get("terrain.zip"),
           },
@@ -404,11 +412,9 @@ export function makeStage(holder: HTMLElement): Stage {
             ? "VRM avatar"
             : models?.size && (models.size !== 1 || !models.has("terrain.zip"))
               ? "external model"
-              : info.overlays?.length
-                ? "2D overlays"
-                : info.dialogue
-                  ? "dialogue"
-                  : undefined,
+              : info.dialogue
+                ? "dialogue"
+                : undefined,
           () =>
             streamed?.update(
               camera,

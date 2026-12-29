@@ -58,6 +58,12 @@ Use `fixtures/ao.shape` for moving contact shadows and colour bounce. The screen
 
 ### 8.67 integration checks
 
-Run `node --import tsx scripts/experimental/verify-webgpu.mjs dist/mulmo3d.mjs NEW_DIRECTORY --compare` with Dawn installed beside the CLI. The test uses 480 × 270 and checks exact 0 → 1 → 0 replay separately for each backend. All 15 cases passed locally on Apple M2 Max.
+Run `node --import tsx scripts/experimental/verify-webgpu.mjs dist/mulmo3d.mjs NEW_DIRECTORY --compare` with Dawn installed beside the CLI. The test uses 480 × 270 and checks exact 0 → 1 → 0 replay separately for each backend. All 18 cases passed locally on Apple M2 Max.
 
-In the 640 × 360 benchmark the maximum mean absolute RGB difference across the two samples was 0.080 for AO, 0.130 for the probe grid, 0.174 for anisotropy and 1.369 for gusts (scale 0–255). Wind uses a shared analytic field. Custom deformation normals and canopy filtering still differ. No GPU timing guarantee follows from the replay check.
+In the 640 × 360 benchmark the maximum mean absolute RGB difference across the two samples was 0.080 for AO, 0.130 for the probe grid, 0.174 for anisotropy and 1.369 for gusts (scale 0–255). Wind uses a shared analytic field. WebGPU now samples the same bounded tangent offsets for deformation normals and filters the canopy at the framebuffer resolution. No GPU timing guarantee follows from the replay check.
+
+### Vegetation, playback and titles
+
+The WebGPU View reuses the host's animated overlay meshes after scene grading. The Node preview still reports overlays as unsupported. Temporal filtering applies to advancing interactive frames with a stationary camera. Seeks, dropped frames, camera changes and resizes reset accumulation. CLI frames remain independent.
+
+On the M2 Max, at 640 × 360, the largest of the mean RGB errors at 0 and 1 seconds was 0.008 for `demos/vertex/Rice.shape` and 3.210 for `RiceLOD.shape`. Removing the latter's four-sample MSAA in a control run reduced this to 0.007. Leave explicit sampling choices intact. Compare both scenes using the benchmark above. The `canopy`, `deform` and `mist` fixtures isolate the three effects.

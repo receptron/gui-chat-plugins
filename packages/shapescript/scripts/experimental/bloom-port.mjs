@@ -1,3 +1,4 @@
+import { temporalPass } from "./temporal-port.mjs";
 import { indirectPasses } from "./indirect-port.mjs";
 import { focusAt, grainFrameAt } from "../../src/display/postprocess";
 // The lens pass in src/display/postprocess.ts, in linear HDR. Three's
@@ -38,6 +39,7 @@ import {
 } from "three/tsl";
 
 export function portBloom(renderer, width, height, options) {
+  const temporalWeight = !options?.motionBlur && options?.temporal;
   const indirect = options?.ao || options?.bounce;
   const grade =
     options &&
@@ -45,6 +47,7 @@ export function portBloom(renderer, width, height, options) {
   if (
     !options ||
     !(
+      temporalWeight ||
       indirect ||
       options.aperture ||
       options.bloom > 0 ||
@@ -67,12 +70,17 @@ export function portBloom(renderer, width, height, options) {
     targets.push(t);
     return t;
   }
-  function pass(dest, colour, alpha = 1) {
+  function addPass(dest, colour, alpha = 1) {
     const material = new NodeMaterial();
     material.depthTest = false;
     material.depthWrite = false;
     material.fragmentNode = alpha === null ? colour : vec4(colour, alpha);
-    passes.push({ dest, material });
+    const stage = { dest, material };
+    passes.push(stage);
+    return stage;
+  }
+  function pass(dest, colour, alpha = 1) {
+    addPass(dest, colour, alpha);
     return dest;
   }
   const hdr = target(width, height, true);
@@ -161,6 +169,9 @@ export function portBloom(renderer, width, height, options) {
   }
   const source = texture(imageSource.texture, uv());
 
+  const temporal = temporalWeight
+    ? temporalPass(imageSource, source, temporalWeight, target, addPass)
+    : null;
   let light = source.rgb;
   if (options.bloom > 0) {
     let w = Math.ceil(width / 2),
@@ -172,7 +183,7 @@ export function portBloom(renderer, width, height, options) {
       .sub(vec2(0.5, 0.5 + (height % 2)));
     const highlight = (x, y) => {
       const coord = start.add(vec2(x, y)).div(vec2(width, height));
-      const c = texture(imageSource.texture, coord).rgb.clamp(0, 65504);
+      const c = source.sample(coord).rgb.clamp(0, 65504);
       const peak = max(c.r, max(c.g, c.b));
       return c.mul(
         float(options.threshold).div(peak.max(1e-6)).min(1).oneMinus(),
@@ -261,11 +272,18 @@ export function portBloom(renderer, width, height, options) {
   }
   pass(null, result, max(source.a.saturate(), peak(grade ? shown : result)));
   return {
-    render(scene, camera, time = 0) {
+    render(scene, camera, time = 0, previousTime) {
       frame.value = grainFrameAt(time);
       const before = renderer.getRenderTarget();
       const tone = renderer.toneMapping;
       const space = renderer.outputColorSpace;
+      if (temporal && camera.coordinateSystem !== renderer.coordinateSystem) {
+        // Three normally switches projections on first draw. Save the WebGPU
+        // projection so restore() cannot put back WebGL depth coordinates.
+        camera.coordinateSystem = renderer.coordinateSystem;
+        camera.updateProjectionMatrix();
+      }
+      temporal?.begin(camera, time, previousTime);
       try {
         renderer.setRenderTarget(hdr);
         renderer.render(scene, camera);
@@ -276,12 +294,15 @@ export function portBloom(renderer, width, height, options) {
           inverse.value.copy(camera.projectionMatrixInverse);
         renderer.toneMapping = NoToneMapping;
         renderer.outputColorSpace = LinearSRGBColorSpace;
-        for (const { dest, material } of passes) {
+        for (const { dest, material, enabled = true } of passes) {
+          if (!enabled) continue;
           quad.material = material;
           renderer.setRenderTarget(dest ?? before);
           quad.render(renderer);
         }
+        temporal?.commit(time);
       } finally {
+        temporal?.restore(camera);
         renderer.toneMapping = tone;
         renderer.outputColorSpace = space;
         renderer.setRenderTarget(before);

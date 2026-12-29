@@ -13,9 +13,12 @@ mkdirSync(root);
 const cases = {
   coast33: [],
   ao: [],
+  mist: [],
   probes: [],
   anisotropy: [],
   gust: [],
+  canopy: [],
+  deform: [],
   wind: [],
   stripes: [],
   surface: [],
@@ -102,10 +105,10 @@ for (const [name, flags] of Object.entries(cases)) {
       // Inverting only the view-space Y derivative gives a plausible image
       // but moves specular highlights. Catch this even when replay is stable.
       if (
-        ["surface", "overlay"].includes(name) &&
+        ["surface", "overlay", "canopy", "deform"].includes(name) &&
         entry.delta?.some(({ mae }) => mae > 1)
       )
-        throw Error("height shading diverges from WebGL (MAE > 1)");
+        throw Error("shading diverges from WebGL (MAE > 1)");
       if (!entry.seeks) throw Error("0 → 1 → 0 differs");
       if (
         [

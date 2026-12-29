@@ -2,7 +2,7 @@
 
 ## 8.67.0
 
-Use shared gusts across trees, grass and scatter materials. Add local view direction for colour shaders and WebGPU support for screen-space indirect lighting and baked probe grids.
+Use shared gusts across trees, grass and scatter materials. Add local view direction for colour shaders and WebGPU support for screen-space indirect lighting and baked probe grids. Match viewport LOD, canopy filtering, deformation normals, fog and temporal sampling. Preserve screen overlays in the browser WebGPU View.
 
 ## 8.66.0
 

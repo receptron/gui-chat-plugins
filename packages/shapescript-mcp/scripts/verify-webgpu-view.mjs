@@ -21,7 +21,11 @@ try {
     "gravel",
     "probes",
     "ao",
+    "mist",
     "gust",
+    "deform",
+    "canopy",
+    "titles",
     "anisotropy",
     "snow",
     "fairway",
@@ -133,6 +137,8 @@ try {
         { data, y: name === "fog-mirror" ? 0.29 : 0.5 },
       );
     };
+    if (name === "titles")
+      assert.ok((await probeGreen()) > 220, "WebGL overlay");
     const bed = name === "river-shadow" ? await probeGreen() : null;
     if (name === "fog-mirror")
       assert.ok(
@@ -160,6 +166,8 @@ try {
           await page.$eval("#backend", (b) => b.title),
           /caustics|wet masks|realistic wave shading|omits local lights/,
         );
+      if (["canopy", "deform", "mist", "titles"].includes(name))
+        assert.equal(await page.$eval("#backend", (b) => b.title), "");
       if (name === "clouds-water") {
         assert.doesNotMatch(
           await page.$eval("#backend", (b) => b.title),
@@ -258,6 +266,8 @@ try {
           (await probeGreen()) > 150,
           "WebGPU lost fog at grazing incidence",
         );
+      if (name === "titles")
+        assert.ok((await probeGreen()) > 220, "WebGPU overlay");
       if (bed !== null) {
         const gpu = await probeGreen();
         assert.ok(

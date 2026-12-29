@@ -6,6 +6,7 @@ type Stage = {
     width: number,
     height: number,
     mode: string,
+    previousTime?: number,
   ): void;
   gaps(): string[];
   fallbackReason(): string | undefined;
@@ -102,11 +103,16 @@ export function gpuSwitch(
     }
   };
   return {
-    draw(time: number, eye: PerspectiveCamera, mode: string) {
+    draw(
+      time: number,
+      eye: PerspectiveCamera,
+      mode: string,
+      previousTime?: number,
+    ) {
       if (!active) return false;
       try {
         updateStream();
-        active.present(time, eye, gl.width, gl.height, mode);
+        active.present(time, eye, gl.width, gl.height, mode, previousTime);
         const missing = active.fallbackReason();
         if (missing) {
           reset(missing);

@@ -1,3 +1,4 @@
+import { setLodViewport } from "../../src/shapescript/screenLod";
 import { prepareProbes } from "./probe-port.mjs";
 import { prepareSnow } from "./snow-port.mjs";
 import { prepareTurf } from "./turf-port.mjs";
@@ -71,6 +72,7 @@ export async function openStage({
   device,
   canvas,
   streamRoot,
+  updateTitles,
 }) {
   const limit = device.limits.maxTextureDimension2D;
   if (![width, height].every((n) => Number.isInteger(n) && n > 0 && n <= limit))
@@ -95,7 +97,7 @@ export async function openStage({
   const renderer = new THREE.WebGPURenderer({
     canvas: canvas ?? noCanvas(width, height),
     device,
-    antialias: true,
+    antialias: !info.postprocess || info.postprocess.samples === 4,
     alpha: true,
   });
   // No WebGL in place of it: a backend that fails, fails.
@@ -165,7 +167,16 @@ export async function openStage({
     if (tone !== undefined) renderer.toneMapping = tone;
     renderer.toneMappingExposure = info.postprocess.exposure ?? 1;
     bloom = portBloom(renderer, width, height, info.postprocess);
+    if (info.postprocess.fog) {
+      scene.fog = new THREE.FogExp2(
+        new THREE.Color(...(info.postprocess.fogColor ?? [0.65, 0.75, 0.85])),
+        info.postprocess.fog,
+      );
+    }
     const supported = [
+      "fog",
+      "fogColor",
+      "samples",
       "tone",
       "exposure",
       "ao",
@@ -184,13 +195,14 @@ export async function openStage({
       "rackFocus",
       "rackOn",
     ];
-    if (bloom) supported.push("samples");
+
+    if (!info.postprocess.motionBlur) supported.push("temporal");
     const rest = Object.keys(info.postprocess).filter(
       (name) => !supported.includes(name),
     );
     if (rest.length) gap("postprocess: not applied: " + rest.join(", "));
   }
-  if (info.overlays?.length)
+  if (info.overlays?.length && !updateTitles)
     gap(`overlays are not drawn (no 2D canvas): ${info.overlays.length}`);
   lighting.setScript(info.lights ?? null);
   // The engine draws its environment maps here (the room a metal reflects,
@@ -287,7 +299,7 @@ export async function openStage({
             prepareProbes(one) ||
             prepareSurvey(object, one, gap) ||
             prepareTurf(object, one, gap) ||
-            prepareWind(object, one, notice) ||
+            prepareWind(object, one) ||
             projectTexture(one) ||
             shaders.prepare(one) ||
             prepareNoise(one) ||
@@ -339,6 +351,7 @@ export async function openStage({
   };
   follow(0);
   function pose(asked, eye) {
+    setLodViewport(camera, height);
     playback?.seek(asked);
     const time = playback?.time ?? 0;
     shaders.seek(time);
@@ -399,7 +412,7 @@ export async function openStage({
       return mesh ? renderer.debug.getShaderAsync(scene, camera, mesh) : null;
     },
     // A browser owns its swap chain. Draw directly without copying pixels to JS.
-    present(asked, eye, w, h, mode) {
+    present(asked, eye, w, h, mode, previousTime) {
       if (!canvas) throw Error("No presentation canvas");
       if (width !== w || height !== h) {
         width = w;
@@ -415,8 +428,23 @@ export async function openStage({
         lightingMode = mode;
       }
       const { time } = pose(asked, eye);
-      if (bloom) bloom.render(scene, camera, time);
+      if (bloom) bloom.render(scene, camera, time, previousTime);
       else renderer.render(scene, camera);
+      // Share the host's fonts, sprite budget, anchors and playback clock.
+      // Composite in screen space after all scene postprocessing.
+      if (updateTitles) {
+        const { titles, screen } = updateTitles();
+        const auto = renderer.autoClear;
+        const tone = renderer.toneMapping;
+        renderer.toneMapping = THREE.NoToneMapping;
+        renderer.autoClear = false;
+        try {
+          renderer.render(titles, screen);
+        } finally {
+          renderer.autoClear = auto;
+          renderer.toneMapping = tone;
+        }
+      }
     },
     /** One frame at `asked` seconds: posed, drawn, read back. */
     async frame(asked) {
