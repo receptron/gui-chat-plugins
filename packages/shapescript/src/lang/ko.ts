@@ -19,6 +19,7 @@ const ko: Messages = {
   saveError: "저장 실패:",
   download: "다운로드",
   downloadUsdz: "AR Quick Look",
+  downloadBaked: "GLSL 색상 저장 (512²)",
   downloadGlb: "웹 및 게임 엔진용",
   downloadStl: "3D 프린팅용",
   downloadAnimated: "전체 움직임 포함, 재생 가능",

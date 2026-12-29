@@ -247,5 +247,7 @@ export function shapeScriptToUsdz(
   script: string,
   options: ClipExportOptions = {},
 ): Promise<Uint8Array<ArrayBuffer>> {
-  return exportShapeScript(script, sceneToUsdz, options);
+  return exportShapeScript(script, sceneToUsdz, options, false, async (root) =>
+    (await import("./texturedUsdz")).texturedUsdz(root),
+  );
 }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as T from "three";
 import { strFromU8, unzipSync } from "three/examples/jsm/libs/fflate.module.js";
-import { texturedUsdz } from "../src/cli/texturedUsdz";
+import { texturedUsdz } from "../src/export/texturedUsdz";
 import { picture } from "../src/cli/materialImage";
 import { defined } from "../src/shapescript/at";
 

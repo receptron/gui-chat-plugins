@@ -89,10 +89,88 @@ it("queues failed diagnostics once per role, then each affected cut", async (t) 
     camera.id,
   ]);
   assert.equal(critic.evidence[0].meanError, 1 / 3);
+  const { reviewSha256, ready, blocked: waiting } = result.coordination;
+  assert.deepEqual(ready, [
+    continuity.id,
+    animation.id,
+    lighting.id,
+    producer.id,
+  ]);
+  assert.deepEqual(
+    waiting,
+    [camera, critic].map((task) => ({
+      id: task.id,
+      waitingFor: task.dependsOn,
+    })),
+  );
+  async function resume(completed: unknown) {
+    await writeFile(
+      join(root, "log.json"),
+      JSON.stringify({ reviewSha256, completed }),
+    );
+    return review("--handoffs", "--completed", "log.json", "--jobs", "1");
+  }
+  const done = [animation.id, continuity.id];
+  const resumed = await resume(done);
+  assert.equal(resumed.ok, false);
+  assert.deepEqual(resumed.coordination.completed, done);
+  assert.deepEqual(resumed.coordination.ready, [
+    lighting.id,
+    camera.id,
+    producer.id,
+  ]);
+  assert.deepEqual(resumed.coordination.blocked, [
+    { id: critic.id, waitingFor: [lighting.id, camera.id] },
+  ]);
+  const all = await resume([
+    ...done,
+    camera.id,
+    lighting.id,
+    producer.id,
+    critic.id,
+  ]);
+  assert.equal(all.ok, false);
+  assert.deepEqual(all.coordination.ready, []);
+  assert.deepEqual(all.coordination.blocked, []);
+  await assert.rejects(
+    resume([animation.id, camera.id, continuity.id]),
+    /Unmet dependencies/,
+  );
+  await assert.rejects(resume([lighting.id, lighting.id]), /duplicate/);
+  await assert.rejects(resume(["task-0"]), /Unknown/);
+  await assert.rejects(review("--completed", "log.json"), /production review/);
+  await assert.rejects(
+    review("--handoffs", "--completed", "log.json", "--repair-out", "late"),
+    /production review/,
+  );
+  // Same contract checks and diagnostics, different input bytes.
+  await writeFile(join(root, "a.json"), " ", { flag: "a" });
+  await assert.rejects(resume(done), /Stale/);
   plan.tokenBudget = 0;
   assert.equal("handoffs" in (await review()), false);
   const blocked = await review("--handoffs");
   assert.deepEqual(blocked.shots, []);
+  assert.deepEqual(blocked.coordination.ready, ["task-1"]);
+  await assert.rejects(resume(["task-1"]), /Stale/);
+  for (const invalid of [
+    null,
+    { completed: true },
+    { completed: [], extra: true },
+  ]) {
+    await writeFile(
+      join(root, "log.json"),
+      JSON.stringify(
+        invalid && {
+          reviewSha256: blocked.coordination.reviewSha256,
+          ...invalid,
+        },
+      ),
+    );
+    await assert.rejects(
+      review("--handoffs", "--completed", "log.json"),
+      /Expected|Unknown/,
+    );
+  }
   assert.equal(blocked.handoffs.length, 1);
   assert.deepEqual(blocked.handoffs[0].evidence, [blocked.budget]);
 });

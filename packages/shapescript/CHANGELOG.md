@@ -1,5 +1,13 @@
 # Changelog
 
+## 8.66.0
+
+Add an opt-in Node WebGPU preview for local PNG and movie rendering. Preview validated height and Surface shaders, overlays, wind, survey ground, external PNGs, volumes, bloom and focus. The optional Dawn adapter can use software Vulkan. WebGL remains the default.
+
+## 8.65.0
+
+Embed static GLSL colour maps in GLB and USDZ via the export API or Vue download menu. Thin foliage in eighths and resume local review queues with validated completion logs.
+
 ## 8.64.0
 
 Optionally supersample local colour PNGs. Name shader parameters and override a subset on shapes or published variants. Route review findings to local role queues, add an intermediate foliage density, reserve the swept bounds of moving obstacles and verify texture bindings before export.

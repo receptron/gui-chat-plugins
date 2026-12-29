@@ -19,6 +19,7 @@ const en: Messages = {
   saveError: "Save Failed:",
   download: "Download",
   downloadUsdz: "AR Quick Look",
+  downloadBaked: "Bake GLSL colour (512²)",
   downloadGlb: "Web and game engines",
   downloadStl: "3D printing",
   downloadAnimated: "With the whole motion, to play",

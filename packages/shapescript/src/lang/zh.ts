@@ -19,6 +19,7 @@ const zh: Messages = {
   saveError: "保存失败：",
   download: "下载",
   downloadUsdz: "AR Quick Look",
+  downloadBaked: "嵌入 GLSL 颜色 (512²)",
   downloadGlb: "网页与游戏引擎",
   downloadStl: "3D 打印",
   downloadAnimated: "包含完整动作，可播放",

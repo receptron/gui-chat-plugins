@@ -19,6 +19,7 @@ const ja: Messages = {
   saveError: "保存に失敗しました:",
   download: "ダウンロード",
   downloadUsdz: "AR Quick Look",
+  downloadBaked: "GLSL の色を保存（512²）",
   downloadGlb: "Web・ゲームエンジン向け",
   downloadStl: "3D プリント向け",
   downloadAnimated: "動き全体を再生できる形で含む",

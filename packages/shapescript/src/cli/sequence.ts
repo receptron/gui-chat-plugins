@@ -169,10 +169,12 @@ async function input(root: string, file: string, ext: string) {
 async function compareStills(
   root: string,
   pairs: ReturnType<typeof parse>["visualPairs"],
+  stillHashes?: string[],
 ) {
   let remaining = 32 * 1024 * 1024;
   async function load(file: string) {
     const bytes = await readFile(await input(root, file, ".png"));
+    stillHashes?.push(digest(bytes));
     if (bytes.length < 24) throw Error("Truncated PNG");
     const pixels = bytes.readUInt32BE(16) * bytes.readUInt32BE(20);
     if (pixels > 4 * 1024 * 1024 || pixels > remaining)
@@ -325,7 +327,7 @@ async function compareRenders(
   });
 }
 
-function digest(s: string) {
+function digest(s: string | Uint8Array) {
   return createHash("sha256").update(s).digest("hex");
 }
 function signatures(script: string, locks: string[]) {
@@ -356,6 +358,46 @@ type Decision = {
   originalSha256?: string;
 };
 
+// Task IDs restart on each review. Bind the completion log to the reviewed
+// inputs and evidence before replaying it in dependency order.
+function coordinate(
+  queue: ReturnType<typeof handoffs>,
+  snapshot: object,
+  log: unknown,
+) {
+  const reviewSha256 = digest(JSON.stringify({ snapshot, queue }));
+  const completed = new Set<string>();
+  if (log !== undefined) {
+    const data = record(log, ["reviewSha256", "completed"]);
+    if (data.reviewSha256 !== reviewSha256)
+      throw new UsageError(
+        "Stale handoff results. Rerun with --handoffs alone",
+      );
+    const tasks = new Map(queue.map((task) => [task.id, task]));
+    for (const value of items(data.completed, queue.length)) {
+      const id = label(value);
+      const task = tasks.get(id);
+      if (!task || completed.has(id))
+        throw new UsageError("Unknown or duplicate completed task " + id);
+      if (task.dependsOn.some((dep) => !completed.has(dep)))
+        throw new UsageError("Unmet dependencies for completed task " + id);
+      completed.add(id);
+    }
+  }
+  const ready: string[] = [];
+  const blocked = [];
+  for (const task of queue) {
+    if (completed.has(task.id)) continue;
+    const waitingFor = task.dependsOn.filter((id) => !completed.has(id));
+    if (waitingFor.length) blocked.push({ id: task.id, waitingFor });
+    else ready.push(task.id);
+  }
+  return {
+    handoffs: queue,
+    coordination: { reviewSha256, completed: [...completed], ready, blocked },
+  };
+}
+
 export async function reviewSequence(
   argv: readonly string[],
   cwd: string,
@@ -367,6 +409,7 @@ export async function reviewSequence(
     allowPositionals: true,
     options: {
       handoffs: { type: "boolean" },
+      completed: { type: "string" },
       jobs: { type: "string" },
       "repair-out": { type: "string" },
     },
@@ -374,6 +417,8 @@ export async function reviewSequence(
   const jobs = Number(values.jobs ?? 2);
   const [file] = positionals;
   if (
+    (values.completed !== undefined &&
+      (!values.handoffs || values["repair-out"] !== undefined)) ||
     !file ||
     positionals.length !== 1 ||
     !Number.isInteger(jobs) ||
@@ -381,34 +426,46 @@ export async function reviewSequence(
     jobs > 4
   )
     throw new UsageError(
-      "production review sequence.json [--jobs 1..4] [--repair-out NEW_DIR] [--handoffs]",
+      "production review sequence.json [--jobs 1..4] [--repair-out NEW_DIR] [--handoffs [--completed log.json]]",
     );
   const root = await realpath(cwd);
   const plan = await input(root, checked(file), ".json");
-  const { budget, locks, shots, visualPairs, renderPairs } = parse(
-    JSON.parse(await readFile(plan, "utf8")),
-  );
+  const raw = JSON.parse(await readFile(plan, "utf8"));
+  const { budget, locks, shots, visualPairs, renderPairs } = parse(raw);
+  const log: unknown =
+    values.completed === undefined
+      ? undefined
+      : JSON.parse(
+          await readFile(
+            await input(root, checked(values.completed), ".json"),
+            "utf8",
+          ),
+        );
   if (budget.used + budget.reserved > budget.limit)
     return JSON.stringify({
       ok: false,
       budget,
       issues: ["Token budget exceeded"],
       shots: [],
-      handoffs: values.handoffs
-        ? [
-            {
-              id: "task-1",
-              role: "producer",
-              shotIds: shots
-                .filter((s) => s.roles.some((r) => r.used || r.reserve))
-                .map((s) => s.id),
-              evidence: [budget],
-              nextAction:
-                "Reconcile token usage and reservations with the approved budget before reviewing shots.",
-              dependsOn: [],
-            },
-          ]
-        : undefined,
+      ...(values.handoffs
+        ? coordinate(
+            [
+              {
+                id: "task-1",
+                role: "producer",
+                shotIds: shots
+                  .filter((s) => s.roles.some((r) => r.used || r.reserve))
+                  .map((s) => s.id),
+                evidence: [budget],
+                nextAction:
+                  "Reconcile token usage and reservations with the approved budget before reviewing shots.",
+                dependsOn: [],
+              },
+            ],
+            { plan: raw },
+            log,
+          )
+        : {}),
     });
   const out = values["repair-out"];
   if (out !== undefined) {
@@ -423,6 +480,7 @@ export async function reviewSequence(
     decision: undefined as Decision | undefined,
   }));
   const hashes = new Map<string, Map<string, string>>();
+  const shotHashes = new Map<string, string[]>();
   let next = 0;
   async function worker() {
     while (next < results.length) {
@@ -430,7 +488,13 @@ export async function reviewSequence(
       if (!row) break;
       try {
         const scene = await input(root, checked(row.scene), ".shape");
+        const inputs: string[] = [];
+        if (values.handoffs) {
+          shotHashes.set(row.id, inputs);
+          inputs.push(digest(await readFile(scene)));
+        }
         const spec = await input(root, checked(row.spec), ".json");
+        if (values.handoffs) inputs.push(digest(await readFile(spec)));
         row.report = await runChild<ContractReport>(root, [
           "contract",
           scene,
@@ -471,7 +535,8 @@ export async function reviewSequence(
       }
     }
   }
-  const comparisons = await compareStills(root, visualPairs);
+  const stillHashes = values.handoffs ? ([] as string[]) : undefined;
+  const comparisons = await compareStills(root, visualPairs, stillHashes);
   const renders = await compareRenders(root, renderPairs, results, render);
   for (const [kind, pairs] of [
     ["Visual", comparisons],
@@ -571,9 +636,23 @@ export async function reviewSequence(
     budget,
     jobs: parallel,
     shots: results,
-    handoffs: values.handoffs
-      ? handoffs(results, inputErrors, failures, comparisons, renders)
-      : undefined,
+    ...(values.handoffs
+      ? coordinate(
+          handoffs(results, inputErrors, failures, comparisons, renders),
+          {
+            plan: raw,
+            shots: results.map((row) => [
+              shotHashes.get(row.id),
+              row.report,
+              row.issues,
+            ]),
+            stillHashes,
+            comparisons,
+            renders,
+          },
+          log,
+        )
+      : {}),
     renderPairs: renders.length ? renders : undefined,
     visualPairs: comparisons.length ? comparisons : undefined,
   });
