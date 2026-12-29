@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.98.0
+
+Bake directional self-shadowing into glow bursts. Reuse WebGPU particle
+compute results for repeated views and skip hidden emitters. Include
+two particle comparisons and two public [material studies](examples/vfx/README.md).
+
 ## 8.97.0
 
 Morph glow particles and trails between two arrangements. Apply a seeded

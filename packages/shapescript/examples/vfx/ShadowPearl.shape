@@ -1,0 +1,34 @@
+// Direction is toward the light. Compare identical seeds without and with attenuation.
+export define ShadowPearl particles glow {
+ count 27000
+ life 4
+ seed 291
+ emitter sphere
+ radius .98
+ scale .02 .066
+ brightness .12 .38
+ color .1 .54 1
+ color .32 .86 1
+ color .97 .53 .23
+ curlFlow .17 6 2.8
+ bakedShadow -1 1 .44 1.15
+}
+background .001 .004 .018
+camera {
+ position 0 0 7.2
+ target 0 0 0
+ fov .145
+}
+postprocess {
+ tone aces
+ bloom .4
+ threshold .68
+ radius .55
+}
+particles ShadowPearl {
+ position -1.26 0 0
+ bakedShadow -1 1 .24 0
+}
+particles ShadowPearl {
+ position 1.26 0 0
+}

@@ -1,5 +1,6 @@
 // One point per particle. Only emitter origins need a CPU update for trails.
 // The GPU derives motion, colour and opacity from absolute time on each draw.
+import { bakeParticleShadow } from "./particleShadow";
 import * as THREE from "three";
 import type { Expression } from "./types";
 import type { ParticlesDraft } from "./particles";
@@ -15,6 +16,7 @@ export interface GlowOptions {
   radius?: number;
   vortex?: number;
   attraction?: number;
+  bakedShadow?: [number, number, number, number];
   curlFlow?: [number, number, number];
   forceField?: {
     x: number;
@@ -279,6 +281,8 @@ export function drawGlow(
       offset.setXYZ(n, p.x, p.y, p.z);
     }
   }
+  if (d.bakedShadow)
+    bakeParticleShadow(pos, sizes, tint, d.count, d.bakedShadow);
   const clock = { value: 0 },
     period = { value: 0 },
     height = { value: 1 };

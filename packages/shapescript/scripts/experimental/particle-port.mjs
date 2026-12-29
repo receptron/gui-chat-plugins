@@ -321,7 +321,13 @@ function portBlock(points, draft, renderer) {
     return fourth ? item : item.xyz;
   }
   const start = input("start");
-  const push = input("push");
+  // Glow emits zero pushes when only a motion formula drives the block.
+  // Skip packing a storage buffer and evaluating drag for these emitters.
+  const drifts =
+    draft.speed !== 0 ||
+    draft.velocity?.some((v) => v !== 0) ||
+    from.terminal.value.lengthSq() !== 0;
+  const push = drifts ? input("push") : null;
   const emitter = input("origin", "birth");
   const origin = renderer ? emitter.xyz : emitter;
   const birth = renderer ? emitter.w : attribute("birth", "float");
@@ -345,11 +351,14 @@ function portBlock(points, draft, renderer) {
     p = mix(p, vec3(x, y, z), clamp(weight, 0, 1));
   }
   // p+=terminal*age+(push-terminal)*((1.-exp(-drag*age))/drag);
-  p = p
-    .add(terminal.mul(age))
-    .add(
-      push.sub(terminal).mul(exp(drag.negate().mul(age)).oneMinus().div(drag)),
-    );
+  if (push)
+    p = p
+      .add(terminal.mul(age))
+      .add(
+        push
+          .sub(terminal)
+          .mul(exp(drag.negate().mul(age)).oneMinus().div(drag)),
+      );
   if (draft.curlFlow) {
     const flow = read("curlFlow");
     const coord = p
@@ -373,15 +382,18 @@ function portBlock(points, draft, renderer) {
       ),
     );
   // float angle=vortex*age; p.xz=mat2(cos,sin,-sin,cos)*p.xz;
-  const angle = vortex.mul(age);
-  const turned = p.toVar("turned");
-  p = vec3(
-    cos(angle).mul(turned.x).sub(sin(angle).mul(turned.z)),
-    turned.y,
-    sin(angle).mul(turned.x).add(cos(angle).mul(turned.z)),
-  );
+  if (draft.vortex) {
+    const angle = vortex.mul(age);
+    const turned = p.toVar("turned");
+    p = vec3(
+      cos(angle).mul(turned.x).sub(sin(angle).mul(turned.z)),
+      turned.y,
+      sin(angle).mul(turned.x).add(cos(angle).mul(turned.z)),
+    );
+  }
   // p*=exp(clamp(-attraction*age,-20.,20.));
-  p = p.mul(exp(clamp(attraction.negate().mul(age), -20, 20)));
+  if (draft.attraction)
+    p = p.mul(exp(clamp(attraction.negate().mul(age), -20, 20)));
   // Store world-independent centre and age once, then use a normal
   // instance attribute in every view. No CPU readback or vertex storage.
   let position = centre.add(origin).add(p);
@@ -536,16 +548,38 @@ export function portParticles(scene, { draftOf, renderer }) {
     block.kernel ? [block.kernel] : [],
   );
   const update = () => {
-    for (const { points, mesh } of ported) mesh.visible = points.visible;
-    for (const { shared } of ported)
+    // Compute results live in model space. Pauses, camera changes and
+    // additional views at the same time can reuse the last dispatch.
+    const pending = [];
+    for (const block of ported) {
+      const { points, mesh, shared, kernel, buffers } = block;
+      mesh.visible = points.visible;
+      if (!mesh.visible) continue;
+      let changed = false;
       for (const each of shared)
         if (each.source.version !== each.version) {
           each.version = each.source.version;
           each.copy.needsUpdate = true;
+          changed = true;
         }
-    if (kernels.length) {
-      for (const { buffers } of ported) for (const sync of buffers) sync();
-      renderer.compute(kernels);
+      if (!kernel) continue;
+      const { time, period } = points.material.uniforms;
+      if (
+        !changed &&
+        block.lastTime === time.value &&
+        block.lastPeriod === period.value
+      )
+        continue;
+      for (const sync of buffers) sync();
+      pending.push(block);
+    }
+    if (pending.length) {
+      renderer.compute(pending.map((block) => block.kernel));
+      for (const block of pending) {
+        const { time, period } = block.points.material.uniforms;
+        block.lastTime = time.value;
+        block.lastPeriod = period.value;
+      }
     }
   };
   return Object.assign(update, {

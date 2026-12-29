@@ -6032,6 +6032,21 @@ export class Converter {
             draft.scale = min;
             if (max !== undefined) draft.maxScale = max;
           } else draft.brightness = [min, max ?? min];
+        } else if (kind === "glow" && name === "bakedshadow") {
+          const [x, y, z, strength, ...rest] = numbers();
+          if (
+            x === undefined ||
+            y === undefined ||
+            z === undefined ||
+            strength === undefined ||
+            rest.length ||
+            !(strength >= 0 && strength <= 64) ||
+            !(Math.hypot(x, y, z) >= 1e-6 && Math.hypot(x, y, z) <= 10000)
+          )
+            throw said(
+              "needs a nonzero direction toward the light (length 0.000001..10000) and strength 0..64",
+            );
+          draft.bakedShadow = [x, y, z, strength];
         } else if (glow && name === "curlflow") {
           const [strength, frequency, speed, ...extra] = numbers();
           if (
@@ -6164,7 +6179,7 @@ export class Converter {
         else
           throw said(
             glow
-              ? "is not a glow or trail option. Use rate or burst and count, seed, position, emitter, radius, area, surface, follow, motion position, morph, velocity, speed, gravity, wind, drag, vortex, attraction, curlFlow, forceField, forceField3D, life, scale, brightness, noise, fade, blend or color"
+              ? "is not a glow or trail option. Use rate or burst and count, seed, position, emitter, radius, area, surface, follow, motion position, morph, velocity, speed, gravity, wind, drag, vortex, attraction, bakedShadow (glow bursts), curlFlow, forceField, forceField3D, life, scale, brightness, noise, fade, blend or color"
               : "is not a line of it: it takes burst, count, seed, position, area, velocity, speed, gravity, wind, drag, spin, forceField, forceField3D, life, scale, floor and color",
           );
       }
@@ -6189,6 +6204,8 @@ export class Converter {
         ].some((key) => seen.has(key))
       )
         draft.speed = 1.2;
+      if (draft.bakedShadow && draft.rate)
+        throw refuse("bakedShadow needs bursts, remove rate");
       if (kind === "trail" && !draft.follow)
         throw refuse('trail needs follow "name"');
       if (draft.surface && (draft.follow || draft.emitter || seen.has("area")))

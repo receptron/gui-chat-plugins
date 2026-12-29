@@ -4932,6 +4932,15 @@ particles glow {
   emission and 0 for bursts). `vortex` rotates offsets about Y in radians per
   second. `attraction` contracts offsets exponentially per second, with negative
   values expanding them. These are visual effects without particle collisions.
+- Glow bursts accept `bakedShadow -1 1 .4 1.2`. Give the direction toward
+  the light and strength from 0 (disabled) to 64. Each burst projects its
+  initial samples onto a grid of up to 128 × 128 cells and attenuates tint
+  behind nearer particles. Equal-depth particles do not shade each other.
+  This works best for dense sphere, area and surface emitters. Shadows
+  follow individual particles through subsequent motion. They do not update
+  after deformation, follow scene lights or affect nearby geometry.
+  Continuous rate emitters and trails are unsupported. See
+  [ShadowPearl](examples/vfx/ShadowPearl.shape).
 - For glow or trail, `morph (.5+.5*cos(time)) sin(i) cos(i) 0` blends
   from the sampled offset plus `motion position` to an emitter-local XYZ
   target. Weight is clamped to 0..1. The four expressions share a budget
