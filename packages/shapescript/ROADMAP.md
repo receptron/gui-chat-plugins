@@ -91,6 +91,7 @@
 - [x] F2 WGSL・TSL移植、Dawn単独描画、ViewのWebGLへの切り替えを検証。18シーンで0秒→1秒→0秒の復元を確認。
 - [x] F3 WebGPUで発光粒子と軌跡のComputeを選択可能に。
 - [ ] F3 Computeによる粒子・植生・群集、GPU別の自動選択と静止画パストレーシングを評価する。
+- [ ] F3 [Ravine](https://github.com/diffusionstudio/procedural-webgpu-vegitation)を参考に、共有する3次元の風をComputeで生成し、枝・葉・稲・影の変形に利用する実験。地形や建物による風の弱まりを含め、固定seedで直接シークと連続再生を比較する。現行WebGLとのCPU更新時間、GPU時間、転送量、常駐メモリの差を端末別に記録する。
 
 ## G　接触と行動（wobble-fx・Behavior）
 
