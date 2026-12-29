@@ -167,6 +167,8 @@ ${MATERIAL_HELP}
   mulmo3d tiles tiles.json [--standalone]  Write index.html for HTTP or standalone.html with local assets embedded.
   mulmo3d boundary scene.shape -o evidence --axis z --step 0.00001 --threshold 0.001
   mulmo3d render scene.shape --vertex-cache fabric.json -o replay.html
+  mulmo3d vertex-pack take.json -o take.json.gz [--json]
+  mulmo3d tile-diff BEFORE.json AFTER.json [--json]
   mulmo3d physics-pack take.physics -o take.m3p [--seconds 2]
   mulmo3d physics-sample take.m3p --time S
   mulmo3d bake-physics scene.shape --engine cannon --fps 24 -o scene.physics [--preview replay.html]

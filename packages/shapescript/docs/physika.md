@@ -163,6 +163,20 @@ PNG and movie rendering support WebGL and WebGPU. Inspect, storyboard and
 analyze-motion use WebGL. The CLI reads the external cache locally and does
 not publish it with the scene.
 
+From 8.79 the CLI can also read gzipped JSON in every `--vertex-cache` command.
+
+```sh
+mulmo3d vertex-pack fabric.json -o fabric.json.gz --json
+mulmo3d render demos/physics/fabric.shape --vertex-cache fabric.json.gz -o compact.html
+```
+
+Packing validates the full take and preserves the sample data losslessly.
+Both stored and expanded files must fit within 20 MiB. Playback still loads
+the full take into memory. When given a .gz or .m3p input, the HTML exporter
+compresses embedded motion data if it saves space after base64 encoding.
+Compressed HTML needs a browser with gzip DecompressionStream support.
+Use plain JSON inputs to export a replay for older browsers.
+
 A minimal take looks like this.
 
 ```json
