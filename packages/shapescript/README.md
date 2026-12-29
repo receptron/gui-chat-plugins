@@ -6419,7 +6419,11 @@ the JPEG thumbnails. JSON and text output contain measurements alone.
 Replay a sampled cloth mesh with [vertex caches](docs/physika.md#vertex-replay-878).
 Use `render scene.shape --vertex-cache fabric.json -o replay.html` to save a
 self-contained interactive WebGL preview. A full `--physics` take can also
-be replayed this way.
+be replayed this way. Run `vertex-pack fabric.json -o fabric.json.gz`
+and pass the compressed file to `--vertex-cache` to reduce replay size.
+
+Compare two [tile snapshots](docs/tiles.md) with `tile-diff before.json after.json --json`
+to track visibility, LOD changes and budget reductions by tile ID.
 
 For local random access to baked motion, see [physics caches](docs/physika.md#random-access-to-local-poses-874).
 

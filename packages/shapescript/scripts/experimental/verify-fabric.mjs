@@ -24,10 +24,11 @@ function run(program, ...args) {
 }
 const fixture = join(import.meta.dirname, "../../demos/physics/fabric");
 run(fixture + ".mjs", "silk.json");
+run(cli, "vertex-pack", "silk.json", "-o", "silk.json.gz");
 const scene = [
   fixture + ".shape",
   "--vertex-cache",
-  "silk.json",
+  "silk.json.gz",
   "--width",
   "384",
   "--height",
@@ -53,6 +54,21 @@ for (const backend of ["webgl", "webgpu"]) {
   );
   assert.ok(!a.equals(b), backend + " expected cloth motion");
   assert.ok(a.equals(c), backend + " rewind changed pixels");
+  run(
+    cli,
+    "render",
+    ...scene.map((arg) => (arg === "silk.json.gz" ? "silk.json" : arg)),
+    "--backend",
+    backend,
+    "--time",
+    String(times[0]),
+    "-o",
+    backend + ".png",
+  );
+  assert.ok(
+    a.equals(readFileSync(join(root, backend + ".png"))),
+    backend + " compression changed pixels",
+  );
   report.runs.push(backend);
 }
 const inspection = JSON.parse(
@@ -63,6 +79,19 @@ const subject = inspection.objects.find((o) => o.name === "Sirocco");
 assert.ok(subject?.visible && subject.pixels > 0, "missing fabric");
 report.subject = subject;
 run(cli, "render", ...scene, "-o", "index.html");
+const html = readFileSync(join(root, "index.html"), "utf8");
+assert.ok(
+  html.includes('"compressed":{"vertexCache":"'),
+  "missing packed HTML payload",
+);
+assert.ok(
+  !html.includes(
+    readFileSync(join(root, "silk.json"), "utf8")
+      .slice(0, 256)
+      .replaceAll('"', '\\"'),
+  ),
+  "duplicate raw take",
+);
 const browser = await puppeteer.launch({
   args: ["--enable-unsafe-swiftshader"],
 });

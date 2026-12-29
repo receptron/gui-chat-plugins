@@ -175,3 +175,23 @@ colours. Transparency, alpha cutouts, shader displacement and antialiased
 edges can differ from the colour PNG. The fields are absent for unmounted
 tiles and for buffers exceeding 16 Mi pixels or the GPU texture dimension
 limit. Only a requested snapshot pays for the extra passes.
+
+### Compare two snapshots
+
+```sh
+mulmo3d tile-diff before.json after.json --json
+```
+
+Compare either Snapshot downloads or tile-shot sidecars locally, in either
+order. No PNG or tile assets are opened. The command accepts version 1
+reports up to 32 MiB with up to 10,000 unique tile IDs of at most 512
+characters. Omit `--json` for a text summary.
+
+`gained` and `lost` count transitions between zero and positive sampled
+pixels for IDs present in both reports. An undisplayed tile has zero pixels.
+A displayed tile without a probe is unmeasured. Missing IDs are counted as
+added or removed separately. Inconclusive zero pixels can mean a tiny tile
+or multiple layers of occlusion. The report distinguishes fallback geometry,
+changes in displayed LOD and reductions in requested quality for budget.
+Check the warnings for camera, viewport and completeness differences before
+attributing coverage changes to a regression.

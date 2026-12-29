@@ -90,3 +90,35 @@ Append `webgl` or `webgpu` to run just one backend. The script bakes the
 delayed domino fixture locally, compares PNG bytes for the JSON take, full cache
 and partial cache within each backend, and checks that partial mode reads fewer
 bytes. It retains inputs, frames, results.json and a self-contained index.html.
+
+### Inspect scales and bark from near to far (C4)
+
+From packages/shapescript, after building the CLI, run
+
+```sh
+node --import tsx scripts/experimental/verify-surface-distance.mjs dist/mulmo3d.mjs /tmp/surface-distance
+```
+
+Choose a new directory. The script takes FineScales and Cedar from demos833,
+changes only the camera Z (2.4, 4.8, 9.6), and renders with Chromium WebGL.
+Open index.html offline and toggle the measurement regions. The directory
+also includes results.json, six ShapeScript fixtures and the PNGs.
+
+Each 384 × 240 picture uses native sampling or `--supersample 2`. For a denser
+reference the script renders at 1536 × 960 and averages 4 × 4 blocks of PNG
+channel values. It compares absolute RGB channel differences (0–255) using
+the mean and 95th percentile inside a central rectangle whose dimensions
+shrink with distance to avoid the panel edges and background. This measures
+sensitivity to sample density. The reference can still alias, and the score
+includes changes to derivative-based bump lighting and filter choice. It
+cannot directly quantify temporal shimmer or perceived quality.
+
+Append `--temporal` to also capture five far-view frames per sampling mode
+and material. At camera Z 9.6, camera and target move together along X in
+steps corresponding to 0.25 output pixels on the panel's front face.
+The drift score averages the absolute differences between signed adjacent
+frame changes in each mode and in the 4× reference, at the same screen
+coordinates in the far-view measurement rectangle. This discounts changes
+already present in the reference. See `rows[].drift` in results.json for
+per-step MAE and p95. This short pan probes one distance, direction and
+sampling phase. It does not predict flicker for arbitrary motions.

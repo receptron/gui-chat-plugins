@@ -1,4 +1,6 @@
-import { createVertexCache, MAX_VERTEX_CACHE_BYTES } from "./vertexCache";
+import { tileDiff } from "./tileDiff";
+import { readVertexCache, vertexPack } from "./vertexPack";
+import { createVertexCache } from "./vertexCache";
 import { unpackPhysics } from "./physicsChunks";
 import { profileReport } from "./profileReport";
 import { physicsCacheCommand } from "./physicsCacheCommand";
@@ -357,10 +359,7 @@ async function readScene(
     scene.terrain = await readTerrain(options.terrain, deps);
   if (options.vertexCache !== undefined) {
     const file = path.resolve(cwd, options.vertexCache);
-    const info = await stat(file);
-    if (!info.isFile() || info.size > MAX_VERTEX_CACHE_BYTES)
-      throw new CliError("Invalid or oversized --vertex-cache file");
-    scene.vertexCache = await readFile(file, "utf8");
+    scene.vertexCache = await readVertexCache(file);
     if (options.command !== "check") {
       const cache = createVertexCache(scene.vertexCache);
       scene.vertexDuration = cache.duration;
@@ -614,6 +613,8 @@ async function render(
         ...(scene.texture ? { texture: scene.texture } : {}),
       },
       credits(scene),
+      /\.gz$/i.test(options.vertexCache ?? "") ||
+        /\.m3p$/i.test(options.physics ?? ""),
     );
     await writeNew(out, shown, new TextEncoder().encode(html));
     deps.stdout(shown + "\n");
@@ -1571,6 +1572,14 @@ export async function run(
   try {
     const [word] = argv;
     if (!argv.includes("--help") && !argv.includes("-h")) {
+      if (word === "vertex-pack" || word === "tile-diff") {
+        const result = await (word === "vertex-pack" ? vertexPack : tileDiff)(
+          argv,
+          deps.cwd,
+        );
+        deps.stdout(result.trimEnd() + "\n");
+        return 0;
+      }
       if (word === "physics-pack" || word === "physics-sample") {
         deps.stdout(
           JSON.stringify(await physicsCacheCommand(argv, deps.cwd), null, 2) +

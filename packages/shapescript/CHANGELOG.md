@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.79.0
+
+Add local `vertex-pack` and gzip input for fixed-topology animation. Offline HTML
+can keep replay data compressed. Compare tile visibility, resolution and budget
+changes between snapshots with `tile-diff`.
+
 ## 8.78.0
 
 Replay fixed-topology vertex samples locally, including offline HTML playback for vertex and rigid takes. Tile snapshots now distinguish visible pixels, confirmed occlusion and inconclusive measurements.

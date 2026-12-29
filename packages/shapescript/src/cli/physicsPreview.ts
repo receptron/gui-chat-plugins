@@ -1,9 +1,31 @@
 // Use the same WebGL stage as render. No Python, network or per-frame PNGs.
+import { gzipSync } from "node:zlib";
 import { browserBundle } from "./frames";
 import type { PageJob } from "./page";
 
-export function physicsPreview(job: PageJob, credits: string[]): string {
-  const data = JSON.stringify({ job, credits }).replaceAll("<", "\\u003c");
+export function physicsPreview(
+  job: PageJob,
+  credits: string[],
+  compress = false,
+): string {
+  const embedded = { ...job };
+  const compressed: Partial<Record<"vertexCache" | "physicsBake", string>> = {};
+  if (compress) {
+    for (const key of ["vertexCache", "physicsBake"] as const) {
+      const raw = embedded[key];
+      if (!raw) continue;
+      const packed = gzipSync(raw).toString("base64");
+      if (packed.length >= raw.length) continue;
+      compressed[key] = packed;
+      if (key === "vertexCache") delete embedded.vertexCache;
+      else delete embedded.physicsBake;
+    }
+  }
+  const data = JSON.stringify({
+    job: embedded,
+    credits,
+    compressed,
+  }).replaceAll("<", "\\u003c");
   return `<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:">
@@ -21,7 +43,14 @@ footer{max-width:90vw;white-space:pre-wrap;color:#b6cad6}
 <script>${browserBundle().replace(/<\/script/gi, "<\\/script")}</script>
 <script>
 (async()=>{
-const {job,credits}=JSON.parse(document.getElementById("take").textContent);
+const {job,credits,compressed}=JSON.parse(document.getElementById("take").textContent);
+for(const key of ["vertexCache","physicsBake"]){
+  if(!compressed[key]) continue;
+  if(typeof DecompressionStream==="undefined") throw Error("This replay needs gzip support. Use a recent browser or export again with uncompressed input.");
+  const bytes=Uint8Array.from(atob(compressed[key]),c=>c.charCodeAt(0));
+  const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+  job[key]=await new Response(stream).text();
+}
 const {duration,warnings}=await window.mulmo3d.open(job);
 document.body.insertAdjacentHTML("afterbegin","<header>MULMO3D <small>PHYSICS · LOCAL REPLAY</small></header>");
 document.body.insertAdjacentHTML("beforeend",'<nav><button>Play</button><input aria-label="Time" type="range" step="any" min="0"><output></output><select aria-label="Speed"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></nav><footer></footer>');
