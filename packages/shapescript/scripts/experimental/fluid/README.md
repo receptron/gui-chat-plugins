@@ -46,3 +46,11 @@ WebGPU. The cache stays local and is not included in a shared script.
 ## Ember Tide
 
 Run `node standalone.mjs --plume > /tmp/EmberTide.html` and open in a WebGPU browser. Orbit the volume and scrub the timeline to see the plume split around a solid sphere. The solver transports velocity and density on a cubic grid with trilinear sampling and pressure projection. The 3D experiment uses local checkpoints for seeking. The 2D bake format remains unchanged. Run `node verify.mjs` to check replay and divergence reduction in both dimensions.
+
+### Offline plume density
+
+Run `node plume-bake.mjs /tmp/smoke.plm 90 48` with Dawn. Supply a new filename, 1–300 frames (default 30), and a cubic side of 32, 48 or 64 (default 48). The baker assembles at most 75 MiB plus a 16-byte header before writing. It refuses to replace existing files. Set `DAWN_MODULE` to the Dawn entry point and run `node --test plume-bake.test.mjs` to compare independent bakes on one adapter.
+
+The experimental PLM1 format starts with four ASCII bytes `PLM1`, followed by three little-endian uint32 values for side N, fps (30), and frame count. Frame i samples i/30 seconds starting at zero. Byte `16 + i*N³ + x + N*(y + N*z)` encodes density at the zero-based cell center in the unit cube (+Y up). Divide by 85 for density in [0,3]. The cache omits velocity and cannot resume simulation. It is for local offline tools only. Neither View nor the production CLI reads PLM1.
+
+Package a bake as a self-contained player with `node standalone.mjs --cache /tmp/smoke.plm > /tmp/EmberCache.html`. Open in a WebGPU browser with DecompressionStream support. The HTML contains compressed density frames and the ray marcher. Playback inflates the full sequence into host memory once, uploads one packed density frame at a time and does no fluid simulation. A 48³, 180-frame bake uses about 19 MiB of decoded host memory and 108 KiB for the GPU density buffer. The player still supports orbit and random access.

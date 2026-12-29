@@ -4,7 +4,7 @@ Reference [12 demos](https://x.com/nagi_aiwatch/status/2137854143179989061). Use
 
 ## Status in 8.103.0 development
 
-[MirrorLagoon and PrismFall](examples/vfx/README.md) cover underwater planar reflection and convex slab fracture. Check rewind with the same backend. The [3D plume](scripts/experimental/fluid/README.md) and [dynamic particle shadows](scripts/experimental/shadow/README.md) run locally as separate WebGPU studies. General scene integration and arbitrary shadow directions remain open.
+[MirrorLagoon and PrismFall](examples/vfx/README.md) cover underwater planar reflection and convex slab fracture. Check rewind with the same backend. The [3D plume](scripts/experimental/fluid/README.md) and [dynamic particle shadows](scripts/experimental/shadow/README.md) run locally as separate WebGPU studies. Particle shadows now support adjustable light direction. The plume also plays from a compressed density cache. General scene integration remains open.
 
 ## Status in 8.102.0 development
 

@@ -82,6 +82,12 @@
       />
       <output>0.00 s</output>
     </nav>
+    <nav>
+      <label for="angle">光源の角度</label>
+      <input id="angle" type="range" min="-180" max="180" value="0" />
+      <output id="degrees">0°</output>
+      <button id="reset">正面に戻す</button>
+    </nav>
     <p id="status">WebGPU を準備中…</p>
   </main>
   <script type="module">
@@ -209,6 +215,17 @@
         t = +slider.value;
         toggle(false);
         paint();
+      };
+      const angle = document.querySelector("#angle");
+      angle.oninput = () => {
+        const rad = (+angle.value * Math.PI) / 180;
+        shadow.setLight([Math.sin(rad), 0, Math.cos(rad)]);
+        document.querySelector("#degrees").textContent = angle.value + "°";
+        paint();
+      };
+      document.querySelector("#reset").onclick = () => {
+        angle.value = 0;
+        angle.oninput();
       };
       status.textContent =
         "光源方向の奥行きを64層に分けて影を計算しています。8秒で一周します。";

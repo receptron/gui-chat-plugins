@@ -109,13 +109,16 @@
         );
       const device = await adapter.requestDevice();
       device.addEventListener("uncapturederror", (e) => fail(e.error.message));
-      const f = createPlume(device, 48);
+      const f = await createPlume(device, 48);
+      const ticks = Math.round(hz * duration);
+      $("#seek").max = String(f.packed ? ticks - 1 : ticks);
+      if (f.packed) $("b").textContent = "MULMO3D / CACHED VOLUME";
       const context = $("canvas").getContext("webgpu"),
         format = navigator.gpu.getPreferredCanvasFormat();
       context.configure({ device, format });
       const module = device.createShaderModule({
         code: `
- @group(0) @binding(0) var<storage,read> field:array<vec4f>;
+ @group(0) @binding(0) var<storage,read> field:array<${f.packed ? "u32" : "vec4f"}>;
  @vertex fn vert(@builtin(vertex_index) i:u32)->@builtin(position) vec4f{
  return vec4f(array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3))[i],0,1);
  }
@@ -123,7 +126,8 @@
  const N=${f.width};
  fn sampleAt(p:vec3i)->f32{
   let c=clamp(p,vec3i(0),vec3i(N-1));
-  return field[c.x+N*(c.y+N*c.z)].w;
+  let i=u32(c.x+N*(c.y+N*c.z));
+ return ${f.packed ? "f32((field[i/4u] >> (8u*(i%4u))) & 255u)/85." : "field[i].w"};
  }
  fn plane(p:vec3i,t:vec2f)->f32{
   let x=vec3i(1,0,0); let y=vec3i(0,1,0);
@@ -178,7 +182,7 @@
           { binding: 1, resource: { buffer: angle } },
         ],
       });
-      let tick = 155,
+      let tick = Math.min(ticks - 1, Math.round(2.58 * hz)),
         playing = true,
         previous = -1,
         previousYaw = NaN,
@@ -225,7 +229,8 @@
           await device.queue.onSubmittedWorkDone();
           previous = step;
           if (playing) $("#seek").value = String(step);
-          $("output").textContent = (step / hz).toFixed(2) + " / 10 s";
+          $("output").textContent =
+            (step / hz).toFixed(2) + " / " + duration.toFixed(2) + " s";
         }
         requestAnimationFrame((t) => frame(t).catch(fail));
       }

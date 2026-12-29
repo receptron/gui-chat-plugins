@@ -51,6 +51,49 @@ try {
   assert.deepEqual([...fixed.slice(0, 2)], [1, 1]);
   assert.ok(Math.abs(fixed[2] - Math.exp(-2)) < 1e-6);
   assert.equal(fixed[3], 1);
+  for (const bad of [
+    [0, 0, 0],
+    [1, 2],
+    [0, Infinity, 0],
+    [NaN, 1, 2],
+  ])
+    assert.throws(() => shadow.setLight(bad), RangeError);
+  shadow.setLight([0, 0, -1]);
+  const reversed = await read(shadow);
+  assert.equal(reversed[2], 1);
+  assert.ok(Math.abs(reversed[0] - Math.exp(-1)) < 1e-6);
+  shadow.setLight([0, Number.MAX_VALUE, 0]);
+  assert.deepEqual([...(await read(shadow))], [1, 1, 1, 1]);
+  shadow.setLight([0, 0, 5]);
+  assert.deepEqual(await read(shadow), fixed);
+  for (const d of [
+    [1, 0, 0],
+    [0, 1, 0],
+    [1, 2, -3],
+    [1, 2, 3],
+  ]) {
+    shadow.setLight(d);
+    const dir = d.map((v) => v / Math.hypot(...d));
+    device.queue.writeBuffer(
+      p,
+      0,
+      new Float32Array([
+        ...dir,
+        0.1,
+        ...dir,
+        0.1,
+        ...dir.map((v) => -v),
+        0.1,
+        0,
+        0,
+        0,
+        0,
+      ]),
+    );
+    const tilted = await read(shadow);
+    assert.ok(Math.abs(tilted[2] - fixed[2]) < 0.0001);
+    assert.equal(tilted[0], 1);
+  }
   p.destroy();
   shadow.destroy();
   for (const count of [10000, 100000, 750000]) {
