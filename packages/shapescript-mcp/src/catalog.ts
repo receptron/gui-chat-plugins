@@ -184,7 +184,7 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "morphSurface",
-      "Mulmo3D 8.102.0+. On glow particles, pair surface samples from two named opening poses by spatial rank. Supply the target and a weight expression. Incompatible with morph. In 8.104+ glow bursts may add morphShadow -1 1 .45 .52 for four interpolated projections. Omit bakedShadow and rate.",
+      "Mulmo3D 8.102.0+. On glow particles, pair surface samples from two named opening poses by spatial rank. Supply the target and a weight expression. Incompatible with morph. In 8.104+ glow bursts may add morphShadow -1 1 .45 .52 for four interpolated projections. In 8.105+ append a sample count from 2 to 8. Omit bakedShadow and rate.",
       "粒子 変形 メッシュ correspondence morph surface",
       'sphere { name "a"\n opacity 0 }\ntorus { name "b"\n opacity 0 }\nparticles glow {\n surface "a"\n morphSurface "b" (.5-.5*cos(time*pi/3))\n life 6\n count 4000\n}',
     ],

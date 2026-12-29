@@ -77,3 +77,33 @@ test("carries the matched surface into both instanced and compute ports", () => 
     update.dispose();
   }
 });
+
+test("packs eight shadow samples within WebGPU's eight vertex buffers even with drift", () => {
+  const root = astToThreeJS(
+    parseShapeScript(`sphere { name "a" }
+torus { name "b" }
+particles glow {
+ surface "a"
+ morphSurface "b" (.5+.5*cos(time))
+ morphShadow 0 1 0 1 8
+ count 60
+ speed .1
+}`),
+  );
+  const scene = particlesOf(root).object;
+  const original = scene.children[0].geometry;
+  const port = portParticles(scene, { draftOf: glowDraftOf });
+  assert.deepEqual(port.unsupported, []);
+  const { attributes } = port.meshes[0].geometry;
+  assert.ok(
+    new Set(Object.values(attributes).map((a) => a.data ?? a)).size <= 8,
+  );
+  for (const name of ["pointDiameter", "tint", "shadowKeys", "shadowTail"]) {
+    const a = attributes[name],
+      b = original.getAttribute(name);
+    for (let i = 0; i < b.count; i++)
+      for (let j = 0; j < b.itemSize; j++)
+        assert.equal(a.getComponent(i, j), b.getComponent(i, j));
+  }
+  port.dispose();
+});

@@ -1668,6 +1668,13 @@ export async function run(
   try {
     const [word] = argv;
     if (!argv.includes("--help") && !argv.includes("-h")) {
+      if (word === "fluid-bake") {
+        const { fluidBake } = await import("./fluidBake");
+        deps.stdout(
+          JSON.stringify(await fluidBake(argv, deps.cwd), null, 2) + "\n",
+        );
+        return 0;
+      }
       if (word === "rigid-import") {
         deps.stdout((await rigidImport(argv, deps.cwd)) + "\n");
         return 0;

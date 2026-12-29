@@ -13,7 +13,7 @@
 // `portParticles` puts, in place of each such Points, one instanced quad with
 // a `NodeMaterial` of the same arithmetic in TSL:
 //
-// - The numbers are not copied. Each particle attribute here is over the very
+// - Except for packed static morph shading, the numbers are not copied. Each particle attribute here is over the very
 //   Float32Array the engine's attribute holds (start, push, tint, birth,
 //   origin, diameter), and each uniform reads the engine's uniform at every
 //   draw, so what a seek writes (time, period, a trail's births and origins)
@@ -67,6 +67,8 @@ import {
   DoubleSide,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
+  InstancedInterleavedBuffer,
+  InterleavedBufferAttribute,
   Mesh,
   NodeMaterial,
 } from "three/webgpu";
@@ -265,15 +267,46 @@ function portBlock(points, draft, renderer) {
   const attributes = draft.morphSurface
     ? [...SHARED, ["morphEnd", "morphEnd", 3]]
     : SHARED;
-  if (draft.morphShadow) attributes.push(["shadowKeys", "shadowKeys", 4]);
-  const shared = attributes.map(([theirs, ours, size]) => {
-    const source = points.geometry.getAttribute(theirs);
-    if (!source || source.itemSize !== size || source.count !== count)
-      throw Error(`its ${theirs} attribute is not as glow.ts makes it`);
-    const copy = new InstancedBufferAttribute(source.array, size);
-    geometry.setAttribute(ours, copy);
-    return { copy, source, version: source.version };
-  });
+  const intervals = (draft.morphShadowSamples ?? 4) - 1;
+  // WebGPU guarantees eight vertex buffers. The quad and six potentially
+  // dynamic inputs leave one slot for all immutable shading attributes.
+  if (draft.morphShadow) {
+    const fields = [
+      ["tint", 3],
+      ["pointDiameter", 1],
+      ["shadowKeys", 4],
+    ];
+    if (intervals >= 4) fields.push(["shadowTail", 4]);
+    const stride = intervals >= 4 ? 12 : 8;
+    const packed = new InstancedInterleavedBuffer(
+      new Float32Array(count * stride),
+      stride,
+    );
+    let offset = 0;
+    for (const [name, size] of fields) {
+      const source = points.geometry.getAttribute(name);
+      if (source?.itemSize !== size || source.count !== count)
+        throw Error("Invalid morph shading attribute " + name);
+      for (let j = 0; j < count; j++)
+        for (let k = 0; k < size; k++)
+          packed.array[j * stride + offset + k] = source.array[j * size + k];
+      geometry.setAttribute(
+        name,
+        new InterleavedBufferAttribute(packed, size, offset),
+      );
+      offset += size;
+    }
+  }
+  const shared = attributes
+    .filter(([, name]) => !geometry.hasAttribute(name))
+    .map(([theirs, ours, size]) => {
+      const source = points.geometry.getAttribute(theirs);
+      if (!source || source.itemSize !== size || source.count !== count)
+        throw Error(`its ${theirs} attribute is not as glow.ts makes it`);
+      const copy = new InstancedBufferAttribute(source.array, size);
+      geometry.setAttribute(ours, copy);
+      return { copy, source, version: source.version };
+    });
 
   // The engine's uniforms, read at each draw: a seek writes `time` and
   // `period`; the rest stand as built.
@@ -471,11 +504,15 @@ function portBlock(points, draft, renderer) {
       { i, time, age: elapsed },
       1,
     );
-    const weights = max(
-      vec4(0),
-      abs(vec4(0, 1, 2, 3).sub(clamp(weight, 0, 1).mul(3))).oneMinus(),
-    );
-    rgb = tint.mul(dot(attribute("shadowKeys", "vec4"), weights));
+    const keyIndex = clamp(weight, 0, 1).mul(intervals);
+    const sample = (name, indices) =>
+      dot(
+        attribute(name, "vec4"),
+        max(vec4(0), abs(indices.sub(keyIndex)).oneMinus()),
+      );
+    let gain = sample("shadowKeys", vec4(0, 1, 2, 3));
+    if (intervals >= 4) gain = gain.add(sample("shadowTail", vec4(4, 5, 6, 7)));
+    rgb = tint.mul(gain);
   }
   const shade = varying(vec4(rgb, alpha.mul(min(1, size))));
   // vec2 uv=gl_PointCoord*2.-1.: the corner, across the quad.

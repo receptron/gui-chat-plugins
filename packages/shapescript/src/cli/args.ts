@@ -171,6 +171,8 @@ ${MATERIAL_HELP}
   mulmo3d boundary scene.shape -o evidence --axis z --step 0.00001 --threshold 0.001
   mulmo3d render scene.shape --vertex-cache fabric.json -o replay.html
   mulmo3d rigid-import take.json -o pieces.shape
+  mulmo3d fluid-bake settings.json -o plume.plm
+  mulmo3d fluid-bake settings.json|plume.plm [--style colors.json] -o cells.json.gz
   mulmo3d vertex-pack take.json -o take.json.gz [--json]
   mulmo3d tile-diff BEFORE.json AFTER.json [--json]
   mulmo3d physics-pack take.physics -o take.m3p [--seconds 2]

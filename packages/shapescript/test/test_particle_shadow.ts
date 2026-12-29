@@ -102,6 +102,24 @@ particles glow {
     keys.array,
     points("morphShadow 0 1 0 1").getAttribute("shadowKeys").array,
   );
+  for (let count = 2; count <= 8; count++) {
+    const geo = points("morphShadow 0 1 0 1 " + count);
+    const front = geo.getAttribute("shadowKeys");
+    const end = count > 4 ? geo.getAttribute("shadowTail") : front;
+    assert.equal(geo.hasAttribute("shadowTail"), count > 4);
+    if (count === 4) assert.deepEqual(front.array, keys.array);
+    for (let i = 0; i < 800; i++) {
+      assert.equal(front.getX(i), keys.getX(i));
+      assert.equal(end.getComponent(i, (count - 1) % 4), keys.getW(i));
+      for (let k = count; k % 4 !== 0; k++)
+        assert.equal(end.getComponent(i, k % 4), 0);
+    }
+  }
+  for (const suffix of ["1", "9", "2.5", "4 5"])
+    assert.throws(
+      () => model("morphShadow 0 1 0 1 " + suffix),
+      /integer sample count/,
+    );
   assert.throws(
     () => model("morphShadow 0 1 0 1\n bakedShadow 0 1 0 1"),
     /morphShadow/,

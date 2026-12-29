@@ -17,6 +17,7 @@ export interface GlowOptions {
   radius?: number;
   vortex?: number;
   attraction?: number;
+  morphShadowSamples?: number;
   morphShadow?: [number, number, number, number];
   bakedShadow?: [number, number, number, number];
   curlFlow?: [number, number, number];
@@ -314,6 +315,7 @@ export function drawGlow(
       offset.setXYZ(n, p.x, p.y, p.z);
     }
   }
+  const intervals = (d.morphShadowSamples ?? 4) - 1;
   if (d.morphSurface) {
     const sample = surfaceSampler(root, named(d.morphSurface.target), random);
     const dest = new THREE.BufferAttribute(new Float32Array(count * 3), 3);
@@ -327,17 +329,23 @@ export function drawGlow(
     for (let i = 0; i < count; i++)
       target.copyAt(a[i] as number, dest, b[i] as number);
     if (d.morphShadow) {
-      // Reuse the temporary sampling buffer. Four independent projections
+      // Reuse the temporary sampling buffer. Independent projections
       // avoid per-frame sorting, GPU readback and history on seek.
-      const gains = attr("shadowKeys", 4);
+      // Spare components stay zero and have zero weight. Keep the
+      // second vertex attribute off the common four-sample path.
+      const first = attr("shadowKeys", 4);
+      const last = intervals >= 4 ? attr("shadowTail", 4) : first;
       const white = new THREE.BufferAttribute(new Float32Array(count * 3), 3);
-      for (let k = 0; k < 4; k++) {
+      for (let k = 0; k <= intervals; k++) {
+        const gains = k < 4 ? first : last;
         for (let j = 0; j < pos.array.length; j++)
           dest.array[j] =
-            ((3 - k) * at(pos.array, j) + k * at(target.array, j)) / 3;
+            ((intervals - k) * at(pos.array, j) + k * at(target.array, j)) /
+            intervals;
         white.array.fill(1);
         bakeParticleShadow(dest, sizes, white, d.count, d.morphShadow);
-        for (let j = 0; j < count; j++) gains.setComponent(j, k, white.getX(j));
+        for (let j = 0; j < count; j++)
+          gains.setComponent(j, k % 4, white.getX(j));
       }
     }
   }
@@ -379,6 +387,7 @@ export function drawGlow(
     vertexShader: `
       attribute vec3 tint,push,origin;
       ${d.morphShadow ? "attribute vec4 shadowKeys;" : ""}
+      ${d.morphShadow && intervals >= 4 ? "attribute vec4 shadowTail;" : ""}
       ${d.morphSurface ? "attribute vec3 morphEnd;" : ""}
       ${d.curlFlow || d.noise ? "uniform float salt;" : ""}
       ${d.noise ? fieldShader : ""}
@@ -444,8 +453,11 @@ export function drawGlow(
         ${
           d.morphShadow
             ? `
-        vec4 weights=max(vec4(0.),1.-abs(vec4(0.,1.,2.,3.)-3.*morphAmount));
-        shade.rgb*=dot(shadowKeys,weights);`
+        float keyIndex=${intervals}.*morphAmount;
+        vec4 weights=max(vec4(0.),1.-abs(vec4(0.,1.,2.,3.)-keyIndex));
+        float visibility=dot(shadowKeys,weights);
+        ${intervals >= 4 ? "visibility+=dot(shadowTail,max(vec4(0.),1.-abs(vec4(4.,5.,6.,7.)-keyIndex)));" : ""}
+        shade.rgb*=visibility;`
             : ""
         }
       }`,

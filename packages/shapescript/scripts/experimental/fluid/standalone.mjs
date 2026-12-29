@@ -1,10 +1,12 @@
 // Write a single file with no imports so the demo also works from disk.
 import { readFileSync, statSync } from "node:fs";
+import { plumeOptions } from "./fluid.mjs";
 import { gzipSync } from "node:zlib";
 const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
-const [, , mode, file] = process.argv;
+const [, , mode, file, settings] = process.argv;
 if (mode && !(mode === "--plume" && !file) && !(mode === "--cache" && file))
   throw Error("Use --plume or --cache FILE.plm");
+const { sphere } = plumeOptions(JSON.parse(settings ?? "{}"));
 const html = read(mode ? "plume.html" : "index.html");
 function cached(path) {
   if (statSync(path).size > 16 + 300 * 64 ** 3)
@@ -32,7 +34,7 @@ function cached(path) {
  const size=${n ** 3};
  const state=device.createBuffer({size,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST});
  let current=-1;
- return {width:${n},state,packed:true,seek(step){
+ return {width:${n},state,packed:true,sphere:${JSON.stringify(sphere)},seek(step){
  if(current===step)return;
  device.queue.writeBuffer(state,0,frames,step*size,size);
  current=step;

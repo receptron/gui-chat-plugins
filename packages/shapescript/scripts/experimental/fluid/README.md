@@ -54,3 +54,15 @@ Run `node plume-bake.mjs /tmp/smoke.plm 90 48` with Dawn. Supply a new filename,
 The experimental PLM1 format starts with four ASCII bytes `PLM1`, followed by three little-endian uint32 values for side N, fps (30), and frame count. Frame i samples i/30 seconds starting at zero. Byte `16 + i*N³ + x + N*(y + N*z)` encodes density at the zero-based cell center in the unit cube (+Y up). Divide by 85 for density in [0,3]. The cache omits velocity and cannot resume simulation. It is for local offline tools only. Neither View nor the production CLI reads PLM1.
 
 Package a bake as a self-contained player with `node standalone.mjs --cache /tmp/smoke.plm > /tmp/EmberCache.html`. Open in a WebGPU browser with DecompressionStream support. The HTML contains compressed density frames and the ray marcher. Playback inflates the full sequence into host memory once, uploads one packed density frame at a time and does no fluid simulation. A 48³, 180-frame bake uses about 19 MiB of decoded host memory and 108 KiB for the GPU density buffer. The player still supports orbit and random access.
+
+### Directing the plume
+
+Pass the same options object to `createPlume(device, side, options)` or `bakePlume(device, count, side, options)`. The latter returns a PLM1 Buffer. For example, steer the flow to the right and move the obstacle slightly up and right.
+
+```sh
+settings='{"wind":[0.45,0.1],"sphere":[0.06,0.02,0,0.15]}'
+node plume-bake.mjs /tmp/wind.plm 180 48 "$settings"
+node standalone.mjs --cache /tmp/wind.plm "$settings" > /tmp/wind.html
+```
+
+`wind` sets horizontal force along X and Z in multiples of upward buoyancy, default [0,0], maximum vector length 1. `sphere` gives X, Y, Z and radius in a centered unit cube, default [0,0,0,0.13]. The radius must be 0.04–0.25, the entire sphere must fit, and its bottom must be at or above Y = −0.30 to leave room for the jet. PLM1 stores density alone. Repeat the sphere setting when packaging the player, or match its location and radius in your own scene.

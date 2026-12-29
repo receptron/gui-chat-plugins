@@ -6094,6 +6094,19 @@ export class Converter {
           (name === "bakedshadow" || name === "morphshadow")
         ) {
           const [x, y, z, strength, ...rest] = numbers();
+          if (name === "morphshadow") {
+            const samples = rest.shift() ?? 4;
+            if (
+              rest.length ||
+              !Number.isInteger(samples) ||
+              samples < 2 ||
+              samples > 8
+            )
+              throw said(
+                "takes an optional integer sample count from 2 to 8 after strength",
+              );
+            draft.morphShadowSamples = samples;
+          }
           if (
             x === undefined ||
             y === undefined ||

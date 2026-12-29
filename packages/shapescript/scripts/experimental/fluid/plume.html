@@ -143,15 +143,18 @@
   let ray=vec3f(sin(yaw),0,cos(yaw));
   let start=vec3f(ray.z*uv.x,-uv.y,-ray.x*uv.x);
   let radius=length(uv);
+  let sphere=vec4f(${(f.sphere ?? [0, 0, 0, 0.13]).join(",")});
+  let center=sphere.xyz;
+  let projected=length(start-center+dot(center,ray)*ray);
   var light=vec3f(0);
   var transmission=1.;
   let sky=vec3f(.006,.013,.04)+vec3f(.03,.12,.17)*exp(-6.*radius);
   for(var k=0;k<86;k++){
    let p=start+ray*(.70833-f32(k)/60.);
    if(any(abs(p)>vec3f(.5))){continue;}
-   let r=length(p);
-   if(r<.13){
-    light+=transmission*(vec3f(.02,.026,.055)+vec3f(.11,.61,.92)*pow(radius/.13,5.));
+   let r=length(p-center);
+   if(r<sphere.w){
+    light+=transmission*(vec3f(.02,.026,.055)+vec3f(.11,.61,.92)*pow(projected/sphere.w,5.));
     transmission=0.; break;
    }
    let d=density(p)*(1.-smoothstep(.32,.5,abs(p.y)));
@@ -162,7 +165,7 @@
    transmission*=1.-alpha;
    if(transmission<.004){break;}
   }
-  light+=transmission*sky+vec3f(.044,.45,.8)*exp(-240.*abs(radius-.13));
+  light+=transmission*sky+vec3f(.044,.45,.8)*exp(-240.*abs(projected-sphere.w));
   return vec4f(pow(1.-exp(-light),vec3f(.4545)),1.);
  }`,
       });

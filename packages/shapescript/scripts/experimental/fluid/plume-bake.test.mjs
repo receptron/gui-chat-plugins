@@ -1,3 +1,4 @@
+import { plumeOptions } from "./fluid.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -27,14 +28,21 @@ test(
   () => {
     const dir = mkdtempSync(join(tmpdir(), "plume-"));
     try {
-      const run = (name) => {
+      const run = (name, opts = {}) => {
         const target = join(dir, name);
-        const result = bake(target, "12", "32");
+        const result = bake(target, "12", "32", JSON.stringify(opts));
         assert.equal(result.status, 0, result.stderr);
         return readFileSync(target);
       };
       const a = run("a.plm");
-      assert.deepEqual(a, run("b.plm"));
+      assert.deepEqual(a, run("b.plm", plumeOptions()));
+      const wind = { wind: [0.45, 0.1] };
+      const windy = run("wind.plm", wind);
+      assert.notDeepEqual(a, windy);
+      const custom = { ...wind, sphere: [0.06, -0.18, 0, 0.11] };
+      const obstacle = run("sphere.plm", custom);
+      assert.notDeepEqual(windy, obstacle);
+      assert.deepEqual(obstacle, run("repeat.plm", custom));
       assert.equal(a.toString("ascii", 0, 4), "PLM1");
       assert.deepEqual(
         [4, 8, 12].map((pos) => a.readUInt32LE(pos)),
@@ -86,4 +94,24 @@ test("standalone player validates the cache and omits the simulator", () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("rejects invalid plume settings before starting Dawn", () => {
+  for (const opts of [
+    null,
+    [],
+    { other: 1 },
+    { wind: [0, 0, 1] },
+    { wind: [1, 1] },
+    { wind: [NaN, 0] },
+    { sphere: [0, 0, 0.1] },
+    { sphere: [0, -0.2, 0, 0.2] },
+    { sphere: [0.43, 0, 0, 0.1] },
+    { sphere: [0, 0, 0, 0] },
+  ])
+    assert.throws(() => plumeOptions(opts), RangeError);
+  assert.match(
+    bake("invalid.plm", "1", "32", '{"wind":[2,0]}').stderr,
+    /RangeError: wind/,
+  );
 });

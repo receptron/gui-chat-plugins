@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.105.0
+
+Bake a wind-driven plume locally with `fluid-bake`. Reuse its density with different colours and particle sizes via the [Jade workflow](scripts/experimental/fluid/EmberCells.md). Configure `morphShadow` with two to eight samples, default four.
+
 ## 8.104.0
 
 Place compound effects at a recorded collision with `onImpact`, char and remove cloth along a tear with `burn`, and interpolate directional particle shading with `morphShadow`. The local Ember Cells converter now exports 3D fluid motion to vertex caches.

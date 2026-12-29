@@ -4946,7 +4946,7 @@ particles glow {
   The weight clamps to 0–1. Samples are paired by spatial rank in the initial poses.
   Both meshes stay in the scene. The match is approximate and does not track later
   deformation. Choose either `morphSurface` or `morph`.
-- [AmberOrbit](examples/vfx/AmberOrbit.shape) adds `morphShadow -1 1 .45 .52` to glow bursts with `morphSurface` (8.104+). Use the direction and strength ranges of `bakedShadow`. Choose one shadow mode. This stores four gains per particle (16 bytes) at morph weights 0, ⅓, ⅔ and 1, then interpolates linearly. The estimate assumes synchronized morph weights and ignores additional motion, forces and scene lights.
+- [AmberOrbit](examples/vfx/AmberOrbit.shape) adds `morphShadow -1 1 .45 .52` to glow bursts with `morphSurface` (8.104+). Use the direction and strength ranges of `bakedShadow`. Choose one shadow mode. By default this stores four gains per particle at weights 0, ⅓, ⅔ and 1, then interpolates linearly. In 8.105+, append an integer 2–8 to change the number of evenly spaced projections. The extra attributes use 16 bytes per particle for 2–4 samples and 32 for 5–8. More samples increase build time. The estimate assumes synchronized morph weights and ignores additional motion, forces and scene lights.
 - [ContactFlare](examples/vfx/ContactFlare.shape) uses `onImpact "gold0" "blue0"` inside an effect instance (8.104+). This sets both position and start from recorded physics. Supply `duration` on another line and omit explicit position and start. Either body order works. Append a positive occurrence number to select a later hit (default 1).
 - In a compound effect definition, wrap emitters, local lights, volumes or
   primitives in `phase OFFSET DURATION { … }` to give them a local clock in
@@ -6537,6 +6537,8 @@ Use `render scene.shape --vertex-cache fabric.json -o replay.html` to save a
 self-contained interactive WebGL preview. A full `--physics` take can also
 be replayed this way. Run `vertex-pack fabric.json -o fabric.json.gz`
 and pass the compressed file to `--vertex-cache` to reduce replay size.
+
+In 8.105+, run `mulmo3d fluid-bake wind.json -o plume.plm` to simulate a rising plume on a local WebGPU adapter. Run `mulmo3d fluid-bake plume.plm --style jade.json -o jade.json.gz` to convert its density into a coloured vertex animation. See [Jade](scripts/experimental/fluid/EmberCells.md) for the input files, limits and single-command shortcut.
 
 Compare two [tile snapshots](docs/tiles.md) with `tile-diff before.json after.json --json`
 to track visibility, LOD changes and budget reductions by tile ID.
