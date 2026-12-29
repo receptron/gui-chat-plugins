@@ -1,5 +1,12 @@
 # Changelog
 
+## 8.80.0
+
+Support 2× and 4× supersampling for local PNG and movie output on WebGL and
+WebGPU. Detect large brightness changes and stable intervals in metered
+benchmarks. Add rotating obstacle sweeps for world navigation and a moving
+tassel replay example.
+
 ## 8.79.0
 
 Add local `vertex-pack` and gzip input for fixed-topology animation. Offline HTML

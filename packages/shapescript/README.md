@@ -6416,6 +6416,20 @@ CPU work to readback and leaves the scene's exposure unchanged. With `--preview`
 the HTML pairs adjacent frames with their measured change. Only HTML embeds
 the JPEG thumbnails. JSON and text output contain measurements alone.
 
+The `drawing.meterTrend` report flags changes of at least one stop and looks
+for a stable tail of at least four consecutive measurements in increasing
+time order. It requires a total mean luminance span of at most 0.05 stops
+and a mean absolute grid luminance change of at most 0.005 per step.
+Camera motion and edits affect the result. It cannot isolate reflection
+convergence.
+
+For fine patterns in PNGs or movies, try `--supersample 2` first, then
+`--supersample 4` for small frames. WebGL and WebGPU draw at the selected
+multiple on each axis, then halve once or twice before writing the requested
+size. This increases shaded pixel count by 4× or 16× respectively. The
+internal frame may contain at most 16 MiPixels with no axis over 8192.
+At 1280 × 720 both modes fit. At 1920 × 1080 use 2×. Defaults are unchanged.
+
 Replay a sampled cloth mesh with [vertex caches](docs/physika.md#vertex-replay-878).
 Use `render scene.shape --vertex-cache fabric.json -o replay.html` to save a
 self-contained interactive WebGL preview. A full `--physics` take can also

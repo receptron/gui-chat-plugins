@@ -6,6 +6,7 @@ const linear = Array.from({ length: 256 }, (_, i) => {
 });
 export interface LightReading {
   thumbnail?: string;
+  pixelDeltaY?: number; // Mean absolute linear luminance change on the sample grid.
   mean: number;
   nearBlack: number;
   nearWhite: number;
@@ -15,9 +16,12 @@ export interface LightReading {
 export function meterRGB(
   pixels: Uint8ClampedArray,
   previous?: number,
+  history?: Float64Array,
 ): LightReading {
   const count = pixels.length / 4;
   if (!count || !Number.isInteger(count)) throw Error("Expected RGBA pixels");
+  if (history && history.length !== count) throw Error("Meter grid changed");
+  let delta = 0;
   let sum = 0,
     dark = 0,
     bright = 0,
@@ -30,6 +34,10 @@ export function meterRGB(
       0.2126 * (linear[r] ?? 0) +
       0.7152 * (linear[g] ?? 0) +
       0.0722 * (linear[b] ?? 0);
+    if (history) {
+      delta += Math.abs(y - (history[i / 4] ?? 0));
+      history[i / 4] = y;
+    }
     sum += y;
     if (y <= 0.003) dark++;
     if (y >= 0.97) bright++;
@@ -38,6 +46,9 @@ export function meterRGB(
   const mean = sum / count;
   return {
     mean,
+    ...(history && previous !== undefined
+      ? { pixelDeltaY: delta / count }
+      : {}),
     nearBlack: dark / count,
     nearWhite: bright / count,
     clippedChannel: clip / count,
@@ -70,6 +81,7 @@ export function createMeter(source: HTMLCanvasElement, preview = false) {
   ctx.imageSmoothingEnabled = false;
   // The benchmark draws the first requested time twice. Do not use its
   // warmup draw as a reference for the first measured sample.
+  const history = new Float64Array(grid.width * grid.height);
   let warmup = true;
   let previous: number | undefined;
   return () => {
@@ -77,6 +89,7 @@ export function createMeter(source: HTMLCanvasElement, preview = false) {
     const reading = meterRGB(
       ctx.getImageData(0, 0, grid.width, grid.height).data,
       previous,
+      history,
     );
     if (!warmup) {
       previous = reading.mean;

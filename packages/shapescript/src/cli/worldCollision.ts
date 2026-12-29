@@ -50,6 +50,51 @@ const boxAxes = [
   new Vector3(0, 0, 1),
 ];
 
+// Bound every corner trajectory, including the arc between endpoint poses.
+// For a constant yaw rate, the distance from the circular arc to its chord
+// at the same fraction is <= max|p''| / 8 = r * angle² / 8 on [0,1].
+// Linear translation contributes no curvature. Every interior point stays
+// inside the convex hull of the corners at its instant.
+function rotatingBox(
+  min: Vector3,
+  max: Vector3,
+  pivot: Vector3,
+  travel: Vector3,
+  yaw: number,
+  from: number,
+  to: number,
+) {
+  const box = new Box3();
+  let radius = 0;
+  for (const x of [min.x, max.x])
+    for (const z of [min.z, max.z]) {
+      const dx = x - pivot.x,
+        dz = z - pivot.z;
+      radius = Math.max(radius, Math.hypot(dx, dz));
+      for (const t of [from, to]) {
+        const c = Math.cos(yaw * t),
+          s = Math.sin(yaw * t);
+        const u = pivot.x + dx * c + dz * s + travel.x * t;
+        const v = pivot.z - dx * s + dz * c + travel.z * t;
+        for (const y of [min.y, max.y])
+          box.expandByPoint(new Vector3(u, y + travel.y * t, v));
+      }
+    }
+  const pad = (radius * (yaw * (to - from)) ** 2) / 8 + 1e-9;
+  return box.expandByVector(new Vector3(pad, 0, pad));
+}
+
+function interval(value: unknown, name: "window" | "time") {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length !== 2)
+    throw Error("Expected collision " + name + " [start,end] in seconds");
+  const start = fieldNumber(value[0], name),
+    end = fieldNumber(value[1], name);
+  if (start < 0 || start > end || (name === "time" && start === end))
+    throw Error("Invalid collision " + name + " interval");
+  return [start, end] as const;
+}
+
 // Local coordinates match the viewer, with only XZ translated by the origin.
 // An enclosing box covers the entire linear step, including both endpoints.
 export function sweepWorld(
@@ -58,10 +103,16 @@ export function sweepWorld(
   originZ: number,
   raw: unknown,
 ) {
-  const { triangles = [], sweeps = [] } = (raw ?? {}) as {
+  const {
+    triangles = [],
+    sweeps = [],
+    window: rawWindow,
+  } = (raw ?? {}) as {
     triangles?: unknown;
     sweeps?: unknown;
+    window?: unknown;
   };
+  const window = interval(rawWindow, "window");
   if (!Array.isArray(sweeps) || sweeps.length > 1024)
     throw Error("Expected up to 1024 collision sweeps");
   if (
@@ -187,32 +238,91 @@ export function sweepWorld(
   const corners = sweeps.length
     ? new BoxGeometry().toNonIndexed().getAttribute("position").array
     : [];
+  let remainingBoxes = 4096;
   const reports = sweeps.map((item: unknown, index: number) => {
     if (!item || typeof item !== "object")
       throw Error("Invalid collision sweep " + index);
     const box = item as Record<string, unknown>;
     const min = point(box.min),
-      max = point(box.max),
-      travel = point(box.travel, true);
+      max = point(box.max);
+    const yawDegrees =
+      box.yawDegrees === undefined
+        ? 0
+        : fieldNumber(box.yawDegrees, "sweep yawDegrees");
+    if (Math.abs(yawDegrees) > 360)
+      throw Error("Expected sweep yawDegrees within ±360");
+    if ((box.yawDegrees === undefined) !== (box.pivot === undefined))
+      throw Error("Specify sweep yawDegrees and pivot together");
+    const pivot = box.pivot === undefined ? undefined : point(box.pivot);
+    const travel =
+      box.travel === undefined && pivot
+        ? new Vector3()
+        : point(box.travel, true);
     if (min.x >= max.x || min.y >= max.y || min.z >= max.z)
       throw Error("Expected min below max on every axis for sweep " + index);
-    const endMin = min.clone().add(travel),
-      endMax = max.clone().add(travel);
-    if (endMin.length() > 1e6 || endMax.length() > 1e6)
-      throw Error("Collision sweep ends too far from map");
-    const envelope = new Box3(min.min(endMin), max.max(endMax));
+    const time = interval(box.time, "time");
+    // An obstacle stays at its initial/final pose outside its motion interval.
+    // Untimed sweeps still reserve the entire motion, even for an instant.
+    const progress = (seconds: number) =>
+      time
+        ? Math.max(0, Math.min(1, (seconds - time[0]) / (time[1] - time[0])))
+        : 0;
+    const from = time && window ? progress(window[0]) : 0;
+    const to = time && window ? progress(window[1]) : 1;
+    const count = Math.max(
+      1,
+      Math.ceil((Math.abs(yawDegrees) * (to - from)) / 15),
+    );
+    remainingBoxes -= count;
+    if (remainingBoxes < 0)
+      throw Error("Collision sweep budget exceeds 4096 boxes");
+    const translated = (t: number) =>
+      new Box3(
+        min.clone().addScaledVector(travel, t),
+        max.clone().addScaledVector(travel, t),
+      );
+    const yaw = (yawDegrees * Math.PI) / 180;
+    function checkBounds(bounds: Box3) {
+      if (bounds.min.length() > 1e6 || bounds.max.length() > 1e6)
+        throw Error("Collision sweep extends too far from map");
+    }
+    // Even a query at the start must reject an invalid final position.
+    if (to < 1)
+      checkBounds(
+        pivot && yawDegrees !== 0
+          ? rotatingBox(min, max, pivot, travel, yaw, 1, 1)
+          : translated(1),
+      );
     const before = blockedCount;
-    visit(envelope);
-    // Reuse the viewer's triangle batch. Collision uses the solid box above.
-    for (let i = 0; i < corners.length; i++) {
-      const corner = Number(corners[i]) < 0 ? min : max;
-      positions.push(corner.getComponent(i % 3));
+    const combined = new Box3();
+    const at = (i: number) =>
+      i === count ? to : from + ((to - from) * i) / count;
+    for (let step = 0; step < count; step++) {
+      const envelope =
+        pivot && yawDegrees !== 0
+          ? rotatingBox(min, max, pivot, travel, yaw, at(step), at(step + 1))
+          : translated(from).union(translated(to));
+      checkBounds(envelope);
+      combined.union(envelope);
+      visit(envelope);
+      // Reuse the viewer's triangle batch. Collision uses the solid box above.
+      for (let i = 0; i < corners.length; i++) {
+        const corner = Number(corners[i]) < 0 ? envelope.min : envelope.max;
+        positions.push(corner.getComponent(i % 3));
+      }
     }
     return {
-      min: min.toArray(),
-      max: max.toArray(),
+      min: combined.min.toArray(),
+      max: combined.max.toArray(),
+      ...(pivot ? { yawDegrees, segments: count } : {}),
+      ...(time ? { time, from, to } : {}),
       newEdges: blockedCount - before,
     };
   });
-  return { positions, blocked, ...(reports.length ? { sweeps: reports } : {}) };
+  return {
+    positions,
+    blocked,
+    ...(window ? { window } : {}),
+    ...(reports.length ? { sweeps: reports } : {}),
+  };
 }

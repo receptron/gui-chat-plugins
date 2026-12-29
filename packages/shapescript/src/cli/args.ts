@@ -113,7 +113,7 @@ export interface CliOptions {
   meter?: boolean;
   profile?: boolean;
   evidence?: boolean;
-  supersample?: 2;
+  supersample?: 2 | 4;
   /** A directory of font pages (`fontDirectoryLoader`). */
   fonts?: string;
   /** A local terrain ZIP, for a script's own `terrain` block. */
@@ -289,7 +289,7 @@ Options:
   --meter              benchmark only. Measure brightness without overlays. Includes profiling.
   --profile            benchmark only. Capture browser CPU phases and GPU time when available.
   --evidence           Save matching frame.json beside each WebGL colour PNG with camera, object IDs, bounds and visibility.
-  --supersample 2      Render colour PNGs at twice each dimension and reduce to output size.
+  --supersample 2|4    Draw render/movie at 2× or 4× per axis then reduce to output size (16 MiPixel limit).
   --width <pixels>     Frame width (default 1280).
   --height <pixels>    Frame height (default 720).
                        storyboard, compare, analyze-motion, review: of one
@@ -455,7 +455,7 @@ const VALUED: Record<string, readonly Command[]> = {
   geometry: SCENES,
   "bundle-geometry": ["check"],
   texture: SCENES,
-  supersample: ["render"],
+  supersample: ["render", "movie"],
   pass: ["render"],
   "depth-range": ["render"],
 };
@@ -877,19 +877,25 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
       options.times = timesOf(times);
     }
   }
+  const sampling = text("supersample");
+  if (sampling !== undefined) {
+    if ((sampling !== "2" && sampling !== "4") || text("pass") !== undefined)
+      throw new UsageError(
+        "--supersample takes 2 or 4 for colour output without --pass",
+      );
+    const scale = sampling === "4" ? 4 : 2;
+    if (options.width * options.height * scale * scale > MOST_SIDE * MOST_SIDE)
+      throw new UsageError(
+        `--supersample ${scale} exceeds the 16 MiPixel drawing budget`,
+      );
+    if (Math.max(options.width, options.height) * scale > 8192)
+      throw new UsageError(
+        "--supersample exceeds 8192 pixels on one drawing axis",
+      );
+    options.supersample = scale;
+  }
   if (command === "render") {
     const pass = text("pass");
-    if (text("supersample") !== undefined) {
-      if (text("supersample") !== "2" || pass !== undefined)
-        throw new UsageError(
-          "--supersample 2 requires a colour render without --pass",
-        );
-      if (options.width * options.height * 4 > MOST_SIDE * MOST_SIDE)
-        throw new UsageError(
-          "--supersample 2 exceeds the 16 MiPixel drawing budget",
-        );
-      options.supersample = 2;
-    }
     if (pass !== undefined) {
       if (!(PASSES as readonly string[]).includes(pass))
         throw new UsageError(

@@ -104,7 +104,7 @@ changes only the camera Z (2.4, 4.8, 9.6), and renders with Chromium WebGL.
 Open index.html offline and toggle the measurement regions. The directory
 also includes results.json, six ShapeScript fixtures and the PNGs.
 
-Each 384 × 240 picture uses native sampling or `--supersample 2`. For a denser
+Each 384 × 240 picture uses native sampling, `--supersample 2` or `--supersample 4`. For a dense
 reference the script renders at 1536 × 960 and averages 4 × 4 blocks of PNG
 channel values. It compares absolute RGB channel differences (0–255) using
 the mean and 95th percentile inside a central rectangle whose dimensions
@@ -122,3 +122,9 @@ coordinates in the far-view measurement rectangle. This discounts changes
 already present in the reference. See `rows[].drift` in results.json for
 per-step MAE and p95. This short pan probes one distance, direction and
 sampling phase. It does not predict flicker for arbitrary motions.
+The 4× CLI uses the same sample locations as the reference. Its difference
+measures filtering and rounding. Play or scrub the enlarged far crops in
+index.html. The separate `change` metric includes real motion as well as noise.
+
+Run `node scripts/experimental/verify-meter-trend.mjs dist/mulmo3d.mjs /tmp/meter.html`
+to verify a brightness jump, a stable tail and nonmonotonic seeking.

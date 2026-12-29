@@ -78,8 +78,59 @@ For the same two-by-two map, save this sliding gate as `gate.json` and run `mulm
 
 Each entry gives the lower and upper XYZ corners of a solid axis-aligned box at the start of a straight movement. The `travel` vector gives its total displacement in metres. The gate starts and ends clear of the direct path, but passes across it. The planner routes around it in three steps.
 
-The viewer shows the smallest axis-aligned box enclosing both endpoints. The planner reserves that entire solid box throughout the walk, including the empty corners of a diagonal sweep. It assumes no rotation and never waits for a gate to open. For a tighter fit, split a long diagonal motion into shorter sweeps. Supply zero travel for a stationary solid box. Contact blocks movement in both directions, including on sloped steps.
+The viewer shows the smallest axis-aligned box enclosing both endpoints. The planner reserves that entire solid box throughout the walk, including the empty corners of a diagonal sweep. It never waits for a gate to open. For a tighter fit, split a long diagonal motion into shorter sweeps. Supply zero travel for a stationary solid box. Contact blocks movement in both directions, including on sloped steps.
+
+For a turn, give the initial XYZ `pivot` in map coordinates and signed `yawDegrees` from −360 to 360. Positive rotation around +Y turns +X toward −Z. The pivot travels linearly by the optional `travel` vector while the box rotates at constant angular speed. With the same two-by-two map this half turn crosses the direct route. Changing the angle to +180 leaves the route clear.
+
+```json
+{
+  "sweeps": [
+    {
+      "min": [2.9, 0, -1.05],
+      "max": [3.1, 2, -0.95],
+      "pivot": [2, 0, -1],
+      "yawDegrees": -180
+    }
+  ]
+}
+```
+
+The planner and viewer reserve one solid box per angular interval of at most 15 degrees. Each box covers both poses plus horizontal clearance for the arc between them. This can overestimate occupied space, especially for a long arm. The report includes `yawDegrees`, the number of `segments` and the enclosing bounds of the entire turn. All sweeps share a limit of 4,096 boxes. A straight sweep uses one box.
 
 A collision file accepts up to 1,024 sweeps alone or alongside up to 20,000 triangles. Both share the 8 MiB file limit and the 500,000 candidate cell budget. Each minimum must be strictly below the corresponding maximum. Both supplied corners and their translated endpoints must lie within 1,000,000 m of the map origin at elevation zero.
 
 In the JSON report, `world.collision.sweeps` lists the reserved bounds relative to the map origin in input order. Each `newEdges` counts additional undirected grid edges blocked after all triangles and earlier sweeps. The browser controls and save checks use the same blocked edges.
+
+## Check a chosen time interval
+
+Set `window` in the collision JSON to query a closed interval in seconds. Set
+`time` on a sweep to give its motion's start and end time. All times must be
+finite and nonnegative. The end of the motion must be later than its start.
+A window can have equal endpoints for a snapshot.
+
+```json
+{
+  "window": [4, 4],
+  "sweeps": [
+    {
+      "min": [1.8, 0, -3],
+      "max": [2.2, 2, -2],
+      "travel": [0, 0, 4],
+      "time": [2, 6]
+    }
+  ]
+}
+```
+
+In the two-by-two example the gate blocks the direct route at 4 seconds.
+Change the window to `[0, 1]` or `[7, 8]` and that route is clear. Each obstacle
+holds its starting pose until its motion begins and its final pose after it ends.
+Translation and yaw advance together. Untimed sweeps, or all sweeps when
+`window` is omitted, still reserve their full movement. Static triangles always
+apply.
+
+The planner and HTML viewer reserve the entire requested interval for every
+step of the walk. The clock stays fixed during navigation. There is no waiting
+or automatic search for an open interval. The report includes the selected
+window and each timed sweep's `time` and normalized `from` and `to` fractions.
+Changing the window changes the save key even when the route stays the same.
