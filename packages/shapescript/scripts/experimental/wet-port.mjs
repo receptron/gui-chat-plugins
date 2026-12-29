@@ -5,6 +5,7 @@ import {
   materialRoughness,
   max,
   mix,
+  sampler,
   texture,
   uniform,
   vec2,
@@ -43,8 +44,9 @@ fn floorNoise(point:vec2f)->f32 {
 
 // Read exactly the events used to animate the falling streaks. Texture rows
 // are packed independently of the logical grid width (including >128 cells).
-const rings = wgslFn(`
-fn impactSlope(point:vec2f, events:texture_2d<f32>, grid:vec3f, size:vec2f, params:vec2f)->vec2f {
+const ringShader = (disperse) =>
+  wgslFn(`
+fn impactSlope(point:vec2f, events:texture_2d<f32>, grid:vec3f, size:vec2f, params:vec2f${disperse ? ", response:texture_2d<f32>, linear:sampler" : ""})->vec2f {
   let p = point + grid.xy;
   let cell = vec2i(floor(p / grid.z));
   let stride = i32(textureDimensions(events, 0).x);
@@ -60,17 +62,33 @@ fn impactSlope(point:vec2f, events:texture_2d<f32>, grid:vec3f, size:vec2f, para
       let delta = (p - event.xy) / params.x;
       let r = length(delta);
       let age = event.z;
+      ${
+        disperse
+          ? `
+      if(r >= 1. || event.w == 0.){ continue; }
+      let samples = vec2f(textureDimensions(response, 0));
+      let uv = (vec2f(r,age)*(samples-1.)+.5)/samples;
+      let slope = textureSampleLevel(response,linear,uv,0.).r;
+      sum += delta / max(.0001, r) * slope;
+      `
+          : `
       let d = r - age;
       let envelope = exp(-58. * d * d) * smoothstep(0., .06, age)
                    * (1. - smoothstep(.15, 1., age)) * (1. - smoothstep(.84, 1., r));
       sum += event.w * delta / max(.02, r) * sin(49. * d) * envelope;
+      `
+      }
     }
   }
-  return .32 * params.y * sum * (1. - smoothstep(.035, .14, footprint));
+  // Match peak slopes at unit impact (the reference response peaks near .05).
+  return ${disperse ? "6." : ".32"} * params.y * sum * (1. - smoothstep(.035, .14, footprint));
 }
 `);
 
-export function wetSurface(material, from, point, origin) {
+const rings = ringShader(false);
+const gravityWaves = ringShader(true);
+
+export function wetSurface(material, from, point, origin, response) {
   const wetness = from.sheetWetness?.value;
   let wet = float(1);
   if (wetness) {
@@ -81,13 +99,15 @@ export function wetSurface(material, from, point, origin) {
       wet,
     );
   }
+  const map = response && from.impactGrid ? texture(response) : null;
   const impact = from.impactGrid
-    ? rings(
+    ? (map ? gravityWaves : rings)(
         point,
         texture(from.impactData.value),
         uniform(from.impactGrid.value),
         uniform(from.impactDims.value),
         uniform(from.impactParams.value),
+        ...(map ? [map, sampler(map)] : []),
       )
     : vec2(0);
   return { wet, impact };

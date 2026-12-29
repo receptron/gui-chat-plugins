@@ -183,6 +183,7 @@ for (const file of files) {
     device = await deviceOf(await findAdapter());
     opened = await stage.openStage({
       built,
+      windShelter: process.env.WIND_SHELTER === "1",
       width: WIDTH,
       height: HEIGHT,
       device,

@@ -1,8 +1,10 @@
+import { overlayInk } from "./overlay-port.mjs";
 import { setLodViewport } from "../../src/shapescript/screenLod";
 import { prepareProbes } from "./probe-port.mjs";
 import { prepareSnow } from "./snow-port.mjs";
 import { prepareTurf } from "./turf-port.mjs";
 import { prepareNoise } from "./noise-port.mjs";
+import { installWindShelter } from "./wind-shelter.mjs";
 import { prepareWind } from "./wind-port.mjs";
 import { prepareSurvey } from "./survey-port.mjs";
 import { projectTexture } from "./webgpu-assets.mjs";
@@ -71,6 +73,7 @@ export async function openStage({
   height,
   device,
   canvas,
+  windShelter = false,
   streamRoot,
   updateTitles,
 }) {
@@ -80,6 +83,7 @@ export async function openStage({
       `WebGPU target ${width}x${height} exceeds the supported range of 1 to ${limit} per side`,
     );
   const { model, info } = built;
+  const shelter = windShelter ? installWindShelter(model) : undefined;
   const gaps = new Map();
   // The browser may show approximations, but must fall back for missing features.
   // CLI diagnostics keep both kinds, independently of the message wording.
@@ -202,8 +206,12 @@ export async function openStage({
     );
     if (rest.length) gap("postprocess: not applied: " + rest.join(", "));
   }
-  if (info.overlays?.length && !updateTitles)
-    gap(`overlays are not drawn (no 2D canvas): ${info.overlays.length}`);
+  const ink =
+    !canvas && info.overlays?.length
+      ? overlayInk(info.overlays, model, camera, width, height)
+      : null;
+  if (!updateTitles && info.overlays?.some((o) => o.image !== undefined))
+    gap("overlay images require a host picture");
   lighting.setScript(info.lights ?? null);
   // The engine draws its environment maps here (the room a metal reflects,
   // the sky's light, the probes of `display/localReflections`). What of
@@ -299,7 +307,7 @@ export async function openStage({
             prepareProbes(one) ||
             prepareSurvey(object, one, gap) ||
             prepareTurf(object, one, gap) ||
-            prepareWind(object, one) ||
+            prepareWind(object, one, shelter) ||
             projectTexture(one) ||
             shaders.prepare(one) ||
             prepareNoise(one) ||
@@ -488,6 +496,7 @@ export async function openStage({
             );
           pixels[at + 3] = 255;
         }
+      ink?.(pixels, time);
       const read = performance.now();
       return {
         pixels,

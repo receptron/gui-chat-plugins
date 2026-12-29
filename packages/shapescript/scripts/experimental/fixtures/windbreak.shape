@@ -1,0 +1,58 @@
+// WIND_SHELTER=1 on Dawn. Plants downwind of the wall bend less.
+background .56 .77 .94
+camera {
+ position 5 5 10
+ target 0 1 0
+ fov .26
+}
+light { color 1 1 1 .72 }
+light {
+ orientation 0 .15 .32
+ color 1 .91 .75 2
+}
+cube {
+ name "windbreak"
+ position -2 1 0
+ size .3 2 2.4
+ color .6 .28 .12
+}
+tree {
+ position -1 0 0
+ type pine
+ height 2
+ wind 1
+ gust 1
+ period 6
+ duration 6
+}
+grass {
+ position 0 0 0
+ size 3 5
+ count 1500
+ wind .9
+ gust 1
+ period 6
+ duration 6
+}
+export define Rice material {
+ color .24 .31 .08
+ scatter {
+  density 35
+  seed 42
+  cone {
+   color .51 .61 .08
+   position 0 .36 0
+   size .095 .72 .095
+  }
+ }
+}
+cube {
+ position 1.5 -.05 0
+ size 3 .1 5
+ material Rice
+ wind {
+  amplitude .28
+  gust 1
+  period 6
+ }
+}

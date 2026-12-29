@@ -13,10 +13,7 @@ test("validated world-space deformation and ordinary wind install vertex nodes",
   const group = new Group();
   const mesh = new Mesh(new BoxGeometry(), new MeshStandardMaterial());
   group.add(mesh);
-  assert.equal(
-    prepareWind(mesh, mesh.material, () => {}),
-    false,
-  );
+  assert.equal(prepareWind(mesh, mesh.material), false);
   for (const source of [undefined, deform]) {
     const copy = group.clone();
     createScatterWind(
@@ -32,7 +29,7 @@ test("validated world-space deformation and ordinary wind install vertex nodes",
       { value: 0 },
     )(copy);
     const tree = copy.children[0];
-    assert.ok(prepareWind(tree, tree.material, assert.fail));
+    assert.ok(prepareWind(tree, tree.material));
     assert.ok(tree.material.positionNode.isNode);
   }
   assert.equal(mesh.material.positionNode, undefined);
@@ -62,9 +59,9 @@ test("WebGPU isolates rice and bamboo roots even with identical wind settings", 
     )(plant);
     const mesh = plant.children[0];
     const key = mesh.material.customProgramCacheKey();
-    assert.ok(prepareWind(mesh, mesh.material, assert.fail));
+    assert.ok(prepareWind(mesh, mesh.material));
     const gpuKey = mesh.material.customProgramCacheKey();
-    assert.ok(prepareWind(mesh, mesh.material, assert.fail));
+    assert.ok(prepareWind(mesh, mesh.material));
     assert.equal(mesh.material.customProgramCacheKey(), gpuKey);
     return { key, gpuKey };
   });

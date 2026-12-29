@@ -64,6 +64,15 @@ In the 640 × 360 benchmark the maximum mean absolute RGB difference across the 
 
 ### Vegetation, playback and titles
 
-The WebGPU View reuses the host's animated overlay meshes after scene grading. The Node preview still reports overlays as unsupported. Temporal filtering applies to advancing interactive frames with a stationary camera. Seeks, dropped frames, camera changes and resizes reset accumulation. CLI frames remain independent.
+The WebGPU View reuses the host's animated overlay meshes after scene grading. Node rasterizes vector titles after grading with the same glyph layouts and anchors. Supply --fonts for additional typefaces. Host images remain unsupported. Temporal filtering applies to advancing interactive frames with a stationary camera. Seeks, dropped frames, camera changes and resizes reset accumulation. CLI frames remain independent.
 
 On the M2 Max, at 640 × 360, the largest of the mean RGB errors at 0 and 1 seconds was 0.008 for `demos/vertex/Rice.shape` and 3.210 for `RiceLOD.shape`. Removing the latter's four-sample MSAA in a control run reduced this to 0.007. Leave explicit sampling choices intact. Compare both scenes using the benchmark above. The `canopy`, `deform` and `mist` fixtures isolate the three effects.
+
+### 8.68 local checks
+
+Run the replay check above with the built sidecar for 20 cases. For integration tests use
+`DAWN_DEPS=/path/to/deps node --import tsx --test scripts/experimental/{snow-port,overlay-port,ripple-port,wind-port,wind-shelter}.test.mjs`.
+The dependencies include pngjs and webgpu. The Japanese overlay test uses the font pages in share-site.
+
+- Try `WIND_SHELTER=1` with dawn.mjs and fixtures/windbreak.shape. The stage option is windShelter. Up to eight static objects named windbreak supply ground-based world bounds at load. This reduces gusts at roots, along +X for trees and grass and along the horizontal wind direction for scatter. It does not simulate moving obstacles or fluid flow.
+- Try `RIPPLE_PORT=1` with dawn.mjs or the Node WebGPU CLI and fixtures/puddles.shape. For browser experiments set it when building the module. This changes the slope response to surface drops only. Water rain is separate. The stripe comparison measures a change in reflection, with no established preference in natural scenes. Both experiments default off.

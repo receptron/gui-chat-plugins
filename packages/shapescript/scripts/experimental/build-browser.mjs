@@ -20,12 +20,16 @@ const out = await build({
   mainFields: ["module", "main"],
   legalComments: "inline",
   plugins: await dawnPlugins(root, createRequire(import.meta.url), true),
-  define: Object.fromEntries(
-    ["SKY", "SEA", "PARTICLE"].map((key) => [
+  define: Object.fromEntries([
+    [
+      "process.env.RIPPLE_PORT",
+      JSON.stringify(process.env.RIPPLE_PORT === "1" ? "1" : "0"),
+    ],
+    ...["SKY", "SEA", "PARTICLE"].map((key) => [
       "process.env." + key + "_PORT",
       '"1"',
     ]),
-  ),
+  ]),
 });
 const data = out.outputFiles[0].contents;
 const name =
