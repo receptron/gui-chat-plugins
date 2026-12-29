@@ -13432,6 +13432,29 @@ export class Converter {
     node: AnimateLines,
     refuse: (why: string) => Error,
   ): Partial<Record<PoseChannelName | "visibility", PoseChannel>> {
+    if (node.motionDelay) {
+      // Evaluate once in the caller's scope. Sample formulas on their local
+      // clock, then shift this instance's keys without changing the rule.
+      const { motionDelay, ...local } = node;
+      const delay = this.evaluator.evaluateToNumber(motionDelay);
+      if (!Number.isFinite(delay) || delay < 0)
+        throw refuse("needs a finite motion delay of zero seconds or more");
+      const channels = this.readAnimateChannels(local, refuse);
+      if (delay > 0)
+        for (const channel of Object.values(channels)) {
+          const times = channel.times.map((t) => t + delay);
+          if (
+            times.some(
+              (t, i) =>
+                !Number.isFinite(Math.fround(t)) ||
+                (i > 0 && t <= at(times, i - 1)),
+            )
+          )
+            throw refuse("has a motion delay too large to preserve its keys");
+          channel.times = times;
+        }
+      return channels;
+    }
     if (node.motion && Object.keys(node.motion).length > 0)
       return this.animateFormulas(node, node.motion, refuse);
     for (const name of ["duration", "steps"] as const)

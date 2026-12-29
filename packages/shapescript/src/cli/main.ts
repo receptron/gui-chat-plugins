@@ -4,6 +4,7 @@ import { tileDiff } from "./tileDiff";
 import { readVertexCache, vertexPack } from "./vertexPack";
 import { createVertexCache } from "./vertexCache";
 import { unpackPhysics } from "./physicsChunks";
+import { gpuReport } from "./gpuProfile";
 import { profileReport } from "./profileReport";
 import { physicsCacheCommand } from "./physicsCacheCommand";
 import { createHash } from "node:crypto";
@@ -138,6 +139,7 @@ export type WithFrames = (
   options: {
     meter?: boolean | "preview";
     profile?: boolean;
+    onWebGPUProfile?: (sample: import("./gpuProfile").GpuSample) => void;
     evidence?: boolean;
     freezeEffects?: boolean;
     script: string;
@@ -932,6 +934,7 @@ async function benchmark(
   let result;
   try {
     result = await benchmarkScript({
+      backend: options.backend ?? "webgl",
       ...frameOptions(options, scene),
       ...(scene.textures ? { textures: scene.textures } : {}),
       ...(options.times ? { times: options.times } : {}),
@@ -947,22 +950,25 @@ async function benchmark(
   }
   if (out && shown && result.render) {
     const rows = result.drawing?.profile;
-    if (!rows?.length) throw new CliError("No frame measurements available");
+    if (!rows?.length && !result.webgpu?.length)
+      throw new CliError("No frame measurements available");
     await writeNew(
       out,
       shown,
       new TextEncoder().encode(
-        profileReport(
-          options.file,
-          result.width,
-          result.height,
-          result.render,
-          rows,
-        ),
+        result.webgpu
+          ? gpuReport(options.file, result.width, result.height, result.webgpu)
+          : profileReport(
+              options.file,
+              result.width,
+              result.height,
+              result.render,
+              rows ?? [],
+            ),
       ),
     );
     // Thumbnails are only for the local HTML, even when --json is combined with --preview.
-    for (const row of rows) if (row.light) delete row.light.thumbnail;
+    for (const row of rows ?? []) if (row.light) delete row.light.thumbnail;
   }
   deps.stdout(
     options.json

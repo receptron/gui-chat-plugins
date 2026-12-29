@@ -1,5 +1,10 @@
 # Changelog
 
+## 8.92.0
+
+Add per-instance [motion delays](docs/rules.md), WebGPU CLI benchmark
+profiles and a [leaf MSAA comparison](docs/leaf-msaa.md).
+
 ## 8.91.0
 
 Render toon shading, hard highlights, flat colours and silhouette ink in

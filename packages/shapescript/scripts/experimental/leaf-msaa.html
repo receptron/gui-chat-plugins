@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ja">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>葉の輪郭 ｜ WebGL と WebGPU</title>
+  <style>
+    body {
+      font: 16px system-ui;
+      background: #111915;
+      color: #e5eee9;
+      margin: 4vw auto;
+      width: 94%;
+      max-width: 1500px;
+    }
+    small {
+      color: #d0e885;
+      letter-spacing: 0.12em;
+    }
+    button {
+      background: #253832;
+      color: inherit;
+      border: none;
+      padding: 0.6em 1em;
+      border-radius: 0.5em;
+      cursor: pointer;
+      font: inherit;
+    }
+    button[aria-pressed="true"] {
+      color: #18271a;
+      background: #d0e885;
+    }
+    nav {
+      display: flex;
+      gap: 1.4em;
+      flex-wrap: wrap;
+    }
+    main {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1em;
+    }
+    img,
+    canvas {
+      width: 100%;
+      display: block;
+      margin: 8px 0;
+    }
+    img {
+      cursor: crosshair;
+    }
+    canvas {
+      image-rendering: pixelated;
+    }
+    footer {
+      color: #acbdb4;
+      line-height: 1.6;
+    }
+    @media (max-width: 710px) {
+      main {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+  <small>MULMO3D　/　640 × 360</small>
+  <h1>葉の輪郭とアンチエイリアス</h1>
+  <nav>
+    <div><button>稲穂</button> <button>葉の群れ</button></div>
+    <div><button>0 秒</button> <button>1 秒</button></div>
+    <div><button>1×</button> <button>4× MSAA</button></div>
+  </nav>
+  <p>画像にポインターを合わせるか、タップすると同じ位置を下段に拡大します。</p>
+  <main>
+    <div>WebGL<img alt="WebGL" /><canvas width="160" height="90"></canvas></div>
+    <div>
+      WebGPU<img alt="WebGPU" /><canvas width="160" height="90"></canvas>
+    </div>
+    <div>
+      RGB 絶対差 × 8<img alt="差分" /><canvas width="160" height="90"></canvas>
+    </div>
+  </main>
+  <p id="scores"></p>
+  <footer>
+    値は RGB 各成分の平均絶対差（0〜255）。輪郭の目安として、1× の画像で周囲 8
+    画素との色差がいずれかの成分で 24
+    以上の位置を両方式から抽出しました。差分画像は 8 倍にして 255
+    で打ち切っています。
+  </footer>
+  <script id="data" type="application/json">
+    __DATA__
+  </script>
+  <script>
+    const { metrics, gallery } = JSON.parse(
+      document.querySelector("#data").textContent,
+    );
+    let current = 1,
+      x = 320,
+      y = 180;
+    const canvases = document.querySelectorAll("canvas");
+    function zoom(i) {
+      const ctx = canvases[i].getContext("2d");
+      ctx.drawImage(
+        document.images[i],
+        Math.max(0, Math.min(480, x - 80)),
+        Math.max(0, Math.min(270, y - 45)),
+        160,
+        90,
+        0,
+        0,
+        160,
+        90,
+      );
+    }
+    Array.from(document.images).forEach((img, i) => {
+      img.onload = () => zoom(i);
+      img.onpointermove = img.onpointerdown = (e) => {
+        x = Math.round((640 * e.offsetX) / img.width);
+        y = Math.round((360 * e.offsetY) / img.height);
+        canvases.forEach((_, j) => zoom(j));
+      };
+    });
+    const buttons = document.querySelectorAll("button");
+    buttons.forEach((button, i) => {
+      button.onclick = () => {
+        const bit = 4 >> Math.floor(i / 2);
+        current = (current & ~bit) | ((i % 2) * bit);
+        buttons.forEach((b, j) =>
+          b.setAttribute(
+            "aria-pressed",
+            Number(!!(current & (4 >> Math.floor(j / 2)))) === j % 2,
+          ),
+        );
+        const m = metrics[current];
+        document.querySelector("#scores").textContent =
+          "画面全体　" +
+          m.mae.toFixed(3) +
+          "　　輪郭付近　" +
+          m.edgeMAE.toFixed(3) +
+          "　　その他　" +
+          m.otherMAE.toFixed(3);
+        gallery[current].forEach((uri, j) => (document.images[j].src = uri));
+      };
+    });
+    buttons[5].click();
+  </script>
+</html>
