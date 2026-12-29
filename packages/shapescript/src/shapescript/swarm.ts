@@ -127,6 +127,8 @@ export const SWARM_LIMITS: Readonly<SwarmLimits> = {
 };
 
 export interface SwarmOptions {
+  /** Stationary spheres, each [x, y, z, clearance radius, restitution]. */
+  colliders?: readonly (readonly number[])[];
   /** What a message calls it. */
   name: string;
   count: number;
@@ -253,7 +255,71 @@ function randomOf(seed: number, id: number, use: Use): () => number {
 
 // ── Options ─────────────────────────────────────────────────────────────
 
+interface Collider {
+  x: number;
+  y: number;
+  z: number;
+  r: number;
+  b: number;
+}
+function inside(spheres: Collider[], state: ArrayLike<number>, p: number) {
+  for (const s of spheres) {
+    if (
+      Math.hypot(
+        num(state, p) - s.x,
+        num(state, p + 1) - s.y,
+        num(state, p + 2) - s.z,
+      ) < s.r
+    )
+      return true;
+  }
+  return false;
+}
+
+// Clip at the first contact. Stopping this step there also keeps every
+// interpolated position on the safe side of a thin obstacle.
+function contact(
+  spheres: Collider[],
+  x: number,
+  y: number,
+  z: number,
+  vx: number,
+  vy: number,
+  vz: number,
+) {
+  const speed2 = vx * vx + vy * vy + vz * vz;
+  if (!speed2) return;
+  let hit;
+  for (const s of spheres) {
+    const a = x - s.x,
+      b = y - s.y,
+      c = z - s.z;
+    const approach = -(a * vx + b * vy + c * vz);
+    if (approach <= 0) continue;
+    const gap = a * a + b * b + c * c - s.r * s.r;
+    const disc = approach * approach - speed2 * gap;
+    if (disc <= 0) continue;
+    const t = gap / (approach + Math.sqrt(disc));
+    if (t > SWARM_STEP_SECONDS || (hit && t >= hit.exact)) continue;
+    const nx = a + vx * t,
+      ny = b + vy * t,
+      nz = c + vz * t;
+    const impulse =
+      ((1 + s.b) * (nx * vx + ny * vy + nz * vz)) /
+      (nx * nx + ny * ny + nz * nz);
+    hit = {
+      exact: t,
+      t: Math.max(0, t - 1e-8 / Math.sqrt(speed2)),
+      dx: impulse * nx,
+      dy: impulse * ny,
+      dz: impulse * nz,
+    };
+  }
+  return hit;
+}
+
 interface Settings {
+  colliders: Collider[];
   name: string;
   count: number;
   seed: number;
@@ -332,6 +398,28 @@ function settingsOf(options: SwarmOptions): Settings {
   )
     refuse('neighborSearch must be "grid" or "brute"');
 
+  const raw = options.colliders ?? [];
+  if (!Array.isArray(raw) || raw.length > 8)
+    refuse("expected up to 8 colliders");
+  const colliders = raw.map((row) => {
+    if (!Array.isArray(row) || row.length !== 5)
+      return refuse("collider expects x y z radius bounce");
+    const [x, y, z, r, b] = row as number[];
+    if (
+      x === undefined ||
+      y === undefined ||
+      z === undefined ||
+      r === undefined ||
+      b === undefined ||
+      ![x, y, z].every((v) => inRange(v, -MAX_EXTENT, MAX_EXTENT)) ||
+      !inRange(r, 0.001, 1000) ||
+      !inRange(b, 0, 1)
+    )
+      return refuse(
+        "collider needs coordinates within ±1000000, radius .001–1000 and bounce 0–1",
+      );
+    return { x, y, z, r, b };
+  });
   // The farthest any one can be at the last step, in cells.
   const travel = (maxSpeed * limits.maxSteps) / SWARM_STEPS_PER_SECOND;
   const reach = Math.max(
@@ -342,6 +430,7 @@ function settingsOf(options: SwarmOptions): Settings {
 
   return {
     name,
+    colliders,
     count: options.count,
     seed: options.seed,
     size,
@@ -371,6 +460,7 @@ const signatureOf = (s: Settings): string =>
     s.initialSpeed,
     s.maxSpeed,
     s.maxAcceleration,
+    ...(s.colliders.length ? [s.colliders] : []),
   ]);
 
 // ── The start ───────────────────────────────────────────────────────────
@@ -394,7 +484,7 @@ function spawn(s: Settings): { state: Float64Array; phase: Float64Array } {
         state[id * 3 + axis] =
           num(center, axis) + (place() - 0.5) * num(size, axis);
       key = `${state[id * 3]},${state[id * 3 + 1]},${state[id * 3 + 2]}`;
-      placed = !taken.has(key);
+      placed = !taken.has(key) && !inside(s.colliders, state, id * 3);
     }
     if (placed) taken.add(key);
     else unplaced++;
@@ -700,16 +790,34 @@ export function createSwarm(options: SwarmOptions, saved?: SwarmSave): Swarm {
         wanted[2],
         maxAcceleration,
       );
-      const [vx, vy, vz] = limited(
+      let [vx, vy, vz] = limited(
         num(now, V + p) + ax * SWARM_STEP_SECONDS,
         num(now, V + p + 1) + ay * SWARM_STEP_SECONDS,
         num(now, V + p + 2) + az * SWARM_STEP_SECONDS,
         maxSpeed,
       );
-      const speed = Math.sqrt(vx * vx + vy * vy + vz * vz);
-      next[p] = num(now, p) + vx * SWARM_STEP_SECONDS;
-      next[p + 1] = num(now, p + 1) + vy * SWARM_STEP_SECONDS;
-      next[p + 2] = num(now, p + 2) + vz * SWARM_STEP_SECONDS;
+      const startSpeed = Math.sqrt(vx * vx + vy * vy + vz * vz);
+      const hit =
+        settings.colliders.length &&
+        contact(
+          settings.colliders,
+          num(now, p),
+          num(now, p + 1),
+          num(now, p + 2),
+          vx,
+          vy,
+          vz,
+        );
+      const dt = hit ? hit.t : SWARM_STEP_SECONDS;
+      next[p] = num(now, p) + vx * dt;
+      next[p + 1] = num(now, p + 1) + vy * dt;
+      next[p + 2] = num(now, p + 2) + vz * dt;
+      if (hit) {
+        vx -= hit.dx;
+        vy -= hit.dy;
+        vz -= hit.dz;
+      }
+      const speed = hit ? Math.hypot(vx, vy, vz) : startSpeed;
       next[V + p] = vx;
       next[V + p + 1] = vy;
       next[V + p + 2] = vz;
@@ -717,7 +825,7 @@ export function createSwarm(options: SwarmOptions, saved?: SwarmSave): Swarm {
       next[H + p] = moving ? vx / speed : num(now, H + p);
       next[H + p + 1] = moving ? vy / speed : num(now, H + p + 1);
       next[H + p + 2] = moving ? vz / speed : num(now, H + p + 2);
-      next[D + id] = num(now, D + id) + speed * SWARM_STEP_SECONDS;
+      next[D + id] = num(now, D + id) + startSpeed * dt;
     }
 
     before = now;
@@ -845,6 +953,10 @@ export function createSwarm(options: SwarmOptions, saved?: SwarmSave): Swarm {
         !Array.prototype.every.call(state, Number.isFinite)
       )
         fail("restore", `the saved checkpoint of step ${at} is damaged`);
+      if (settings.colliders.length)
+        for (let i = 0; i < count; i++)
+          if (inside(settings.colliders, state, 3 * i))
+            fail("restore", "saved checkpoint inside a collider");
       keepCheckpoint(at, state);
     }
   }

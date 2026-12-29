@@ -1,5 +1,12 @@
 # Changelog
 
+## 8.85.0
+
+Embed a precomputed [impostor atlas](docs/nursery.md) in a reusable model
+with the local CLI. Add swept [swarm collisions](docs/swarm-steering.md)
+against static spheres and a spatial index for [walk scenery](docs/world.md)
+to reduce the number of buildings checked during camera movement.
+
 ## 8.84.0
 
 Trace foreground objects in occlusion probes, compare visibility across

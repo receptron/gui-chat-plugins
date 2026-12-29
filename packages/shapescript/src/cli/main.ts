@@ -63,7 +63,8 @@ import { pathToFileURL } from "node:url";
 import { fontDirectoryLoader, type FontFaces } from "../render/fonts";
 import { bakeImpostorBundle } from "../shapescript/impostorBundle";
 import { disposeObject3D } from "../shapescript/dispose";
-import { bindGeometry } from "../shapescript/parser";
+import { deflateRawSync } from "node:zlib";
+import { bindGeometry, embedAtlasSource } from "../shapescript/parser";
 import {
   geometryLiteral,
   MAX_GEOMETRY_BYTES,
@@ -1560,7 +1561,38 @@ async function impostor(
     scene.terrain,
   );
   try {
-    await writeNew(out, shown, bakeImpostorBundle(root));
+    const bytes = bakeImpostorBundle(root);
+    if (options.embedAtlas) {
+      if (
+        new DataView(
+          bytes.buffer,
+          bytes.byteOffset,
+          bytes.byteLength,
+        ).getUint32(8, true) !== 1
+      )
+        throw new CliError("Embed one enabled prototype called once");
+      if (scene.parts?.length)
+        throw new CliError(
+          "Embed a self-contained local prototype before importing it",
+        );
+      const packed = embedAtlasSource(
+        scene.source,
+        deflateRawSync(bytes).toString("base64"),
+      );
+      if (Buffer.byteLength(packed) > 200000)
+        throw new CliError(
+          "Embedded source exceeds 200000 bytes. Reduce views or resolution, or use impostor bake.",
+        );
+      const check = buildScene(
+        packed,
+        scene.fonts,
+        undefined,
+        scene.textures,
+        scene.terrain,
+      );
+      disposeObject3D(check);
+      await writeNew(out, shown, Buffer.from(packed));
+    } else await writeNew(out, shown, bytes);
     deps.stdout(shown + "\n");
     return 0;
   } finally {

@@ -1051,6 +1051,7 @@ const SWARM_LINES = [
   "alignment",
   "cohesion",
   "steer",
+  "collider",
   "tail",
 ] as const;
 
@@ -5240,10 +5241,16 @@ export class Parser {
     const impostor: NonNullable<LodNode["impostor"]> = {};
     while (true) {
       const token = this.current();
-      const name = (["pixels", "resolution", "views"] as const).find((n) =>
-        this.isWord(token, n),
+      const name = (["pixels", "resolution", "views", "atlas"] as const).find(
+        (n) => this.isWord(token, n),
       );
       if (!name) break;
+      // An existing model named atlas can still be the prototype.
+      if (
+        name === "atlas" &&
+        this.tokens[this.pos + 1]?.type !== TokenType.STRING
+      )
+        break;
       if (impostor[name])
         throw new ParseError(
           "Duplicate impostor " + name,
@@ -7623,7 +7630,19 @@ export class Parser {
       this.advance();
       if (!onLine(token))
         throw refuse(`A \`swarm\`'s \`${known}\` needs its value`, token);
-      if (known === "steer") {
+      if (known === "collider") {
+        const args: Expression[] = [];
+        this.withValueList(true, () => {
+          while (onLine(token) && args.length < 5 && this.startsValue())
+            args.push(this.parseExpression());
+        });
+        if (args.length !== 5 || onLine(token))
+          throw refuse("collider expects x y z radius bounce", token);
+        const list = (node.colliders ??= []);
+        if (list.length >= 8)
+          throw refuse("At most 8 collider lines per swarm", token);
+        list.push({ line: token.line, args });
+      } else if (known === "steer") {
         const mode = this.lineWord(this.advance());
         if (mode !== "guide" && mode !== "flee" && mode !== "avoid")
           throw refuse("Use steer guide, steer flee or steer avoid", token);
@@ -8901,6 +8920,24 @@ function holdsUnsafeEffectLines(inner: Token[]): boolean {
         t.type !== TokenType.STRING &&
         /^(import|export|define|part)$/.test(String(t.value)),
     )
+  );
+}
+
+// Use token locations so comments, nested comments and string literals
+// cannot divert the insertion into an unrelated block.
+export function embedAtlasSource(source: string, encoded: string) {
+  const { tokens, at } = partTokens(source);
+  let pos: number | undefined;
+  for (const [i, t] of tokens.entries()) {
+    if (t.type === TokenType.STRING || t.value !== "impostor") continue;
+    const brace = tokens[i + 1];
+    if (brace?.type !== TokenType.LBRACE) continue;
+    if (pos !== undefined) throw Error("Embed one impostor block at a time");
+    pos = at(brace) + 1;
+  }
+  if (pos === undefined) throw Error("Expected a local impostor block");
+  return (
+    source.slice(0, pos) + '\n atlas "' + encoded + '"\n' + source.slice(pos)
   );
 }
 

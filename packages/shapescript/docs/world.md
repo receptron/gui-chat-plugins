@@ -17,6 +17,8 @@ This is a grid simulation and schematic Three.js viewer. It uses cell occupancy 
 
 For grids spanning more than 130 m along either axis, the offline viewer builds the scenery in 12 × 12 cell tiles. Moving to a new cell loads tiles within 110 m and releases their instance buffers beyond 130 m. The 20 m overlap keeps tiles resident while crossing back and forth near the boundary. Placed buildings use the same thresholds measured from their individual footprints. Smaller grids keep their full shadowed scenery.
 
+The viewer indexes terrain tiles and building footprints in 110 m squares at startup. Moving checks only resident regions and the candidates for the new square. A long building can load when its nearest edge enters range even if its centre is several squares away.
+
 The HTML still embeds the complete layout. Navigation, collision geometry, tree IDs, cuts, and the minimap stay available across the entire grid. Walking back to a released tile or reopening a save rebuilds the scenery with the same trees removed. This reduces resident rendering work on large maps. It does not shrink the file, fetch external data, or change the 96 × 96 limit.
 
 ## Resume after regenerating a map

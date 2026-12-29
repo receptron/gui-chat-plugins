@@ -2,7 +2,7 @@ import { it } from "node:test";
 import assert from "node:assert/strict";
 import { InstancedMesh, Matrix4, Scene, Vector3 } from "three";
 import { planWorld } from "../src/cli/world";
-import { walkScenery } from "../src/cli/walkScenery";
+import { indexScenery, walkScenery } from "../src/cli/walkScenery";
 import { level, restoreWalk } from "../src/cli/walk";
 
 function setup(map: string[], cell = 10) {
@@ -96,4 +96,55 @@ it("retains all geometry on shadowed maps", () => {
   assert.equal(shownAt(120, 120), 5);
   assert.equal(update(12, new Set()), false);
   assert.deepEqual(batches(), original);
+});
+
+it("indexes placements once and retires distant batches on teleports", () => {
+  const active = new Set<number>();
+  const expected = new Set<number>();
+  let reads = 0;
+  const boxes = Array.from({ length: 4096 }, (_, i) => {
+    const x = (i % 64) * 15,
+      z = Math.floor(i / 64) * 15;
+    return { left: x - 4, right: x + 4, top: z - 4, bottom: z + 4 };
+  });
+  boxes[0] = { left: -9_000_000, right: 110, top: 20, bottom: 9_000_000 };
+  boxes[1] = { left: 220, right: 880, top: 0, bottom: 10 };
+  const reports = boxes.map((box, id) => ({
+    ...box,
+    get left() {
+      reads++;
+      return box.left;
+    },
+    load() {
+      assert.ok(!active.has(id));
+      active.add(id);
+      return () => {
+        assert.ok(active.delete(id));
+      };
+    },
+  }));
+  const refresh = indexScenery(reports, 960, 960);
+  for (const [x, z] of [
+    [0, 0],
+    [110, 0],
+    [100, 0],
+    [90, 0],
+    [80, 0],
+    [390, 180],
+    [950, 950],
+    [0, 0],
+  ] as const) {
+    for (const [id, box] of boxes.entries()) {
+      const distance = Math.hypot(
+        Math.max(0, box.left - x, x - box.right),
+        Math.max(0, box.top - z, z - box.bottom),
+      );
+      if (distance <= 110) expected.add(id);
+      if (distance > 130) expected.delete(id);
+    }
+    reads = 0;
+    refresh(x, z);
+    assert.deepEqual(active, expected);
+    assert.ok(reads < reports.length / 4, String(reads));
+  }
 });

@@ -130,6 +130,7 @@ export interface CliOptions {
   engine?: import("./bakeMotion").BakeEngine;
   inputsOnly?: boolean;
   preview?: string;
+  embedAtlas?: boolean;
   impostors?: string;
   /** render: what to draw each frame as, in place of the picture. */
   pass?: Pass;
@@ -176,6 +177,7 @@ ${MATERIAL_HELP}
   mulmo3d bake-physics scene.shape --engine cannon --fps 24 -o scene.physics [--preview replay.html]
   mulmo3d render scene.shape --physics scene.physics --time 1 -o preview.png
   mulmo3d impostor bake scene.shape -o scene.imp
+  mulmo3d impostor embed part.shape -o packed.shape
   mulmo3d render scene.shape --time 1 -o frame.png [--impostors scene.imp]
   mulmo3d render scene.shape --times 0,1,2 -o frames
   mulmo3d render scene.shape --pass depth --time 1 -o depth.png
@@ -621,7 +623,8 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
     throw new UsageError(
       `unknown command "${command}" (one of ${COMMANDS.join(", ")})`,
     );
-  if (command === "impostor" && rest.shift() !== "bake")
+  const embedAtlas = command === "impostor" && rest[0] === "embed";
+  if (command === "impostor" && rest.shift() !== "bake" && !embedAtlas)
     throw new UsageError("use impostor bake scene.shape -o scene.imp");
   const values = new Map<string, string>();
   const flags = new Set<string>();
@@ -721,7 +724,11 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
     ...(audition ? { candidates: files } : {}),
     ...(pair && second !== undefined ? { after: second } : {}),
   };
-  if (command === "impostor" && !/\.imp$/i.test(out ?? ""))
+  if (embedAtlas) {
+    if (!/\.shape$/i.test(out ?? ""))
+      throw new UsageError("impostor embed writes a .shape file");
+    options.embedAtlas = true;
+  } else if (command === "impostor" && !/\.imp$/i.test(out ?? ""))
     throw new UsageError("impostor bake writes a .imp file");
   const backend = text("backend");
   if (backend !== undefined) {

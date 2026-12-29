@@ -19,7 +19,7 @@ const groups: Record<string, Entry[]> = {
   Environment: [
     [
       "impostor",
-      "Mulmo3D 8.57.0+. Wrap an opaque static model in impostor. Use pixels for the projected bounding diameter below which an atlas replaces geometry. Resolution is per tile (16–256), views is the grid side (2–9), product at most 1024. Use inside scatter to share the atlas. No textured or animated source.",
+      "Mulmo3D 8.57.0+. Wrap an opaque static model in impostor. Use pixels for the projected bounding diameter below which an atlas replaces geometry. Resolution is per tile (16–256), views is the grid side (2–9), product at most 1024. Use inside scatter to share the atlas. No textured or animated source. In 8.85.0+ use the local CLI impostor embed part.shape -o packed.shape to include a precomputed atlas in a small shared part.",
       "遠景 森 林 植生 樹木 軽量化 森林 インポスター LOD billboard impostor trees scatter",
       "impostor {\n pixels 64\n resolution 96\n views 9\n tree {\n  type oak\n  height 5\n  seed 37\n }\n}",
     ],
@@ -142,7 +142,7 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "swarm",
-      'Mulmo3D 8.31.0+ moves copies of a static model (+X forward, +Y up) with built-in Boids. 8.59.0+ accepts up to eight steer lines inside swarm. Use steer guide X Y Z radius strength [vx vy vz], steer flee or steer avoid. Optional velocity in m/s. To steer relative to an earlier swarm, use its quoted name instead of XYZ, without velocity. Avoid is predictive steering and can still collide. Up to four top-level swarms, 500 members total and 20 seconds each. The spawn box sets initial positions only. Optional tail "tail" swings a named shape. Defaults: perception 1.2, spacing .35, separation 4, alignment 1.2, cohesion .8.',
+      'Mulmo3D 8.31.0+ moves copies of a static model (+X forward, +Y up) with built-in Boids. 8.59.0+ accepts up to eight steer lines inside swarm. Use steer guide X Y Z radius strength [vx vy vz], steer flee or steer avoid. Optional velocity in m/s. To steer relative to an earlier swarm, use its quoted name instead of XYZ, without velocity. Avoid is predictive steering and can still collide. In 8.85.0+ add up to eight collider X Y Z RADIUS BOUNCE lines for solid stationary spheres (bounce 0–1). Up to four top-level swarms, 500 members total and 20 seconds each. The spawn box sets initial positions only. Optional tail "tail" swings a named shape. Defaults: perception 1.2, spacing .35, separation 4, alignment 1.2, cohesion .8.',
       "群れ 魚群 小魚 群泳 鳥 flock school fish boids neighbors steering",
       "define Dart {\ncube { size .2 .045 .05 }\n}\nswarm Flight {\nmodel Dart\ncount 80\nseed 42\nspawn box(4 4 4)\nduration 8\nbehavior Boids\n}",
     ],

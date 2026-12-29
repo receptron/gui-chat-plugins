@@ -1,3 +1,4 @@
+import { attachEmbeddedAtlas } from "./impostorBundle";
 import { ImpostorBudget } from "./impostor";
 import { CourseTracks } from "./courseTracks";
 import { contactField, compileContacts, type ContactJob } from "./contactField";
@@ -2982,7 +2983,12 @@ export class Converter {
               this.naturalEffects.length !== effectCount
             )
               throw Error("impostor needs static geometry");
-            return this.impostors.build(source, args);
+            const atlas = node.impostor.atlas;
+            if (atlas && atlas.type !== "string")
+              throw Error("impostor atlas expects a string literal");
+            const lod = this.impostors.build(source, args);
+            if (atlas && args.pixels) attachEmbeddedAtlas(lod, atlas.value);
+            return lod;
           } catch (e) {
             if (source) disposeObject3D(source);
             throw e;
@@ -14078,7 +14084,16 @@ export class Converter {
       });
       return { mode, values, ...(source ? { source } : {}) };
     });
+    const colliders = node.colliders?.map(({ args, line }) =>
+      args.map((expr) => {
+        const v = this.evaluator.evaluate(expr);
+        if (typeof v !== "number" || !Number.isFinite(v))
+          throw refuse("collider needs finite numbers on line " + line);
+        return v;
+      }),
+    );
     const info: ScriptSwarm = {
+      ...(colliders ? { colliders } : {}),
       ...(steer ? { steer } : {}),
       name: node.name,
       count,

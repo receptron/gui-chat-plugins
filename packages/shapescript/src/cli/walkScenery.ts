@@ -8,16 +8,9 @@ export function walkScenery(
   scene: T.Scene,
   point: (i: number) => T.Vector3,
 ) {
-  const regions: {
-    left: number;
-    right: number;
-    top: number;
-    bottom: number;
-    load: () => () => void;
-    release?: () => void;
-  }[] = [];
+  const regions: Region[] = [];
   const rows = w.cells.length / w.w;
-  const whole = Math.max(rows, w.w) * w.cell <= 130;
+  const whole = Math.max(rows, w.w) * w.cell <= retain;
   const path = new Set(w.path);
   const hidden = new T.Matrix4().makeScale(0, 0, 0);
   const cut = new Set<string>();
@@ -261,6 +254,7 @@ export function walkScenery(
         },
       });
     }
+  const refresh = indexScenery(regions, w.w * w.cell, rows * w.cell);
   let last = -1;
   return (at: number, removed: ReadonlySet<string>) => {
     let changed = false;
@@ -268,24 +262,7 @@ export function walkScenery(
     if (cell !== last) {
       last = cell;
       const { x, z } = point(cell);
-      for (const region of regions) {
-        // Keep at least 110 m ahead of the destination, including the
-        // interpolated move from its neighbour. At 100 m fog covers 98.8%.
-        const distance = Math.hypot(
-          Math.max(region.left - x, 0, x - region.right),
-          Math.max(region.top - z, 0, z - region.bottom),
-        );
-        if (region.release) {
-          if (!whole && distance > 130) {
-            region.release();
-            delete region.release;
-            changed = true;
-          }
-        } else if (whole || distance <= 110) {
-          region.release = region.load();
-          changed = true;
-        }
-      }
+      changed = refresh(x, z);
     }
     for (const [id, instances] of roots) {
       const felled = removed.has(id);
@@ -296,6 +273,70 @@ export function walkScenery(
         batch.setMatrixAt(index, felled ? hidden : original);
         batch.instanceMatrix.needsUpdate = true;
       }
+      changed = true;
+    }
+    return changed;
+  };
+}
+
+interface Region {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  load: () => () => void;
+}
+
+// At 100 m fog covers 98.8%. Allow an extra cell ahead of the walker
+// during interpolation, then keep a 20 m band to avoid reloading on turns.
+const reach = 110;
+const retain = 130;
+
+export function indexScenery(regions: Region[], width: number, depth: number) {
+  if (Math.max(width, depth) <= retain) {
+    let loaded = false;
+    return () => {
+      if (loaded) return false;
+      for (const region of regions) region.load();
+      loaded = true;
+      return true;
+    };
+  }
+
+  // Each bucket lists candidates for every walker position inside it.
+  // Clip expanded footprints to the grid even for kilometres-wide buildings.
+  const cols = Math.ceil(width / reach),
+    rows = Math.ceil(depth / reach);
+  const buckets = Array.from({ length: cols * rows }, (): Region[] => []);
+  for (const region of regions) {
+    const west = Math.max(0, Math.floor((region.left - reach) / reach));
+    const east = Math.min(cols - 1, Math.floor((region.right + reach) / reach));
+    const north = Math.max(0, Math.floor((region.top - reach) / reach));
+    const south = Math.min(
+      rows - 1,
+      Math.floor((region.bottom + reach) / reach),
+    );
+    for (let r = north; r <= south; r++)
+      for (let c = west; c <= east; c++) buckets[r * cols + c]?.push(region);
+  }
+  const resident = new Map<Region, () => void>();
+  return (x: number, z: number) => {
+    const distance = (region: Region) =>
+      Math.hypot(
+        Math.max(region.left - x, 0, x - region.right),
+        Math.max(region.top - z, 0, z - region.bottom),
+      );
+    let changed = false;
+    for (const [region, release] of resident) {
+      if (distance(region) <= retain) continue;
+      release();
+      resident.delete(region);
+      changed = true;
+    }
+    const bucket = Math.floor(z / reach) * cols + Math.floor(x / reach);
+    for (const region of buckets[bucket] ?? []) {
+      if (resident.has(region) || distance(region) > reach) continue;
+      resident.set(region, region.load());
       changed = true;
     }
     return changed;

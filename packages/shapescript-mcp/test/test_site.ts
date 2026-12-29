@@ -2,6 +2,7 @@
 // X (a stand-in answers for X), an assistant signed in for somebody, a model
 // shared, its page, and what its maker and whoever runs the site may do.
 
+import { deflateRawSync } from "node:zlib";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -44,6 +45,7 @@ import { encodePng } from "../src/render";
 import {
   animationOf,
   astToThreeJS,
+  bakeImpostorBundle,
   disposeObject3D,
   linkParts,
   parseShapeScript,
@@ -7037,6 +7039,62 @@ PineStand {}`;
   assert.match(JSON.stringify(got.structuredContent), /impostor/i);
   assert.match(partNeeds(script) ?? "", /8\.57\.0/);
   fine(await me(CHECK_TOOL, { script: `import "${ref}" as Plant\nPlant {}` }));
+});
+
+it("retains a client-baked atlas across public sharing and pinned imports", async () => {
+  const user = await member();
+  const me = callsAs(user);
+  const plain = `export define SmallPine {
+ impostor {
+  pixels 85
+  resolution 24
+  views 3
+  tree {
+   type pine
+   seed 7
+  }
+ }
+}
+SmallPine {}`;
+  const atlas = deflateRawSync(
+    bakeImpostorBundle(astToThreeJS(parseShapeScript(plain))),
+  ).toString("base64");
+  const source = plain.replace(
+    "impostor {",
+    'impostor {\n atlas "' + atlas + '"',
+  );
+  const made = fine(await sharingAs(me)(source, "SmallPine"));
+  const ref = made.structuredContent?.partRef;
+  assert.ok(ref);
+  const got = fine(await me("get_part", { ref }));
+  assert.ok(!JSON.stringify(got.structuredContent).includes(atlas));
+  assert.equal(typeof ref, "string");
+  const response = await partsCatalog(
+    new Request(
+      ORIGIN +
+        PARTS_API +
+        "?asset=source&ref=" +
+        encodeURIComponent(String(ref)),
+    ),
+    user.env,
+  );
+  const { block } = (await response.json()) as { block: string };
+  assert.ok(block.includes(atlas));
+  const linked = linkParts(
+    `import "${ref}" as Grove\nGrove {}`,
+    new Map([[String(ref), block]]),
+  );
+  const tree = astToThreeJS(parseShapeScript(linked));
+  try {
+    assert.equal(
+      deflateRawSync(bakeImpostorBundle(tree)).toString("base64"),
+      atlas,
+    );
+  } finally {
+    disposeObject3D(tree);
+  }
+  assert.match(partNeeds(source) ?? "", /8\.85\.0/);
+  fine(await me(CHECK_TOOL, { script: `import "${ref}" as Grove\nGrove {}` }));
 });
 
 it("keeps a private baked take out of MCP text and reopens its public copy", async () => {

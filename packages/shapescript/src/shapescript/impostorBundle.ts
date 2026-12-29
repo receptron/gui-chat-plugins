@@ -1,3 +1,4 @@
+import { inflateSync } from "three/examples/jsm/libs/fflate.module.js";
 import { LeafLOD } from "./screenLod";
 import * as T from "three";
 import { crc32 } from "../export/png";
@@ -145,4 +146,30 @@ export function applyImpostorBundle(root: T.Object3D, bytes: Uint8Array): void {
       ),
     });
   }
+}
+
+// The optional cache belongs to this prototype alone. Publication and check
+// only examine syntax. Decompression runs on first use of the far material.
+export function attachEmbeddedAtlas(lod: T.Object3D, encoded: string) {
+  if (
+    !encoded.length ||
+    encoded.length > 200000 ||
+    encoded.length % 4 !== 0 ||
+    !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)
+  )
+    throw Error("Invalid base64 impostor atlas");
+  const { entries, length } = layout(lod);
+  const entry = entries[0]?.entry;
+  if (!entry || entries.length !== 1)
+    throw Error("Expected one impostor prototype");
+  entry.embedded = () => {
+    try {
+      const raw = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
+      const bytes = inflateSync(raw, { out: new Uint8Array(length + 1) });
+      applyImpostorBundle(lod, bytes);
+    } catch {
+      // An edit or a caller override can invalidate the optional cache.
+      // Let ensure() regenerate from the actual geometry on this client.
+    }
+  };
 }

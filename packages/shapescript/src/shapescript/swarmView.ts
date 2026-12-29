@@ -52,6 +52,7 @@ export interface SwarmViewSpec {
   alignment: number;
   cohesion: number;
   steer?: Steering[];
+  colliders?: number[][];
   /** The name of the object inside the model that swings as a tail. */
   tail?: string | undefined;
 }
@@ -569,6 +570,7 @@ export function buildSwarmView(
     count: spec.count,
     seed: spec.seed,
     spawn: { size: [spec.spawn[0], spec.spawn[1], spec.spawn[2]] },
+    ...(spec.colliders ? { colliders: spec.colliders } : {}),
     behavior: withSteering(boids(spec), spec.steer, targets),
     limits: {
       maxCount: SWARM_VIEW_LIMITS.maxCount,

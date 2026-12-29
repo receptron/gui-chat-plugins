@@ -24,6 +24,40 @@ Coordinates are in metres within ±1,000,000, radius is 0.001–1,000 m and stre
 
 At each 1/60-second step all steering contributions are added to Boids before limiting the total acceleration to 3 m/s² and speed to 2 m/s. Time is absolute within the simulation. The steering definition participates in checkpoint compatibility. No collision geometry is inferred.
 
+## Stop or bounce at a solid obstacle
+
+In 8.85 or later, add a stationary spherical boundary to the swarm. Use a
+slightly larger avoidance radius for early steering around it.
+
+```shapescript
+define Dart { sphere { size .08 } }
+swarm Flight {
+ model Dart
+ count 80
+ seed 42
+ spawn box(2 2 2)
+ duration 6
+ steer guide 6 0 0 1 2
+ steer avoid 3 0 0 1.6 5
+ collider 3 0 0 1.1 .2
+}
+```
+
+Each of up to eight `collider X Y Z RADIUS BOUNCE` lines reserves a sphere
+in the swarm frame. Coordinates are in metres within ±1,000,000. The radius
+(0.001–1,000 m) is measured to each member's centre, so include the radius
+of the moving model in the clearance. Add visible obstacle geometry separately.
+
+The simulation retries blocked spawn points using the same seed. A blocked
+box can fail with the number of unplaced agents. Each fixed step scans the
+entire travel segment and stops at the first contact. The next velocity
+retains tangential motion and reverses the inward normal component multiplied
+by bounce (0 to slide, 1 for full rebound). Travel after contact resumes on
+the next step. Tail phase uses distance actually travelled. Changing the
+colliders invalidates previous checkpoints. Members still use flocking
+forces for mutual spacing. Solid contacts between members and moving
+obstacles are outside this mode.
+
 ## Track another swarm
 
 [Pursuit.shape](../demos/swarm/Pursuit.shape) follows four scouts as a group and slows down near their centre. Use these lines inside a subsequent swarm.

@@ -1214,6 +1214,24 @@ describe("mulmo3d movie", () => {
 });
 
 describe("mulmo3d impostor bake", () => {
+  it("embeds a single local prototype without changing comments or replacing files", async () => {
+    const source = scene(`// impostor { ignore }
+export define Plant {
+ impostor {
+ views 2
+ resolution 16
+ cube
+ }
+}
+Plant {}`);
+    const cmd = ["impostor", "embed", source, "-o", "plant.shape"];
+    const result = await cli(cmd);
+    assert.equal(result.code, 0, result.err);
+    const packed = readFileSync(path.join(dir, "plant.shape"), "utf8");
+    assert.ok(packed.startsWith("// impostor { ignore }"));
+    assert.match(packed, /impostor \{\n atlas "/);
+    assert.match((await cli(cmd)).err, /already exists/);
+  });
   it("bakes without a browser and forwards the same binary to render and movie", async () => {
     const source = scene(`${OFF}
 impostor {

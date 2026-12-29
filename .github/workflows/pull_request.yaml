@@ -39,8 +39,8 @@ jobs:
   check:
     needs: affected
     runs-on: ${{ matrix.os }}
-    # Both Node versions on Windows can reach the visual tests after 13 minutes.
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 30 || 15 }}
+    # Windows and macOS can reach the visual tests after 13 minutes.
+    timeout-minutes: ${{ matrix.os == 'ubuntu-latest' && 15 || 30 }}
     strategy:
       fail-fast: false
       matrix:
