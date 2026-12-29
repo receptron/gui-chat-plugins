@@ -342,7 +342,8 @@ it("matches seeded surfaces by spatial rank without changing the source draws", 
   const plain = points(model(morphPair.replace(/ morphSurface.*/, "")));
   assert.deepEqual(p.array, plain.geometry.attributes.position.array);
   assert.equal(plain.geometry.attributes.morphEnd, undefined);
-  assert.match(material.vertexShader, /mix\(p,morphEnd,clamp/);
+  assert.match(material.vertexShader, /float morphAmount=clamp\(.*0\.,1\.\);/);
+  assert.match(material.vertexShader, /mix\(p,morphEnd,morphAmount\)/);
   let error = 0;
   for (let i = 0; i < t.count; i++) {
     const x = t.getX(i) - 4,

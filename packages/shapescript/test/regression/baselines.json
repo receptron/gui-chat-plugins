@@ -117,6 +117,11 @@
       "sha256": "1d132f19ae08e4147e72e9dfa2310134f95f533c54bc72f3775bd3d597c2bd52",
       "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
     },
+    "vfx/AmberOrbit": {
+      "times": [0, 2, 4, 6],
+      "sha256": "2600f0df8e74466cbddc085abe25252dc039c5481829c403bafa9ae0b7ef81a6",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
     "vfx/AshSilk": {
       "times": [0, 2, 4, 6],
       "sha256": "926e1fef2507384ccb84ea096a4cc07c26c518f68f7e81a1141dc231ee05bdb4",
@@ -147,9 +152,19 @@
       "sha256": "10edb3b13b09ef5f0ff606a84217511e7d5042b5a9c1a24d74ba8725011bf018",
       "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
     },
+    "vfx/ContactFlare": {
+      "times": [0, 2, 4, 6],
+      "sha256": "e89a02fb6482cc55975c5d38a04d0ff63c09736638c6db8b79f019c262812c15",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
     "vfx/CurlStream": {
       "times": [0, 2, 4, 6],
       "sha256": "e307c3f5dfb4c449c4e7fc6740628e14c42535011e75066798eff1d9ba2ea585",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
+    "vfx/EmberBanner": {
+      "times": [0, 2, 4, 6],
+      "sha256": "45b1da52c5af6bdf532620018f39ccad6c28e858f64ebce925c4a388d44a385f",
       "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
     },
     "vfx/EmberBeacon": {

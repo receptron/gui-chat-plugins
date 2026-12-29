@@ -4946,6 +4946,8 @@ particles glow {
   The weight clamps to 0–1. Samples are paired by spatial rank in the initial poses.
   Both meshes stay in the scene. The match is approximate and does not track later
   deformation. Choose either `morphSurface` or `morph`.
+- [AmberOrbit](examples/vfx/AmberOrbit.shape) adds `morphShadow -1 1 .45 .52` to glow bursts with `morphSurface` (8.104+). Use the direction and strength ranges of `bakedShadow`. Choose one shadow mode. This stores four gains per particle (16 bytes) at morph weights 0, ⅓, ⅔ and 1, then interpolates linearly. The estimate assumes synchronized morph weights and ignores additional motion, forces and scene lights.
+- [ContactFlare](examples/vfx/ContactFlare.shape) uses `onImpact "gold0" "blue0"` inside an effect instance (8.104+). This sets both position and start from recorded physics. Supply `duration` on another line and omit explicit position and start. Either body order works. Append a positive occurrence number to select a later hit (default 1).
 - In a compound effect definition, wrap emitters, local lights, volumes or
   primitives in `phase OFFSET DURATION { … }` to give them a local clock in
   seconds (8.102+). Use numeric literals. Phases may overlap, must fit inside
@@ -5390,6 +5392,7 @@ On a root `cloth` in 8.101+, `tear 1 3.6 .81` opens a seeded seam from the
 free right edge towards the pinned left edge. Supply start and end in scene
 seconds within duration, then the fraction of width in (0, 1]. Change `seed`
 to vary the seam. Wind speed changes flutter independently of tear timing.
+[EmberBanner](examples/vfx/EmberBanner.shape) adds `burn .39` alongside `tear` in 8.104+. The width on each side is a fraction of cloth height greater than zero and at most .5. Triangles char and disappear along the advancing seam. This is a seeded visual approximation with no heat simulation.
 See [TornBanner](examples/vfx/TornBanner.shape). The split is authored and
 has no tension solver. For a material that burns holes on a sheet facing
 +Z, see [AshSilk](examples/vfx/AshSilk.shape).

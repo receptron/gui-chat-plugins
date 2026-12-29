@@ -1,4 +1,4 @@
-import { clothSeam } from "./clothSeam";
+import { clothBurn, clothSeam } from "./clothSeam";
 import { contactField, type ContactJob } from "./contactField";
 import { turf } from "./turf";
 import { vegetation } from "./vegetation";
@@ -96,7 +96,7 @@ export function nature(
         ? 3
         : name === "size"
           ? 2
-          : (kind === "cloth" && name === "seed") ||
+          : (kind === "cloth" && (name === "seed" || name === "burn")) ||
               (water && ["seed", "rain", "foam"].includes(name)) ||
               (optical && Object.hasOwn(surfaceControls, name)) ||
               ["duration", "speed", "opacity", "amplitude"].includes(name)
@@ -208,6 +208,9 @@ export function nature(
     throw Error(
       "cloth tear needs 0 <= start < finish <= duration and a depth fraction in (0, 1]",
     );
+  const burn = scalar("burn", 0);
+  if (values.has("burn") && (!tear || !(burn > 0 && burn <= 0.5)))
+    throw Error("cloth burn requires tear and a width fraction in (0, 0.5]");
   const tint = new THREE.Color(...color);
   const { object, update } = plume
     ? smoke(width, height, tint, opacity, amplitude)
@@ -226,7 +229,7 @@ export function nature(
           speed,
           breakers,
         )
-      : sheet(width, height, tint, opacity, amplitude, tear, seed);
+      : sheet(width, height, tint, opacity, amplitude, tear, seed, burn);
   if (simulation)
     jobs.push({ ...simulation.field, object, width, depth: height });
   object.position.set(...position);
@@ -260,16 +263,20 @@ function sheet(
   a: number,
   tear: Triple | undefined,
   seed: number,
+  burn: number,
 ) {
   const geometry = new THREE.PlaneGeometry(w, h, 64, 48);
   const seam = tear ? clothSeam(geometry, seed) : undefined;
+  const char =
+    tear && burn ? clothBurn(geometry, burn, tear[2], seed, color) : undefined;
 
   const p = geometry.getAttribute("position");
   const base = p.clone();
   const object = new THREE.Mesh(
     geometry,
     new THREE.MeshStandardMaterial({
-      color,
+      color: char ? 0xffffff : color,
+      vertexColors: !!char,
       opacity,
       transparent: opacity < 1,
       side: THREE.DoubleSide,
@@ -278,9 +285,11 @@ function sheet(
   );
   const tau = Math.PI * 2;
   function update(t: number, seconds = t) {
-    const front = tear
-      ? 1 - tear[2] * THREE.MathUtils.smoothstep(seconds, tear[0], tear[1])
-      : 1;
+    const progress = tear
+      ? THREE.MathUtils.smoothstep(seconds, tear[0], tear[1])
+      : 0;
+    char?.(progress);
+    const front = tear ? 1 - tear[2] * progress : 1;
     for (let i = 0; i < p.count; i++) {
       const x = base.getX(i),
         u = x / w + 0.5;

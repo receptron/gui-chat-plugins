@@ -2298,6 +2298,7 @@ export class Converter {
       const hit = hits[n - 1];
       if (!hit)
         throw Error("No recorded impact " + n + " between " + a + " and " + b);
+      if (query === "onimpact") return [hit.time, ...hit.position];
       if (query === "impactposition") return [...hit.position];
       return query === "impacttime" ? hit.time : hit.speed;
     };
@@ -5916,6 +5917,22 @@ export class Converter {
       let start = 0,
         duration: number | undefined;
       for (const line of instance) {
+        if (line.name === "onimpact") {
+          const hit = this.evaluator.impact?.(
+            "onimpact",
+            line.values.map((v) => this.evaluator.evaluate(v)),
+          );
+          if (
+            !Array.isArray(hit) ||
+            hit.length !== 4 ||
+            !hit.every(Number.isFinite) ||
+            hit.slice(1).some((v) => Math.abs(v) > 10000)
+          )
+            throw Error("Invalid effect onImpact at line " + line.line);
+          start = hit[0] ?? 0;
+          settings.offset = hit.slice(1);
+          continue;
+        }
         const values = line.values.flatMap((v) =>
           this.evaluator.evaluate(v),
         ) as number[];
@@ -6072,7 +6089,10 @@ export class Converter {
             draft.scale = min;
             if (max !== undefined) draft.maxScale = max;
           } else draft.brightness = [min, max ?? min];
-        } else if (kind === "glow" && name === "bakedshadow") {
+        } else if (
+          kind === "glow" &&
+          (name === "bakedshadow" || name === "morphshadow")
+        ) {
           const [x, y, z, strength, ...rest] = numbers();
           if (
             x === undefined ||
@@ -6086,7 +6106,12 @@ export class Converter {
             throw said(
               "needs a nonzero direction toward the light (length 0.000001..10000) and strength 0..64",
             );
-          draft.bakedShadow = [x, y, z, strength];
+          draft[name === "morphshadow" ? "morphShadow" : "bakedShadow"] = [
+            x,
+            y,
+            z,
+            strength,
+          ];
         } else if (glow && name === "curlflow") {
           const [strength, frequency, speed, ...extra] = numbers();
           if (
@@ -6230,7 +6255,7 @@ export class Converter {
         else
           throw said(
             glow
-              ? "is not a glow or trail option. Use rate or burst and count, seed, position, emitter, radius, area, surface, follow, motion position, morph, morphSurface (glow), velocity, speed, gravity, wind, drag, vortex, attraction, bakedShadow (glow bursts), curlFlow, forceField, forceField3D, life, scale, brightness, noise, fade, blend or color"
+              ? "is not a glow or trail option. Use rate or burst and count, seed, position, emitter, radius, area, surface, follow, motion position, morph, morphSurface (glow), velocity, speed, gravity, wind, drag, vortex, attraction, bakedShadow or morphShadow (glow bursts), curlFlow, forceField, forceField3D, life, scale, brightness, noise, fade, blend or color"
               : "is not a line of it: it takes burst, count, seed, position, area, velocity, speed, gravity, wind, drag, spin, forceField, forceField3D, life, scale, floor and color",
           );
       }
@@ -6258,6 +6283,13 @@ export class Converter {
       if (draft.morphSurface && (!draft.surface || draft.morph))
         throw refuse(
           "morphSurface requires surface and cannot combine with morph",
+        );
+      if (
+        draft.morphShadow &&
+        (!draft.morphSurface || draft.bakedShadow || draft.rate)
+      )
+        throw refuse(
+          "morphShadow needs morphSurface with bursts and cannot combine with bakedShadow or rate",
         );
       if (draft.bakedShadow && draft.rate)
         throw refuse("bakedShadow needs bursts, remove rate");

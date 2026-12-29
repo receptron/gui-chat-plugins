@@ -279,3 +279,69 @@ it("rejects empty, nested, invalid and overflowing effect phases", () => {
     /phase exceeds/,
   );
 });
+
+const offAxis =
+  `physics {
+ start 2
+ duration 2
+ gravity 0
+ ball {
+ name "pea"
+ position -3 .18 -.14
+ velocity 2 0 0
+ }
+ box { name "bell" }
+}
+` + beacon;
+it("onImpact takes both position and clock from the same recorded hit", () => {
+  const root = buildScene(
+    offAxis +
+      `effect Beacon {
+ onImpact "bell" "pea" 1
+ duration 1
+ }`,
+  );
+  try {
+    const info = sceneInfoOf(root);
+    const hit = info?.physics?.impacts[0];
+    const points = particlesOf(root)?.object.children[0];
+    assert.ok(hit && points instanceof THREE.Points);
+    const [x, y, z] = hit.position;
+    assert.deepEqual(
+      points.material.uniforms.centre.value.toArray(),
+      hit.position,
+    );
+    assert.deepEqual(info?.volumes?.[0]?.position, [x, y + 3, z]);
+    assert.deepEqual(info?.particles?.[0]?.bursts, [hit.time]);
+    for (const t of [hit.time, hit.time + 1, 0, hit.time]) {
+      seekPose(root, t);
+      assert.equal(points.visible, t === hit.time);
+    }
+  } finally {
+    disposeObject3D(root);
+  }
+});
+it("rejects ambiguous and missing effect contacts", () => {
+  for (const settings of ["start 2", "position 0 0 0", 'onImpact "bell" "pea"'])
+    assert.throws(
+      () =>
+        buildScene(
+          offAxis +
+            'effect Beacon {\n onImpact "pea" "bell"\n ' +
+            settings +
+            "\n duration 1\n}",
+        ),
+      /onImpact/,
+    );
+  assert.throws(
+    () => buildScene(offAxis + 'effect Beacon { onImpact "pea" "bell" }'),
+    /duration/,
+  );
+  assert.throws(
+    () =>
+      buildScene(
+        offAxis + 'effect Beacon { onImpact "pea" "bell" 2\n duration 1\n}',
+      ),
+    /No recorded/,
+  );
+});

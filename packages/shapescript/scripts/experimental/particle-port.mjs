@@ -265,6 +265,7 @@ function portBlock(points, draft, renderer) {
   const attributes = draft.morphSurface
     ? [...SHARED, ["morphEnd", "morphEnd", 3]]
     : SHARED;
+  if (draft.morphShadow) attributes.push(["shadowKeys", "shadowKeys", 4]);
   const shared = attributes.map(([theirs, ours, size]) => {
     const source = points.geometry.getAttribute(theirs);
     if (!source || source.itemSize !== size || source.count !== count)
@@ -463,7 +464,20 @@ function portBlock(points, draft, renderer) {
     min(1, life.sub(elapsed).div(fade.mul(life))),
     float(1),
   );
-  const shade = varying(vec4(tint, alpha.mul(min(1, size))));
+  let rgb = tint;
+  if (draft.morphShadow) {
+    const [weight] = motionNodes(
+      [draft.morphSurface.weight],
+      { i, time, age: elapsed },
+      1,
+    );
+    const weights = max(
+      vec4(0),
+      abs(vec4(0, 1, 2, 3).sub(clamp(weight, 0, 1).mul(3))).oneMinus(),
+    );
+    rgb = tint.mul(dot(attribute("shadowKeys", "vec4"), weights));
+  }
+  const shade = varying(vec4(rgb, alpha.mul(min(1, size))));
   // vec2 uv=gl_PointCoord*2.-1.: the corner, across the quad.
   const uv = varying(vec2(corner));
 

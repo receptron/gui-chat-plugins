@@ -1,0 +1,42 @@
+// Interpolate two opening poses. The source meshes themselves stay invisible.
+sphere {
+ name "pearl"
+ opacity 0
+ position 0 0 -6
+ detail 68
+ size 2.42
+}
+torus {
+ name "orbit"
+ opacity 0
+ position 0 0 -6
+ detail 96
+ size 3.46 3.46 .71
+ orientation .31 .14 .18
+}
+particles glow {
+ surface "pearl"
+ position 0 0 6
+ morphSurface "orbit" (.5-.5*cos(time*pi/3))
+ morphShadow -1 1 .45 .52
+ count 29000
+ life 6
+ seed 251
+ scale .012 .042
+ brightness .6 2.1
+ color .06 .33 .93
+ color .8 .32 .06
+ color 1 .63 .24
+}
+background .001 .003 .017
+camera {
+ position 0 .58 7
+ target 0 0 0
+ fov .17
+}
+postprocess {
+ tone aces
+ bloom .24
+ threshold .75
+ radius .41
+}

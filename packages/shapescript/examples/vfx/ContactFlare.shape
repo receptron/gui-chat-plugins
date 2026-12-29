@@ -1,0 +1,109 @@
+// Three collisions at different heights. Move the balls to retime each flash.
+define Flare effect {
+ phase 0 .15 {
+  sphere {
+   size .24
+   glow 5 2 .25
+  }
+  light {
+   position 0 .12 .35
+   falloff 2 3
+   color 1 .36 .08 7
+  }
+ }
+ phase 0 1.45 {
+  particles glow {
+   count 3000
+   life 1.45
+   seed 231
+   scale .009 .05
+   fade .86
+   brightness .6 2.6
+   area .06 .06 .06
+   motion position (1-exp(-3*age))*(.4+1.14*abs(sin(floor(i/20)*2.8)))*(1-.018*(i%20))*cos(floor(i/20)*2.4) (1-exp(-3*age))*(.4+1.14*abs(sin(floor(i/20)*2.8)))*(1-.018*(i%20))*sin(floor(i/20)*2.4) age*sin(floor(i/20))
+   gravity 1.2
+   color 1 .16 .01
+   color 1 .85 .27
+  }
+ }
+}
+background .003 .006 .027
+camera {
+ position 0 1 9
+ target 0 0 0
+ fov .176
+}
+light { color .42 .54 .85 .8 }
+light {
+ orientation 0 -.21 -.22
+ color .52 .81 1 3
+}
+physics {
+ duration 6
+ gravity 0
+ ball {
+  name "gold0"
+  position -3.68 0.83 0
+  radius .23
+  velocity 1 0 0
+  color #F98223
+ }
+ ball {
+  name "blue0"
+  position -1.22 0.83 0
+  radius .23
+  velocity -1 0 0
+  color #26ADF4
+ }
+ ball {
+  name "gold1"
+  position -2.58 -0.83 0
+  radius .23
+  velocity 1 0 0
+  color #F98223
+ }
+ ball {
+  name "blue1"
+  position 2.58 -0.83 0
+  radius .23
+  velocity -1 0 0
+  color #26ADF4
+ }
+ ball {
+  name "gold2"
+  position -1.48 0.83 -.9
+  radius .23
+  velocity 1 0 0
+  color #F98223
+ }
+ ball {
+  name "blue2"
+  position 6.38 0.83 -.9
+  radius .23
+  velocity -1 0 0
+  color #26ADF4
+ }
+}
+cube {
+ position 0 -2.02 0
+ size 24 .1 17
+ color .043 .065 .12
+}
+postprocess {
+ tone aces
+ bloom .69
+ threshold .8
+ radius .6
+}
+effect Flare {
+ onImpact "gold0" "blue0"
+ duration 1.45
+}
+effect Flare {
+ onImpact "gold1" "blue1"
+ duration 1.45
+}
+effect Flare {
+ onImpact "gold2" "blue2"
+ duration 1.45
+}

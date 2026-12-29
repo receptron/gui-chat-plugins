@@ -2,6 +2,10 @@
 
 Reference [12 demos](https://x.com/nagi_aiwatch/status/2137854143179989061). Use original ShapeScript and engine code. Check attribution and licenses per upstream before importing code. Keep simulation, baking and rendering on the client. MCP stores and validates source and metadata.
 
+## Status in 8.104.0 development
+
+[ContactFlare, EmberBanner and AmberOrbit](examples/vfx/README.md) use recorded contact placement, seam-driven burn and four sampled morph shadows. [Ember Cells](scripts/experimental/fluid/EmberCells.md) converts density bakes to bounded vertex caches for ordinary local playback. Stress and heat simulation, live particle shadow projection in general scenes and direct volume cache integration remain open.
+
 ## Status in 8.103.0 development
 
 [MirrorLagoon and PrismFall](examples/vfx/README.md) cover underwater planar reflection and convex slab fracture. Check rewind with the same backend. The [3D plume](scripts/experimental/fluid/README.md) and [dynamic particle shadows](scripts/experimental/shadow/README.md) run locally as separate WebGPU studies. Particle shadows now support adjustable light direction. The plume also plays from a compressed density cache. General scene integration remains open.

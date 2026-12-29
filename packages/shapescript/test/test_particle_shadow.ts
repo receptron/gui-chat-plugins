@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { Float32BufferAttribute } from "three";
+import { particlesOf } from "../src/shapescript/particles";
+import { Points, Float32BufferAttribute } from "three";
 import { bakeParticleShadow } from "../src/shapescript/particleShadow";
 import { parseShapeScript } from "../src/shapescript/parser";
 import { astToThreeJS } from "../src/shapescript/toThreeJS";
@@ -57,5 +58,57 @@ it("rejects invalid or continuous emitter shadows", () => {
   assert.throws(
     () => build("particles glow {\n rate 10\n bakedShadow 0 1 0 1\n}"),
     /needs bursts/,
+  );
+});
+
+it("samples four morph shadow keys and matches the baked source", () => {
+  const model = (option: string) =>
+    astToThreeJS(
+      parseShapeScript(`sphere { name "seed" }
+torus { name "ring" }
+particles glow {
+ count 800
+ seed 25
+ scale .25
+ surface "seed"
+ morphSurface "ring" (.5+.5*sin(time))
+ ${option}
+}`),
+    );
+  const points = (option: string) => {
+    const obj = particlesOf(model(option))?.object.children[0];
+    assert.ok(obj instanceof Points);
+    return obj.geometry;
+  };
+  const baked = points("bakedShadow 0 1 0 1").getAttribute("tint");
+  const g = points("morphShadow 0 1 0 1"),
+    keys = g.getAttribute("shadowKeys");
+  assert.equal(keys.itemSize, 4);
+  assert.equal(keys.count, 800);
+  assert.ok(
+    Array.from(keys.array as Float32Array).every((x) => x >= 0 && x <= 1),
+  );
+  assert.ok(
+    Array.from(keys.array as Float32Array).some(
+      (x, i) => x !== keys.getX(Math.floor(i / 4)),
+    ),
+  );
+  for (let i = 0; i < 800; i++)
+    assert.ok(
+      Math.abs(baked.getX(i) - g.getAttribute("tint").getX(i) * keys.getX(i)) <
+        1e-6,
+    );
+  assert.deepEqual(
+    keys.array,
+    points("morphShadow 0 1 0 1").getAttribute("shadowKeys").array,
+  );
+  assert.throws(
+    () => model("morphShadow 0 1 0 1\n bakedShadow 0 1 0 1"),
+    /morphShadow/,
+  );
+  assert.throws(
+    () =>
+      astToThreeJS(parseShapeScript("particles glow { morphShadow 0 1 0 1 }")),
+    /morphShadow/,
   );
 });

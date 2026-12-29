@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.104.0
+
+Place compound effects at a recorded collision with `onImpact`, char and remove cloth along a tear with `burn`, and interpolate directional particle shading with `morphShadow`. The local Ember Cells converter now exports 3D fluid motion to vertex caches.
+
 ## 8.103.0
 
 Add opt-in underwater planar reflections and convex outlines with a configurable impact point in the local fracture baker. Include standalone WebGPU experiments for a 3D plume and moving particle shadows.

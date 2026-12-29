@@ -9109,19 +9109,30 @@ export class Parser {
         const seen = new Set<string>();
         for (const line of instance) {
           if (
-            !["position", "delay", "start", "duration"].includes(line.name) ||
+            !["position", "delay", "start", "duration", "onimpact"].includes(
+              line.name,
+            ) ||
             seen.has(line.name)
           )
             throw new ParseError(
-              "Use position, delay, start and duration at most once in an effect",
+              "Use position, delay, start, onImpact and duration at most once in an effect",
               line.line,
               1,
             );
           seen.add(line.name);
         }
-        if (seen.has("start") && !seen.has("duration"))
+        if (seen.has("onimpact") && (seen.has("position") || seen.has("start")))
           throw new ParseError(
-            "An effect start needs a duration",
+            "onImpact supplies both position and start",
+            token.line,
+            token.column,
+          );
+        if (
+          (seen.has("start") || seen.has("onimpact")) &&
+          !seen.has("duration")
+        )
+          throw new ParseError(
+            "An effect start or onImpact needs a duration",
             token.line,
             token.column,
           );

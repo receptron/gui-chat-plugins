@@ -166,7 +166,7 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "phase",
-      "Mulmo3D 8.102.0+. Group components in a compound effect with a local clock. Literal offset and duration in seconds. Phases can overlap within the instance but cannot nest.",
+      'Mulmo3D 8.102.0+. Group components in a compound effect with a local clock. Literal offset and duration in seconds. Phases can overlap within the instance but cannot nest. In 8.104+ an instance can use onImpact "a" "b" [occurrence] with duration instead of explicit start and position to follow a recorded contact.',
       "花火 段階 時間差 fireworks sequence",
       "define Flash effect {\n phase .5 1 {\n particles glow { count 90 }\n }\n}\neffect Flash {}",
     ],
@@ -184,7 +184,7 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "morphSurface",
-      "Mulmo3D 8.102.0+. On glow particles, pair surface samples from two named opening poses by spatial rank. Supply the target and a weight expression. Incompatible with morph.",
+      "Mulmo3D 8.102.0+. On glow particles, pair surface samples from two named opening poses by spatial rank. Supply the target and a weight expression. Incompatible with morph. In 8.104+ glow bursts may add morphShadow -1 1 .45 .52 for four interpolated projections. Omit bakedShadow and rate.",
       "粒子 変形 メッシュ correspondence morph surface",
       'sphere { name "a"\n opacity 0 }\ntorus { name "b"\n opacity 0 }\nparticles glow {\n surface "a"\n morphSurface "b" (.5-.5*cos(time*pi/3))\n life 6\n count 4000\n}',
     ],
@@ -232,7 +232,7 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "tear",
-      "Mulmo3D 8.101.0+. Root cloth only. Start and finish in scene seconds within duration, then fraction of width in (0,1]. Seed varies the split from the free right edge.",
+      "Mulmo3D 8.101.0+. Root cloth only. Start and finish in scene seconds within duration, then fraction of width in (0,1]. Seed varies the split from the free right edge. In 8.104+ add burn .39 to char and remove triangles along a tear. Width per side in (0,.5] relative to cloth height.",
       "布 裂け目 破れ tearing seam",
       "cloth {\n size 3 2\n tear 1 3.6 .81\n duration 6\n seed 42\n}",
     ],

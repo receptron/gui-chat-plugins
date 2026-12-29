@@ -1,5 +1,6 @@
 // One point per particle. Only emitter origins need a CPU update for trails.
 // The GPU derives motion, colour and opacity from absolute time on each draw.
+import { at } from "./at";
 import { bakeParticleShadow } from "./particleShadow";
 import * as THREE from "three";
 import type { Expression } from "./types";
@@ -16,6 +17,7 @@ export interface GlowOptions {
   radius?: number;
   vortex?: number;
   attraction?: number;
+  morphShadow?: [number, number, number, number];
   bakedShadow?: [number, number, number, number];
   curlFlow?: [number, number, number];
   forceField?: {
@@ -324,6 +326,20 @@ export function drawGlow(
     const target = attr("morphEnd", 3);
     for (let i = 0; i < count; i++)
       target.copyAt(a[i] as number, dest, b[i] as number);
+    if (d.morphShadow) {
+      // Reuse the temporary sampling buffer. Four independent projections
+      // avoid per-frame sorting, GPU readback and history on seek.
+      const gains = attr("shadowKeys", 4);
+      const white = new THREE.BufferAttribute(new Float32Array(count * 3), 3);
+      for (let k = 0; k < 4; k++) {
+        for (let j = 0; j < pos.array.length; j++)
+          dest.array[j] =
+            ((3 - k) * at(pos.array, j) + k * at(target.array, j)) / 3;
+        white.array.fill(1);
+        bakeParticleShadow(dest, sizes, white, d.count, d.morphShadow);
+        for (let j = 0; j < count; j++) gains.setComponent(j, k, white.getX(j));
+      }
+    }
   }
   if (d.bakedShadow)
     bakeParticleShadow(pos, sizes, tint, d.count, d.bakedShadow);
@@ -362,6 +378,7 @@ export function drawGlow(
     },
     vertexShader: `
       attribute vec3 tint,push,origin;
+      ${d.morphShadow ? "attribute vec4 shadowKeys;" : ""}
       ${d.morphSurface ? "attribute vec3 morphEnd;" : ""}
       ${d.curlFlow || d.noise ? "uniform float salt;" : ""}
       ${d.noise ? fieldShader : ""}
@@ -383,7 +400,12 @@ export function drawGlow(
         p=mix(p,targetPoint.yzw,clamp(targetPoint.x,0.,1.));`
             : ""
         }
-        ${d.morphSurface ? `p=mix(p,morphEnd,clamp(${particleFormula([d.morphSurface.weight], 1)},0.,1.));` : ""}
+        ${
+          d.morphSurface
+            ? `float morphAmount=clamp(${particleFormula([d.morphSurface.weight], 1)},0.,1.);
+        p=mix(p,morphEnd,morphAmount);`
+            : ""
+        }
         p+=terminal*age+(push-terminal)*((1.-exp(-drag*age))/drag);
         ${
           d.curlFlow
@@ -419,6 +441,13 @@ export function drawGlow(
         gl_PointSize=clamp(size,1.,128.);
         float alpha=fade>0.?min(1.,(life-age)/(fade*life)):1.;
         shade=vec4(tint,alpha*min(1.,size));
+        ${
+          d.morphShadow
+            ? `
+        vec4 weights=max(vec4(0.),1.-abs(vec4(0.,1.,2.,3.)-3.*morphAmount));
+        shade.rgb*=dot(shadowKeys,weights);`
+            : ""
+        }
       }`,
     fragmentShader: `
       varying vec4 shade;
