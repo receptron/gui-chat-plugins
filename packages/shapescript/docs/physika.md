@@ -52,3 +52,22 @@ Keep `version`, `scene` and `fps` unchanged. Replace the top-level `times` array
 - `quaternions` contains four numbers per sample in XYZW order, normalized to unit length.
 
 Use double precision for JSON round trips. Replay validates structure, finite samples, timing, rotations and scene compatibility. External programs remain responsible for the physics of the trajectory.
+
+## Local verification
+
+Save a separate record alongside the take with a fresh output path.
+
+```sh
+mulmo3d bake-physics demos/physics/flight.shape --engine builtin -o flight.physics --json > flight.manifest.json
+```
+
+The SHA-256 covers the exact output file bytes. The record identifies the file format version, engine, units, local duration in seconds, sampling rate and sample count including the endpoint. The last interval may be shorter than one frame. `packedFloat64Bytes` counts just the eight numbers per pose including time. Allow extra memory for JSON parsing, object storage and geometry. With `--inputs-only` the digest describes the exported input file and no pose storage is reported.
+
+For a kinematic water contact example from this source checkout, run:
+
+```sh
+yarn tsx demos/physics/float.ts float.physics
+node dist/mulmo3d.mjs render demos/physics/float.shape --physics float.physics --time .65 -o float.png
+```
+
+The box follows the CPU water mesh at its centre and tilts according to four samples at its edges. Fine shader ripples, buoyancy and feedback into the water are excluded.

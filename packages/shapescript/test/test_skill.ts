@@ -24,6 +24,16 @@ describe("the mulmo3d skill", () => {
     assert.ok(Buffer.byteLength(skill) < 65_536);
   });
 
+  it("routes presentation to the current host before CLI setup", () => {
+    const intro = skill.split("## Get the CLI")[0] ?? "";
+    assert.match(
+      intro,
+      /MulmoTerminal Canvas:.*`presentShapeScript`.*`script`.*`path`/,
+    );
+    assert.match(intro, /ChatGPT View:.*`present_shapescript`/);
+    assert.match(intro, /Never fall back to remote upload automatically/);
+  });
+
   it("names the three review commands as they are run", () => {
     assert.match(skill, /mulmo3d storyboard scene\.shape -o sheet\.png/);
     assert.match(

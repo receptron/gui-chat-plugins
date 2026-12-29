@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { physicsPreview } from "./physicsPreview";
 import { runWorld } from "./world";
 // `mulmo3d`: Mulmo3DScript from a terminal. `check` and `audio` are the
@@ -475,6 +476,26 @@ async function bakePhysics(
   });
   if (!input) throw new CliError("Expected a physics block");
   const times = bakeTimes(input, options.fps);
+  const report = (bytes: Uint8Array, engine?: string, bodies?: number) => {
+    const manifest = {
+      file: shown,
+      kind: engine ? "physics" : "inputs",
+      version: 1,
+      engine,
+      preview: options.preview,
+      units: { length: "m", time: "s", up: "Y", rotation: "xyzw" },
+      fps: options.fps,
+      duration: times.at(-1),
+      samplesPerBody: times.length,
+      movingBodies: bodies,
+      // Each body stores a time, XYZ and XYZW for each sample.
+      packedFloat64Bytes:
+        bodies === undefined ? undefined : bodies * times.length * 8 * 8,
+      bytes: bytes.byteLength,
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+    };
+    deps.stdout(JSON.stringify(manifest, null, 2) + "\n");
+  };
   if (options.inputsOnly) {
     const data = JSON.stringify({
       version: 1,
@@ -482,10 +503,13 @@ async function bakePhysics(
       fps: options.fps,
       times,
     });
-    await writeNew(out, shown, new TextEncoder().encode(data));
-    deps.stdout(
-      shown + " · physics inputs · " + times.length + " samples per body\n",
-    );
+    const bytes = new TextEncoder().encode(data);
+    await writeNew(out, shown, bytes);
+    if (options.json) report(bytes);
+    else
+      deps.stdout(
+        shown + " · physics inputs · " + times.length + " samples per body\n",
+      );
     return 0;
   }
   const engine = options.engine ?? "physika";
@@ -510,11 +534,13 @@ async function bakePhysics(
       options.preview,
       new TextEncoder().encode(html),
     );
-    deps.stdout(options.preview + "\n");
+    if (!options.json) deps.stdout(options.preview + "\n");
   }
-  deps.stdout(
-    `${shown} · ${engine} · ${paths.length} moving bodies · ${options.fps} fps · ${bytes.length} bytes\n`,
-  );
+  if (options.json) report(bytes, engine, paths.length);
+  else
+    deps.stdout(
+      `${shown} · ${engine} · ${paths.length} moving bodies · ${options.fps} fps · ${bytes.length} bytes\n`,
+    );
   return 0;
 }
 

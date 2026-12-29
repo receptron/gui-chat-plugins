@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { it } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
@@ -115,11 +116,14 @@ it("keeps engine and solver input selection explicit", () => {
 it("exports solver inputs, samples both built-in solvers and checks joints", async (t) => {
   const cwd = await mkdtemp(join(tmpdir(), "bake-"));
   t.after(() => rm(cwd, { recursive: true, force: true }));
-  let errors = "";
+  let errors = "",
+    output = "";
   const bake = (name: string, ...flags: string[]) =>
     run(["bake-physics", "a.shape", "--fps", "23", "-o", name, ...flags], {
       cwd,
-      stdout: () => {},
+      stdout: (s) => {
+        output += s;
+      },
       stderr: (s) => {
         errors += s;
       },
@@ -132,7 +136,19 @@ it("exports solver inputs, samples both built-in solvers and checks joints", asy
   assert.equal(data.times.length, 13);
   assert.equal(data.times.at(-1), 0.51);
   for (const engine of ["builtin", "cannon"]) {
-    assert.equal(await bake(engine, "--engine", engine), 0, errors);
+    output = "";
+    assert.equal(await bake(engine, "--engine", engine, "--json"), 0, errors);
+    const manifest = JSON.parse(output);
+    assert.equal(manifest.engine, engine);
+    assert.equal(manifest.samplesPerBody, 13);
+    assert.equal(manifest.duration, 0.51);
+    assert.equal(manifest.packedFloat64Bytes, 13 * 64);
+    const raw = await readFile(join(cwd, engine));
+    assert.equal(manifest.bytes, raw.length);
+    assert.equal(
+      manifest.sha256,
+      createHash("sha256").update(raw).digest("hex"),
+    );
     const text = await readFile(join(cwd, engine), "utf8");
     const path = decodePhysicsBake(data.scene, text).paths[0];
     assert.ok(path);

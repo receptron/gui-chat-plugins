@@ -4,7 +4,7 @@ export const TOOL_DEFINITION = {
   type: "function" as const,
   name: TOOL_NAME,
   description:
-    "Display interactive 3D visualizations using Mulmo3DScript with expressions, variables, control flow, and functions. A new `script` is saved to `artifacts/shapes/` and the returned `filePath` names it; pass `path` instead to present a source that already exists.",
+    "Use this local tool for the MulmoTerminal Canvas. Display interactive 3D visualizations using Mulmo3DScript with expressions, variables, control flow, and functions. A new `script` is saved to `artifacts/shapes/` and the returned `filePath` names it; pass `path` instead to present a source that already exists.",
   parameters: {
     type: "object" as const,
     properties: {
