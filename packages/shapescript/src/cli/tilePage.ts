@@ -5,6 +5,7 @@ import {
   TileStream,
   type Tile,
 } from "../display/tileStream";
+import { tilePixels } from "./tilePixels";
 import { tileLoader } from "../display/tileLoader";
 
 import { parseShapeScript } from "../shapescript/parser";
@@ -58,12 +59,15 @@ function element(tag: string) {
   return e;
 }
 function tileReport(
+  renderer: THREE.WebGLRenderer,
+  scene: THREE.Scene,
   stream: TileStream,
   camera: THREE.PerspectiveCamera,
   canvas: HTMLCanvasElement,
   time: number | null,
 ) {
   const stats = stream.stats();
+  const samples = tilePixels(renderer, scene, camera, stream.displayedRoots());
   return {
     version: 1,
     backend: "webgl",
@@ -77,7 +81,9 @@ function tileReport(
       projection: camera.projectionMatrix.toArray(),
     },
     stats,
-    tiles: stream.diagnostics(),
+    tiles: stream
+      .diagnostics()
+      .map((tile) => ({ ...tile, ...samples.get(tile.id) })),
   };
 }
 export function startTiles() {
@@ -323,7 +329,14 @@ export function startTiles() {
         throw Error("Could not capture tile image");
       return {
         png,
-        report: tileReport(stream, camera, canvas, onPath ? time : null),
+        report: tileReport(
+          renderer,
+          scene,
+          stream,
+          camera,
+          canvas,
+          onPath ? time : null,
+        ),
       };
     };
     if (!film) {

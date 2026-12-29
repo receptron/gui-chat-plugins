@@ -2,6 +2,7 @@ import {
   decodePhysicsBake,
   decodePhysicsWindow,
 } from "../../src/shapescript/physicsBake";
+import { attachVertexCache } from "../../src/cli/vertexReplay";
 import { conversionOptions, halfSize } from "./webgpu-assets.mjs";
 // Optional Node sidecar. Only loaded on explicit --backend webgpu.
 import { encodeRgbaPng } from "../../src/export/png";
@@ -35,6 +36,7 @@ export async function withWebGPU(job, use, warn) {
         job.physicsBake,
       );
   const built = buildModel(script, options);
+  built.animatedBounds = attachVertexCache(built.model, job.vertexCache);
   // Match Three's normal WebGPU feature negotiation. The minimal device
   // produced incomplete silhouettes on the tested software adapter.
   const device = await adapter.requestDevice({

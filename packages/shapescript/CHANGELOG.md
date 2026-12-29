@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.78.0
+
+Replay fixed-topology vertex samples locally, including offline HTML playback for vertex and rigid takes. Tile snapshots now distinguish visible pixels, confirmed occlusion and inconclusive measurements.
+
 ## 8.77.0
 
 Read a local physics interval and its endpoints with `--physics-window`. WebGL and WebGPU share the same checked samples. Full replay remains the default.

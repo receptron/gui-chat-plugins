@@ -161,3 +161,17 @@ replacement is loading or failed. The states are `outside-frustum`,
 `resident`. A resident tile can still be hidden by other geometry.
 `reducedForBudget` identifies a cheaper level chosen to preserve coverage.
 The snapshot reads the existing selection and never fetches extra assets.
+
+Snapshots also measure displayed geometry, including fallbacks. Each measured
+tile has a `pixels` count and `boundsPx` in inclusive [left, top, right, bottom]
+coordinates from the top left of the PNG (null if unseen). `visibility` is
+`visible` for tiles that cover a sample. A second pass hides all visible tiles.
+An unseen tile that now covers pixels is `occluded`. Others stay
+`inconclusive`, including deeper layers or subpixel objects. Residency and
+`complete` retain their previous meaning.
+
+This diagnostic uses single-sample depth-tested geometry with opaque ID
+colours. Transparency, alpha cutouts, shader displacement and antialiased
+edges can differ from the colour PNG. The fields are absent for unmounted
+tiles and for buffers exceeding 16 Mi pixels or the GPU texture dimension
+limit. Only a requested snapshot pays for the extra passes.

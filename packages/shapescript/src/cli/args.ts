@@ -122,6 +122,8 @@ export interface CliOptions {
   bundleGeometry?: string;
   textures?: Record<string, string>;
   physics?: string;
+  vertexCache?: string;
+  replayHtml?: boolean;
   physicsWindow?: boolean;
   engine?: import("./bakeMotion").BakeEngine;
   inputsOnly?: boolean;
@@ -164,6 +166,7 @@ ${MATERIAL_HELP}
   mulmo3d tile-movie standalone.html -o output.mp4 [--width W --height H --fps N]  Render a tile camera path.
   mulmo3d tiles tiles.json [--standalone]  Write index.html for HTTP or standalone.html with local assets embedded.
   mulmo3d boundary scene.shape -o evidence --axis z --step 0.00001 --threshold 0.001
+  mulmo3d render scene.shape --vertex-cache fabric.json -o replay.html
   mulmo3d physics-pack take.physics -o take.m3p [--seconds 2]
   mulmo3d physics-sample take.m3p --time S
   mulmo3d bake-physics scene.shape --engine cannon --fps 24 -o scene.physics [--preview replay.html]
@@ -327,6 +330,7 @@ Options:
                        experimental WebGPU preview uses Node and the webgpu
                        package without Chromium. Use the matching
                        mulmo3d-webgpu.mjs. Passes and impostors require WebGL.
+  --vertex-cache FILE  Use local fixed-topology frames with check, render, inspect, movie, storyboard or analyze-motion.
   --physics-window   Load only the requested interval and endpoints of a local .m3p take.
   --physics FILE    Replay .physics or .m3p (M3P2) with render, inspect or movie.
   --impostors FILE  Use a baked .imp atlas bundle for render or movie.
@@ -387,6 +391,14 @@ const VALUED: Record<string, readonly Command[]> = {
   backend: ["render", "movie"],
   engine: ["bake-physics"],
   preview: ["bake-physics", "benchmark"],
+  "vertex-cache": [
+    "check",
+    "render",
+    "inspect",
+    "movie",
+    "storyboard",
+    "analyze-motion",
+  ],
   physics: ["render", "movie", "inspect"],
   impostors: ["render", "movie"],
   output: [
@@ -746,6 +758,8 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
     options.preview = preview;
     if (command === "benchmark") options.profile = true;
   }
+  const vertexCache = text("vertex-cache");
+  if (vertexCache !== undefined) options.vertexCache = vertexCache;
   const physics = text("physics");
   if (physics !== undefined) options.physics = physics;
   if (flags.has("physics-window")) {
@@ -779,6 +793,8 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
   if (bundle !== undefined) {
     if (!geometries.size)
       throw new UsageError("--bundle-geometry needs --geometry");
+    if (options.vertexCache)
+      throw new UsageError("--bundle-geometry cannot embed a vertex cache");
     options.bundleGeometry = bundle;
   }
   if (textures.size) options.textures = Object.fromEntries(textures);
@@ -833,7 +849,25 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
     const times = text("times");
     if (time !== undefined && times !== undefined)
       throw new UsageError("give --time or --times, not both");
-    if (times === undefined) {
+    if (
+      (options.vertexCache || options.physics) &&
+      /[.]html$/i.test(out ?? "")
+    ) {
+      if (
+        time !== undefined ||
+        times !== undefined ||
+        options.backend === "webgpu" ||
+        options.physicsWindow ||
+        options.evidence ||
+        text("pass") ||
+        text("supersample") ||
+        text("impostors")
+      )
+        throw new UsageError(
+          "Replay HTML requires the full WebGL timeline without passes, evidence, impostors or supersampling",
+        );
+      options.replayHtml = true;
+    } else if (times === undefined) {
       options.time = time === undefined ? 0 : secondsOf("time", time);
       if (!/\.png$/i.test(out ?? ""))
         throw new UsageError("render --time writes a .png file: -o frame.png");
