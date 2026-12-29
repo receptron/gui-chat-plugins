@@ -193,7 +193,7 @@ export interface Passes {
   data(pass: DataPass): Uint8Array;
   /** Which object is the nearest surface in each pixel (the top row first; 0
    *  for none), and the objects. */
-  ids(): { entries: ObjectEntry[]; ids: Uint32Array };
+  ids(probe?: boolean): { entries: ObjectEntry[]; ids: Uint32Array };
   /** Runs `draw` (the frame, as it is always drawn) with every lit surface
    *  white. */
   lighting(draw: () => void): void;
@@ -348,7 +348,7 @@ export function createPasses(stage: PassStage): Passes {
     data(pass) {
       return surfaces(DATA[pass], () => renderer.render(scene, camera));
     },
-    ids() {
+    ids(probe = false) {
       const { entries, owner } = objectsOf(source);
       const members = new Map<number, THREE.Object3D[]>();
       for (const [object, id] of owner) {
@@ -384,19 +384,62 @@ export function createPasses(stage: PassStage): Passes {
             forgetBounds(object as THREE.SkinnedMesh);
         }
         camera.layers.set(DRAWN);
-        bytes = surfaces(ID, () => {
+        const drawIds = (skip?: Set<number>) =>
+          surfaces(ID, () => {
+            for (const [id, group] of members) {
+              if (skip?.has(id)) continue;
+              uniforms.mulmoId.value.set(
+                (id >> 16) / 255,
+                ((id >> 8) & 0xff) / 255,
+                (id & 0xff) / 255,
+                1,
+              );
+              for (const object of group) object.layers.set(DRAWN);
+              renderer.render(scene, camera);
+              for (const object of group) object.layers.set(PARKED);
+            }
+          });
+        bytes = drawIds();
+        if (probe) {
+          // A zero ID count alone cannot distinguish occlusion from a tiny object.
+          // Only mark a group outside if every culled drawable misses the frustum.
+          const frustum = new THREE.Frustum().setFromProjectionMatrix(
+            new THREE.Matrix4().multiplyMatrices(
+              camera.projectionMatrix,
+              camera.matrixWorldInverse,
+            ),
+          );
           for (const [id, group] of members) {
-            uniforms.mulmoId.value.set(
-              (id >> 16) / 255,
-              ((id >> 8) & 0xff) / 255,
-              (id & 0xff) / 255,
-              1,
-            );
-            for (const object of group) object.layers.set(DRAWN);
-            renderer.render(scene, camera);
-            for (const object of group) object.layers.set(PARKED);
+            const entry = entries[id - 1];
+            if (entry)
+              entry.outsideFrustum = group.every(
+                (obj) => obj.frustumCulled && !frustum.intersectsObject(obj),
+              );
           }
-        });
+
+          // Remove all visible owners in one extra pass. Only a previously
+          // unseen object now covering pixels is proven occluded. Deeper
+          // layers can still be inconclusive.
+          const visible = new Set<number>();
+          const pixel = (data: Uint8Array, i: number) =>
+            ((data[i] as number) << 16) |
+            ((data[i + 1] as number) << 8) |
+            (data[i + 2] as number);
+          for (let i = 0; i < bytes.length; i += 4)
+            visible.add(pixel(bytes, i));
+          if (
+            entries.some(
+              (e) => e.drawables && !e.outsideFrustum && !visible.has(e.id),
+            )
+          ) {
+            const uncovered = drawIds(visible);
+            for (let i = 0; i < uncovered.length; i += 4) {
+              const id = pixel(uncovered, i);
+              const entry = entries[id - 1];
+              if (entry && !visible.has(id)) entry.occluded = true;
+            }
+          }
+        }
       } finally {
         camera.layers.mask = eye;
         for (const [object, mask] of masks) object.layers.mask = mask;

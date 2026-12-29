@@ -124,6 +124,7 @@ import { makeSheet } from "./sheet";
  *  stand-in that draws pictures only hands none. */
 export type WithFrames = (
   options: {
+    evidence?: boolean;
     freezeEffects?: boolean;
     script: string;
     width: number;
@@ -382,6 +383,7 @@ const frameOptions = (
   script: scene.script,
   width: options.width * (options.supersample ?? 1),
   height: options.height * (options.supersample ?? 1),
+  ...(options.evidence ? { evidence: true } : {}),
   ...(options.supersample ? { supersample: options.supersample } : {}),
   ...(scene.fonts ? { fonts: scene.fonts } : {}),
   ...(scene.texture ? { texture: scene.texture } : {}),
@@ -565,13 +567,44 @@ async function render(
     const { png, depth } = await viewsOf(views).pass(time, pass, depthRange);
     return { png, note: depth ? `\tdepth ${depth[0]}..${depth[1]}` : "" };
   };
+  const sidecar = (file: string) => file.slice(0, -4) + ".json";
+  const preflight = async (file: string, label: string) => {
+    await refuseExisting(file, label);
+    if (options.evidence) await refuseExisting(sidecar(file), sidecar(label));
+  };
+  const save = async (
+    file: string,
+    label: string,
+    png: Uint8Array,
+    views: FrameViews | undefined,
+    time: number,
+  ) => {
+    const inspection = options.evidence
+      ? await viewsOf(views).inspect(time)
+      : undefined;
+    await writeNew(file, label, png);
+    if (inspection) {
+      const record = {
+        version: 1,
+        image: path.basename(label),
+        requestedTime: time,
+        pngSha256: createHash("sha256").update(png).digest("hex"),
+        ...inspection,
+      };
+      await writeNew(
+        sidecar(file),
+        sidecar(label),
+        new TextEncoder().encode(JSON.stringify(record, null, 2) + "\n"),
+      );
+    }
+  };
   if (options.times === undefined) {
     const time = options.time ?? 0;
-    await refuseExisting(out, shown);
+    await preflight(out, shown);
     let note = "";
     await deps.frames(frameOptions(options, scene), async (draw, views) => {
       const frame = await drawn(draw, views, time);
-      await writeNew(out, shown, frame.png);
+      await save(out, shown, frame.png, views, time);
       ({ note } = frame);
     });
     deps.stdout(`${shown}${note}\n`);
@@ -584,12 +617,18 @@ async function render(
   if ((await exists(out)) && !(await stat(out)).isDirectory())
     throw new CliError(`${shown} is not a directory`);
   for (const file of files)
-    await refuseExisting(path.join(out, file), path.join(shown, file));
+    await preflight(path.join(out, file), path.join(shown, file));
   await deps.frames(frameOptions(options, scene), async (draw, views) => {
     await mkdir(out, { recursive: true });
     for (const [index, file] of files.entries()) {
       const { png, note } = await drawn(draw, views, times[index] as number);
-      await writeNew(path.join(out, file), path.join(shown, file), png);
+      await save(
+        path.join(out, file),
+        path.join(shown, file),
+        png,
+        views,
+        times[index] as number,
+      );
       deps.stdout(`${path.join(shown, file)}\t${times[index]}${note}\n`);
     }
   });

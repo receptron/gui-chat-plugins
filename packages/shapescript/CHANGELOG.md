@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.72.0
+
+Pair WebGL frames with inspection JSON using `render --evidence`. Reproject live temporal history during gradual camera movement. Add a local Physika fracture conversion example.
+
 ## 8.71.0
 
 Direct assistants to the local MulmoTerminal Canvas or the ChatGPT View according to the requested destination. Add a local `bake-physics --json` report and a water contact replay example.

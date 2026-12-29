@@ -3364,9 +3364,11 @@ opaque meshes batch by level. Distant scattering materials soften normals
 and broaden highlights. Keep existing distance syntax for streamed tiles.
 
 Use `samples 4` for edges. Optional `temporal` (0–0.9, default 0) blends
-clamped history on consecutive live frames with a fixed camera. Two extra
-half-float targets are needed. A changed camera, resize, seek, pause, loop
-or gap above 150 ms invalidates history. Motion blur, stills and CLI movie
+clamped history on consecutive WebGL live frames. From 8.72 gradual camera
+motion and zoom reproject history using depth. Two extra half-float targets
+with depth are needed. Large camera changes, resize, seek, pause, loop or
+a gap above 150 ms invalidate history. Independently moving surfaces have
+no velocity vectors and may still leave trails. Motion blur, stills and CLI movie
 frames do not accumulate history. For supersampling, render at twice the
 width and height and downsample the result.
 
@@ -6212,6 +6214,7 @@ npm install @gui-chat-plugin/shapescript@latest   # in the workspace
 npx --no-install mulmo3d --help
 npx --no-install mulmo3d check scene.shape --json
 npx --no-install mulmo3d render scene.shape --time 1 -o frame.png
+npx --no-install mulmo3d render scene.shape --times 0,1,0 --evidence -o review-frames
 npx --no-install mulmo3d render scene.shape --times 0,1,2 -o frames      # frames/frame-0001.png …
 npx --no-install mulmo3d render scene.shape --time 1 --pass depth -o depth.png   # or normals, object-id, shadows, lighting
 npx --no-install mulmo3d inspect scene.shape --time 0 --json
@@ -6316,6 +6319,18 @@ one in its place. `movie` needs an `ffmpeg` with `libx264` and `aac`, installed 
   `height` from the top left, `null` where none). Objects not seen are listed too, with
   `background`, the pixels nothing is drawn in. `--json` prints one object; without it, a line an
   object. It writes nothing.
+- `render --evidence` pairs each WebGL colour PNG with a same-stem JSON
+  file. It records the image SHA-256, requested and evaluated seconds,
+  column-major camera matrices, exposure, scene warnings, counts by active
+  Three.js LOD index and the object-ID inspection. Use `--times 0,1,0` to
+  repeat a shot. The diagnostic passes cost extra and run locally.
+  `outsideFrustum: true` means every drawable's bounding sphere misses the
+  frustum. `occluded: true` means the object gained pixels after visible
+  owners were hidden in a second ID pass. Other zero counts can remain
+  ambiguous, including deeper layers or very small geometry. IDs describe
+  source surfaces at the sample time, excluding titles and blur. This does
+  not report tile download state. Omit `--pass` and `--supersample`.
+
 - **`movie`** draws a frame every `1 / fps` seconds from `--start` (0) to `--end` (the length of
   the motion; a model that does not move needs `--end`) and pipes them as PNGs to `ffmpeg`, each
   written once the one before was taken. The model's sound is cut to the same seconds and laid

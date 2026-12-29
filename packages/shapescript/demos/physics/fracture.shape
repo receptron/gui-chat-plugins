@@ -1,0 +1,17 @@
+// Camera and lighting for the 4 m wall demo
+background .045 .062 .096
+camera {
+ position 6 4 7
+ target 0 1 0
+ fov .19
+}
+light { color .65 .79 1 .76 }
+light {
+ orientation 0 -.22 .28
+ color 1 .94 .83 1.4
+ shadow {
+  center 0 0 0
+  radius 6
+  size 1024
+ }
+}
