@@ -32,7 +32,7 @@ const surfaceControls = {
   wetness: [1, 0, 1],
   puddlescale: [1, 0.001, 10000],
   refraction: [0, 0, 1],
-  underwater: [0, 0, 1],
+  underwater: [0, 0, 2],
   ior: [1.333, 1, 2.5],
   depth: [10, 0, 10000],
   roughness: [0.22, 0, 1],
@@ -186,7 +186,7 @@ export function nature(
       (optics.underwater && (!optics.refraction || !optics.wetness))
     )
       throw Error(
-        "surface underwater needs 0 or 1, with positive refraction and wetness when enabled",
+        "surface underwater needs 0, 1 or 2, with positive refraction and wetness when enabled",
       );
     if (optics.absorption.some((n) => n < 0 || n > 100))
       throw Error("surface absorption ranges from 0 to 100");

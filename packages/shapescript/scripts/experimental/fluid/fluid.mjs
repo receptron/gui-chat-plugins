@@ -69,8 +69,19 @@ export function createFluid(device, height = 144) {
   if (!Number.isInteger(height) || height < 72 || height > 288 || height % 72)
     throw RangeError("height must be 72, 144, 216 or 288");
   const width = (height * 16) / 9;
+  return solver(
+    device,
+    width,
+    height,
+    1,
+    `const dims=vec2i(${width},${height});\n` + wgsl,
+  );
+}
+
+// Same storage, checkpoint and fixed-step rules in 2D and 3D.
+function solver(device, width, height, depth, code) {
   const U = GPUBufferUsage;
-  const bytes = width * height * 16;
+  const bytes = width * height * depth * 16;
   const buffers = [];
   function buffer(size = bytes, usage = U.STORAGE | U.COPY_SRC | U.COPY_DST) {
     const b = device.createBuffer({ size, usage });
@@ -88,7 +99,7 @@ export function createFluid(device, height = 144) {
     data: buffer(bytes, U.COPY_DST | U.COPY_SRC),
   }));
   const module = device.createShaderModule({
-    code: `const dims=vec2i(${width},${height});\n` + wgsl,
+    code,
   });
   function kernel(entryPoint, bindings) {
     const pipeline = device.createComputePipeline({
@@ -105,7 +116,8 @@ export function createFluid(device, height = 144) {
     return (pass) => {
       pass.setPipeline(pipeline);
       pass.setBindGroup(0, group);
-      pass.dispatchWorkgroups(width / 8, height / 8);
+      if (depth === 1) pass.dispatchWorkgroups(width / 8, height / 8);
+      else pass.dispatchWorkgroups(width / 4, height / 4, depth / 4);
     };
   }
   const advect = kernel("advect", { 0: state, 1: moved, 6: tick });
@@ -169,9 +181,84 @@ export function createFluid(device, height = 144) {
     width,
     height,
     state,
+    depth,
     seek,
     read: () => read(),
     beforeProjection: () => read(moved),
     destroy: () => buffers.forEach((b) => b.destroy()),
   };
+}
+
+// In 3D xyz store outgoing face velocities and w holds smoke density.
+export function createPlume(device, size = 48) {
+  if (![32, 48, 64].includes(size))
+    throw RangeError("grid side must be 32, 48 or 64");
+  return solver(
+    device,
+    size,
+    size,
+    size,
+    `
+const side=${size};
+@group(0) @binding(0) var<storage,read> state:array<vec4f>;
+@group(0) @binding(1) var<storage,read_write> moved:array<vec4f>;
+@group(0) @binding(2) var<storage,read_write> div:array<f32>;
+@group(0) @binding(3) var<storage,read> pressure:array<f32>;
+@group(0) @binding(4) var<storage,read_write> result:array<f32>;
+@group(0) @binding(5) var<storage,read_write> projected:array<vec4f>;
+@group(0) @binding(6) var<uniform> tick:u32;
+const X=vec3i(1,0,0);
+const Y=vec3i(0,1,0);
+const Z=vec3i(0,0,1);
+fn index(p:vec3i)->u32 {
+ let q=clamp(p,vec3i(0),vec3i(side-1));
+ return u32(q.x+side*(q.y+side*q.z));
+}
+fn local(p:vec3i)->vec3f{return (vec3f(p)+.5)/f32(side)-.5;}
+fn solid(p:vec3i)->bool {
+ let d=local(p);
+ return any(p<vec3i(0)) || any(p>=vec3i(side)) || dot(d,d)<.0169;
+}
+fn walls(p:vec3i,v:vec3f)->vec3f {
+ return select(v,vec3f(0),vec3<bool>(solid(p+X),solid(p+Y),solid(p+Z)));
+}
+fn slab(p:vec3i,t:vec2f)->vec4f{
+ return mix(mix(state[index(p)],state[index(p+X)],t.x),
+            mix(state[index(p+Y)],state[index(p+X+Y)],t.x),t.y);
+}
+@compute @workgroup_size(4,4,4) fn advect(@builtin(global_invocation_id) gid:vec3u){
+ let p=vec3i(gid);
+ let i=index(p);
+ if(solid(p)){moved[i]=vec4f(0);return;}
+ let a=vec3f(p)-state[i].xyz;
+ let q=vec3i(floor(a));let t=fract(a);
+ let old=mix(slab(q,t.xy),slab(q+Z,t.xy),t.z);
+ let sec=f32(tick)/60.;
+ let d=local(p);
+ let r=d-vec3f(.072*sin(sec*3.),-.405,.062*cos(sec*3.));
+ let jet=exp(-dot(r,r)*410.);
+ let density=min(3.,old.w*.989+jet*.7);
+ let force=vec3f(.019*sin(22.*d.y+sec*3.),.025,.018*cos(18.*d.x-sec*2.))*density;
+ let scale=f32(side)/48.;
+ let v=mix(old.xyz*.994+force*scale,vec3f(.16*cos(sec*4.),.91,.23*sin(sec*3.))*scale,jet);
+ moved[i]=vec4f(walls(p,v),density);
+}
+@compute @workgroup_size(4,4,4) fn measure(@builtin(global_invocation_id) gid:vec3u){
+ let p=vec3i(gid);let i=index(p);let v=moved[i].xyz;
+ let d=v.x+v.y+v.z-select(moved[index(p-X)].x,0.,p.x==0)
+  -select(moved[index(p-Y)].y,0.,p.y==0)-select(moved[index(p-Z)].z,0.,p.z==0);
+ div[i]=select(d,0.,solid(p));
+}
+fn n(p:vec3i,c:f32)->f32{return select(pressure[index(p)],c,solid(p));}
+@compute @workgroup_size(4,4,4) fn jacobi(@builtin(global_invocation_id) gid:vec3u){
+ let p=vec3i(gid);let i=index(p);let c=pressure[i];
+ result[i]=(n(p-X,c)+n(p+X,c)+n(p-Y,c)+n(p+Y,c)+n(p-Z,c)+n(p+Z,c)-div[i])/6.;
+}
+@compute @workgroup_size(4,4,4) fn project(@builtin(global_invocation_id) gid:vec3u){
+ let p=vec3i(gid);let i=index(p);
+ let grad=vec3f(pressure[index(p+X)],pressure[index(p+Y)],pressure[index(p+Z)])-pressure[i];
+ projected[i]=select(vec4f(walls(p,moved[i].xyz-grad),moved[i].w),vec4f(0),solid(p));
+}
+`,
+  );
 }

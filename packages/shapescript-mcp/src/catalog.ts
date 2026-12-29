@@ -68,7 +68,7 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "underwater",
-      "Mulmo3D 8.100.0+. Look up through a surface with positive refraction and wetness. Outside the refraction window the water tint approximates total internal reflection.",
+      "Mulmo3D 8.100.0+. Look up through a surface with positive refraction and wetness. Outside the refraction window underwater 1 uses water tint. Use underwater 2 (8.103+) for a planar reflection of submerged objects at the cost of another scene pass.",
       "水中 屈折 underwater refraction",
       "sky {}\ncamera {\n position 0 -2 1\n target 0 1 0\n}\nsurface {\n refraction .9\n wetness 1\n underwater 1\n}\nsphere { position 0 2 0 }",
     ],

@@ -191,6 +191,7 @@ function portOne(object, from, renderer, response) {
   const field = from.waveMap ? waveField(renderer, from) : null;
   const caustics = from.waveEffects?.value.x ?? 0;
   const underwater = !!from.sheetUnderwater?.value;
+  const reverseMirror = from.sheetUnderwater?.value === 2;
   const through = from.sheetOptics
     ? new RenderTarget(512, 512, {
         type: HalfFloatType,
@@ -208,9 +209,10 @@ function portOne(object, from, renderer, response) {
   const weather = uniform(from.weather.value);
   const seaMatrix = uniform(new Matrix4());
   // As the engine's Reflector: 512 square, half float, not multisampled.
-  const target = from.reflectance.value
-    ? new RenderTarget(512, 512, { type: HalfFloatType })
-    : null;
+  const target =
+    from.reflectance.value || reverseMirror
+      ? new RenderTarget(512, 512, { type: HalfFloatType })
+      : null;
 
   const spread = 16 * (from.sheetBlur?.value ?? 0) ** 2;
   if (target && spread) {
@@ -414,9 +416,13 @@ function portOne(object, from, renderer, response) {
           );
         }
         // refract returns zero outside Snell's window.
-        const transmitted = underwater
-          ? select(dot(ray, ray).lessThan(0.5), 0, 1)
-          : above;
+        const tir = above.lessThan(0.5).and(dot(ray, ray).lessThan(0.5));
+        if (reverseMirror) bed.assign(select(tir, reflected, bed));
+        const transmitted = reverseMirror
+          ? float(1)
+          : underwater
+            ? select(dot(ray, ray).lessThan(0.5), 0, 1)
+            : above;
         const tint = underwater
           ? select(above.lessThan(0.5), uniform(old.color), diffuse)
           : diffuse;
@@ -483,6 +489,8 @@ function portOne(object, from, renderer, response) {
     target,
     through,
     underwater,
+    reverseMirror,
+    topMirror: !!from.reflectance.value,
     time,
     above,
     seaMatrix,
@@ -549,7 +557,7 @@ export function portSea(scene, camera, renderer, sky = null) {
     at.setFromMatrixPosition(mirrorWorld);
     eye.setFromMatrixPosition(camera.matrixWorld);
     rotation.extractRotation(mirrorWorld);
-    normal.set(0, 0, 1).applyMatrix4(rotation);
+    normal.set(0, 0, water.above.value ? 1 : -1).applyMatrix4(rotation);
     view.subVectors(at, eye);
     if (view.dot(normal) > 0) return false;
     view.reflect(normal).negate().add(at);
@@ -658,7 +666,11 @@ export function portSea(scene, camera, renderer, sky = null) {
             volumes?.enter();
           }
         }
-        if (water.above.value && water.target && aimMirror(water)) {
+        if (
+          (water.above.value ? water.topMirror : water.reverseMirror) &&
+          water.target &&
+          aimMirror(water)
+        ) {
           sky?.(virtual);
           renderer.setRenderTarget(water.target);
           renderer.render(scene, virtual);

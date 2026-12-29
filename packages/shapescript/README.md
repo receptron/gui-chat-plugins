@@ -5406,7 +5406,7 @@ Inside water, use an integer `seed` from −10000 to 10000 (default 37) to vary 
 reflection at grazing angles. Try amplitude 0.04 and speed 0.6 for sheltered
 water, or amplitude 0 for a still surface. Give the sky a colour and place
 a bright object above the horizon to see its reflection. The mirror uses a
-512 × 512 render target per sheet. It does not simulate underwater refraction.
+512 × 512 render target per sheet. For the view from below see [UnderGlass](examples/vfx/UnderGlass.shape).
 
 **Optical planes (8.52.0+).** Use a root `surface` to combine waves, planar reflection,
 screen-space refraction and absorption. Existing `water` scenes retain their original
@@ -6503,6 +6503,8 @@ as the first argument sets `count` (2–64), `size` (width, height, thickness),
 `seed`, `impulse`, `seconds`, `fps` and `mode`. Each Voronoi cell becomes a convex
 prism for both collisions and drawing. See [ShatterGlass](examples/vfx/ShatterGlass.shape).
 
+**Convex fracture (8.103+).** See the JSON at the top of [PrismFall](examples/vfx/PrismFall.shape). Supply an optional `outline` of 3–32 strictly convex XY vertices in either winding. Coordinates range from 0 to 1 relative to the lower left of the slab, with at least 1% area coverage. The optional impulse `origin` uses the same coordinates and must lie inside or on the polygon. It defaults to the mean of its vertices.
+
 **Local debris experiment (8.101+).** From `packages/shapescript`, run
 `node scripts/experimental/debris.mjs > blocks.shape` to generate animation
 tracks. [ReverseRuin](examples/vfx/ReverseRuin.shape) adds lighting and a
@@ -7552,7 +7554,7 @@ cube {
 
 - Use one field per line. Repeat `stamp seconds x z radius strength` in local space. Strength is 0–1, with negative values down to −1 also accepted for reverse water impulses. `interact "name"` samples a unique object's origin against the resting surface at 30 Hz. Put a named proxy at a foot or wheel for contact away from a model origin. A contact is a sphere with local `contactRadius` (default .22). `pressure` defaults to .6. This visual interaction leaves the object's path unchanged. Use explicit stamps for fast impacts between samples.
 - For directional swell, set `breakers 4.6 .17 .63` on a [surface](examples/vfx/RollingSurf.shape) with positive amplitude. The three values are wavelength in scene units (at least .01 and eight grid cells), heading in half turns (0 toward +Z, .5 toward +X), and strength from 0 (original swell) to 1 (directional train). Crests sharpen without overturning.
-- To [look up through water](examples/vfx/UnderGlass.shape), set `underwater 1` on a surface with positive refraction and wetness. Absorption applies along the submerged path. Beyond the refraction window the surface uses the water color as an approximation. This does not add fog to submerged objects.
+- To [look up through water](examples/vfx/UnderGlass.shape), set `underwater 1` on a surface with positive refraction and wetness. Absorption applies along the submerged path. Beyond the refraction window the surface uses the water color as an approximation. Use [underwater 2](examples/vfx/MirrorLagoon.shape) (8.103+) to capture submerged objects in a planar reflection outside the window. This costs an additional scene pass and approximates a flat interface. Neither setting adds fog to submerged objects.
 - Waves use `realistic`, `ink`, `lava`, `neon` or `ice`. Set `resolution` 32–512 (longest grid axis), `propagation` .01–20 units/s, `damping` 0–1 (velocity retained each 1/60 s, default .985), `caustics`, `foam` and `spray` 0–1. Leave speed at 1. Use a visible bed and refraction for projected caustics. Caustics approximate overhead light focusing from wave curvature plus procedural detail. Wave impulses fade over a bounded 3–6 second history. Small or fast pools use a coarser stable grid. Interactive displacement needs floating-point WebGL 2 render targets.
 - For ground replace the whole definition with e.g. `export define Trail surface` containing `simulation tracks`, `style sand`, `size 6 5`, `depth .18`, `recovery 3` and `duration 4` on separate lines. Styles are `snow`, `sand`, `mud`, `grass`, `rice`. Recovery is seconds, 0 keeps tracks for this playback. Ground uses snowfield dimensions, seed and detail. Grass and rice here are built-in blade patches. Water settings do not apply. Add `powder .7` (0–1) for loose snow, sand or mud thrown up on contact.
 - For a putting green, add separate lines `simulation tracks`, `interact "putt"`, `contactRadius .034`, `pressure .95` and `recovery 2.4` inside a sized `grass` block with a putt. This uses the computed ball path. On surveyed `terrain` use stamps or keyed targets. Pressure darkens turf and bends generated blades without changing collision heights. Up to 16 regions share one 512² pressure atlas. Distant groups of marks get separate tiles automatically. On very long continuous tracks, split the ground into patches if fine marks disappear. On mapped grass the uppermost clipped triangle supplies the contact height.

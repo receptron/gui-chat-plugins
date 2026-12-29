@@ -10,6 +10,8 @@ const build = (s: string) => astToThreeJS(parseShapeScript(s));
 it("requires explicit underwater mode with a transmitting surface", () => {
   for (const lines of [
     "underwater 1",
+    "underwater 2",
+    "refraction 1\nunderwater 3",
     "refraction 1\nunderwater .5",
     "refraction 1\nunderwater 1\nwetness 0",
   ])
@@ -23,41 +25,57 @@ it("requires explicit underwater mode with a transmitting surface", () => {
 });
 
 it("captures a background from below only for opted-in refractive sheets", () => {
-  for (const enabled of [false, true]) {
-    const root = build(
-      "surface {\nrefraction 1\nreflection 1\n" +
-        (enabled ? "underwater 1\n" : "") +
-        "}",
-    );
-    const scene = new THREE.Scene();
-    scene.add(root);
-    const camera = new THREE.PerspectiveCamera();
-    camera.position.set(0, -2, 0);
-    camera.updateMatrixWorld();
-    let draws = 0;
-    const renderer = {
-      extensions: { has: () => true },
-      xr: { enabled: false },
-      shadowMap: { autoUpdate: true },
-      getRenderTarget: () => null,
-      setRenderTarget: () => {},
-      clear: () => {},
-      render: () => {
-        draws++;
-      },
-    } as unknown as THREE.WebGLRenderer;
-    root.traverse((o) => {
-      if (o instanceof THREE.Mesh)
-        o.onBeforeRender(
-          renderer,
-          scene,
-          camera,
-          o.geometry,
-          o.material,
-          new THREE.Group(),
-        );
-    });
-    assert.equal(draws, Number(enabled));
-    assert.equal(renderer.shadowMap.autoUpdate, true);
-  }
+  for (const reflection of [0, 1])
+    for (const mode of [0, 1, 2]) {
+      const root = build(
+        `surface {\nrefraction 1\nreflection ${reflection}\nunderwater ${mode}\n}`,
+      );
+      const scene = new THREE.Scene();
+      scene.add(root);
+      const camera = new THREE.PerspectiveCamera();
+      camera.position.set(0, -2, 0);
+      camera.lookAt(0, 0, -0.5);
+      camera.updateMatrixWorld();
+      let draws = 0;
+      const renderer = {
+        state: { buffers: { depth: { setMask: () => {} } } },
+        extensions: { has: () => true },
+        xr: { enabled: false },
+        shadowMap: { autoUpdate: true },
+        getRenderTarget: () => null,
+        setRenderTarget: () => {},
+        clear: () => {},
+        render: (_scene: THREE.Scene, view: THREE.Camera) => {
+          assert.equal(
+            view.position.y,
+            draws === 0 ? camera.position.y : -camera.position.y,
+          );
+          draws++;
+        },
+      } as unknown as THREE.WebGLRenderer;
+      const draw = () =>
+        root.traverse((o) => {
+          if (o instanceof THREE.Mesh)
+            o.onBeforeRender(
+              renderer,
+              scene,
+              camera,
+              o.geometry,
+              o.material,
+              new THREE.Group(),
+            );
+        });
+      draw();
+      assert.equal(draws, mode);
+      draws = 0;
+      camera.position.y = 2;
+      camera.updateMatrixWorld();
+      draw();
+      assert.equal(
+        draws,
+        1 + reflection,
+        "the upper mirror is independent of underwater mode",
+      );
+      assert.equal(renderer.shadowMap.autoUpdate, true);
+    }
 });

@@ -1,6 +1,6 @@
 # Reusable visual effects
 
-BlueDepth, ShapeDrift, ShatterGlass, UnderGlass, BrushHarbor, ReverseRuin and TornBanner are standalone scenes. Each other file contains one self-contained export and a small showcase. Paste the export into your scene, then use its name as below. When working with a published version, import the exact reference returned by the catalog and use its alias. The public examples below are CC BY 4.0 by snakajima.
+MirrorLagoon, PrismFall, BlueDepth, ShapeDrift, ShatterGlass, UnderGlass, BrushHarbor, ReverseRuin and TornBanner are standalone scenes. Each other file contains one self-contained export and a small showcase. Paste the export into your scene, then use its name as below. When working with a published version, import the exact reference returned by the catalog and use its alias. The public examples below are CC BY 4.0 by snakajima.
 
 | Source                               | Preview                                    | Controls and cost per use                                                                                          |
 | ------------------------------------ | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
@@ -26,6 +26,8 @@ BlueDepth, ShapeDrift, ShatterGlass, UnderGlass, BrushHarbor, ReverseRuin and To
 | [MagmaPulse](MagmaPulse.shape)       | ![Lava](MagmaPulse.png)                    | Glowing veins on rock. Frequency, width, seconds and emission.                                                     |
 | [TideLace](TideLace.shape)           | ![Foam](TideLace.png)                      | XZ beach. Tide amplitude, foam width, seconds and shore Z.                                                         |
 | [PhaseGhost](PhaseGhost.shape)       | ![Hologram](PhaseGhost.png)                | Lines per unit, glitch strength, seconds and emission.                                                             |
+| [MirrorLagoon](MirrorLagoon.shape)   | ![Lagoon](MirrorLagoon.png)                | Underwater reflection adds a planar capture.                                                                       |
+| [PrismFall](PrismFall.shape)         | ![Gem](PrismFall.png)                      | 25 baked shards with a reversible trajectory.                                                                      |
 | [Afterglow](Afterglow.shape)         | ![Secondary blooms](Afterglow.png)         | Four phases and 9,000 points per shell including a flash and ten secondary bursts.                                 |
 | [ShapeDrift](ShapeDrift.shape)       | ![Point ring](ShapeDrift.png)              | 29,000 glow particles interpolate from a sphere to a torus and back.                                               |
 | [ShatterGlass](ShatterGlass.shape)   | ![Falling shards](ShatterGlass.png)        | 28 locally simulated convex prisms in a six-second mirrored replay.                                                |

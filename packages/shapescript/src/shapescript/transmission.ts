@@ -15,7 +15,7 @@ float sheetDistance(vec2 uv) {
  return (sheetProjection[3][2]-z*sheetProjection[3][3])/
         (sheetProjection[2][2]-z*sheetProjection[2][3]);
 }
-vec3 transmittedColor(vec3 eyeDir,vec3 surfaceNormal,vec3 tint,vec3 bulkTint,vec3 sheetPosition) {
+vec3 transmittedColor(vec3 eyeDir,vec3 surfaceNormal,vec3 tint,vec3 bulkTint,vec3 sheetPosition,vec3 reflected) {
  vec4 projected=sheetProjection*vec4(-sheetPosition,1.);
  vec2 uv=.5+.5*projected.xy/projected.w;
  bool below=seaAbove<.5 && sheetUnderwater>.5;
@@ -48,7 +48,11 @@ vec3 transmittedColor(vec3 eyeDir,vec3 surfaceNormal,vec3 tint,vec3 bulkTint,vec
    bed*=1.+waveEffects.x*submerged*(.62*concentration+.72*fine);
  }
  #endif
- return internalReflection?waterTint:mix(waterTint,bed,transmittance);
+ if(internalReflection){
+   if(sheetUnderwater<1.5 || mirrorVisible<.5) return waterTint;
+   bed=reflected;
+ }
+ return mix(waterTint,bed,transmittance);
 }
 `;
 

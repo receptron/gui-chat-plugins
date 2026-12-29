@@ -1,0 +1,104 @@
+// Up through Snell's window. The two fish are below the camera.
+// Their reflections cross the dark rim of the bright sky.
+background .21 .66 1
+camera {
+ position 0 -2 0
+ target 0 0 -.1
+ fov .61
+}
+light { color .78 .88 1 1.34 }
+light {
+ orientation 0 -.2 .34
+ color 1 .83 .47 2
+}
+postprocess {
+ tone aces
+ exposure .93
+ bloom .27
+ threshold .86
+}
+surface {
+ size 42 42
+ color .01 .09 .18
+ amplitude .009
+ speed .64
+ underwater 2
+ absorption .062 .026 .012
+ refraction 1
+ roughness .42
+ duration 6
+}
+cube {
+ position 0 -5 0
+ color .004 .06 .13
+ size 50 .2 50
+}
+detail 16
+for i in 0 to 1 {
+ animate {
+  duration 6
+  steps 120
+  motion position (1-2*i)*(6.72+.72*sin(time*pi/3)) -2.56 1.46*sin(time*pi/3+i*2)
+  motion orientation 0 i+.13*sin(time*pi/3) 0
+  color 1 .12 .008
+  sphere { size 1.45 .79 3.16 }
+  color .99 .88 .63
+  for z in (-.73 .46) {
+   sphere {
+    position 0 0 z
+    size 1.47 .8 .54
+   }
+  }
+  for s in (-1 1) {
+   color .05 .02 .01
+   sphere {
+    position .36*s .26 -.87
+    size .24
+   }
+   color 1 .21 .004
+   sphere {
+    position .74*s 0 .2
+    orientation 0 .26*s 0
+    size .54 .23 1.21
+   }
+   sphere {
+    position .34*s 0 1.68
+    orientation 0 .19*s 0
+    size .71 .26 1.43
+   }
+  }
+ }
+}
+for i in 0 to 43 {
+ define a i*2.4
+ define r 8+13*rnd
+ group {
+  position r*cos(a) -4.91 r*sin(a)
+  orientation 0 a 0
+  color .01 .11+.17*rnd .13
+  for j in -2 to 2 {
+   tube {
+    sides 5
+    smooth
+    point 0 0 0 radius .12
+    point j*.26 1 .32*sin(a+j) radius .18
+    point j*.51 1.8+.15*cos(a) .6*sin(a+j) radius .13
+    point j*.54 2.61+.24*sin(i+j) .45*sin(a+j) radius .001
+   }
+  }
+ }
+}
+group {
+ position 0 1.6 0
+ orientation 0 .12 0
+ for j in 0 to 35 {
+  group {
+   orientation 0 j/18 0
+   sphere {
+    position 0 0 1.21
+    color if (j%9)<3 { (1 .88 .55) } else { (1 .029 .004) }
+    size .54 .56 .61
+   }
+  }
+ }
+}

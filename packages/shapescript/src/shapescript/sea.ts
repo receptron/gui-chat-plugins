@@ -134,7 +134,8 @@ export function sea(
         )
       : undefined;
   const reflectance = wetness ? (optics?.reflection ?? 0.021) : 0;
-  const blur = reflectance ? (optics?.reflectionBlur ?? 0) : 0;
+  const reverseMirror = optics?.underwater === 2;
+  const blur = reflectance || reverseMirror ? (optics?.reflectionBlur ?? 0) : 0;
   const random = scatterRandom(seed);
   const origin = new THREE.Vector2(random() * 32, random() * 32);
   const segments = (length: number) =>
@@ -166,6 +167,7 @@ export function sea(
       !!optics,
       !!field,
       !!reflectance,
+      reverseMirror,
       !!through,
       !!rings,
       masked,
@@ -176,13 +178,14 @@ export function sea(
   const localEye = new THREE.Vector3();
   // Three's planar reflector uses local XY with a +Z normal. Keep the actual
   // mesh in XZ so exports, bounds and transforms use the same coordinates.
-  const mirror = !reflectance
-    ? undefined
-    : new Reflector(geometry, {
-        textureWidth: 512,
-        textureHeight: 512,
-        multisample: 0,
-      });
+  const mirror =
+    !reflectance && !reverseMirror
+      ? undefined
+      : new Reflector(geometry, {
+          textureWidth: 512,
+          textureHeight: 512,
+          multisample: 0,
+        });
   const mip = { value: 0 };
   if (mirror && blur) {
     const texture = mirror.getRenderTarget().texture;
@@ -190,6 +193,8 @@ export function sea(
     texture.minFilter = THREE.LinearMipmapLinearFilter;
   }
   const plane = new THREE.Matrix4().makeRotationX(-Math.PI / 2);
+  const underside = new THREE.Matrix4().makeRotationX(Math.PI / 2);
+  const flipPlane = new THREE.Matrix4().makeScale(1, -1, 1);
   const uniforms = (mirror?.material as THREE.ShaderMaterial | undefined)
     ?.uniforms;
   material.addEventListener("dispose", () => {
@@ -307,9 +312,9 @@ uniform mat4 seaMatrix;
      vec2 uv=seaProjection.xy/seaProjection.w;
      vec3 tilt=${optics ? "sheetX*dot(normal,sheetX)+sheetZ*dot(normal,sheetZ)" : "mat3(viewMatrix)*vec3(seaN.x,0.,seaN.z)"};
      uv+=vec2(-tilt.x*.42,tilt.z*1.45);
-     vec3 reflected=${blur ? "softMirror(uv)" : reflectance ? "texture2D(seaMirror,clamp(uv,.001,.999)).rgb" : "vec3(0.)"};
+     vec3 reflected=${blur ? "softMirror(uv)" : mirror ? "texture2D(seaMirror,clamp(uv,.001,.999)).rgb" : "vec3(0.)"};
      vec3 diffuseSheet=totalDiffuse;
-     ${through ? "if(seaAbove>0. || sheetUnderwater>0.) diffuseSheet=mix(totalDiffuse,transmittedColor(eye,normal,totalDiffuse,diffuse,vViewPosition),wet*sheetOptics.x);" : ""}
+     ${through ? "if(seaAbove>0. || sheetUnderwater>0.) diffuseSheet=mix(totalDiffuse,transmittedColor(eye,normal,totalDiffuse,diffuse,vViewPosition,reflected),wet*sheetOptics.x);" : ""}
      ${field && !through ? "if(waveEffects.x>0.) diffuseSheet+=wet*waveEffects.x*waveWeb(st,waveSlope)*(.07+totalDiffuse);" : ""}
      outgoingLight=${reflectance ? "mix(diffuseSheet,reflected,fresnel)" : "diffuseSheet"}+totalSpecular;
      if(weather.x>0.){
@@ -357,8 +362,11 @@ uniform mat4 seaMatrix;
         );
         renderer.setRenderTarget(target);
       }
-      if (!mirror || !above.value) return;
-      mirror.matrixWorld.multiplyMatrices(object.matrixWorld, plane);
+      if (!mirror || !(above.value ? reflectance : reverseMirror)) return;
+      mirror.matrixWorld.multiplyMatrices(
+        object.matrixWorld,
+        above.value ? plane : underside,
+      );
       const volumes = mirrorVolumes.get(scene);
       const reflected = mirror.getRenderTarget();
       if (volumes && !reflected.depthTexture) {
@@ -369,6 +377,9 @@ uniform mat4 seaMatrix;
         );
       }
       mirror.onBeforeRender(renderer, scene, camera, geom, mat, group);
+      // Reflector maps coordinates on its own XY plane. Flipping its
+      // normal also reversed Y, but the sheet still passes (x,-z).
+      if (!above.value) uniforms?.textureMatrix?.value.multiply(flipPlane);
       reflection.value = volumes
         ? volumes(mirror.getReflectionCamera(camera), reflected)
         : reflected.texture;

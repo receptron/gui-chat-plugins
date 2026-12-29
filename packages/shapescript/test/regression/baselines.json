@@ -227,6 +227,11 @@
       "sha256": "eaec7edca3a98d1edb62f42f5ab2bb45a9ccaedc5a60fdf91bb448ce9e5c3ff5",
       "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
     },
+    "vfx/MirrorLagoon": {
+      "times": [0, 2, 4, 6],
+      "sha256": "24bc1a3d8386e7ed696b981088b610ec6dd52dfe4dd3196061344d025b98f931",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
     "vfx/NorthernVeil": {
       "times": [0, 2, 4, 6],
       "sha256": "8674833fc64349a7bd60c77be44f8a5181283c339453954e97b3c1580c66e756",
@@ -250,6 +255,11 @@
     "vfx/PointVortex": {
       "times": [0, 1.3333, 2.6667, 4],
       "sha256": "44a770550b289600a999c3e2fa25aad890d1dfdf488c53e2a9679687d179ad39",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
+    "vfx/PrismFall": {
+      "times": [0, 2, 4, 6],
+      "sha256": "21a23ef252819447ca2092167c8c3ddda631d32047728db80a233930269d1ae9",
       "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
     },
     "vfx/PulseLattice": {

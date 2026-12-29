@@ -2,6 +2,10 @@
 
 Reference [12 demos](https://x.com/nagi_aiwatch/status/2137854143179989061). Use original ShapeScript and engine code. Check attribution and licenses per upstream before importing code. Keep simulation, baking and rendering on the client. MCP stores and validates source and metadata.
 
+## Status in 8.103.0 development
+
+[MirrorLagoon and PrismFall](examples/vfx/README.md) cover underwater planar reflection and convex slab fracture. Check rewind with the same backend. The [3D plume](scripts/experimental/fluid/README.md) and [dynamic particle shadows](scripts/experimental/shadow/README.md) run locally as separate WebGPU studies. General scene integration and arbitrary shadow directions remain open.
+
 ## Status in 8.102.0 development
 
 [Afterglow, ShapeDrift, BlueDepth and ShatterGlass](examples/vfx/README.md)

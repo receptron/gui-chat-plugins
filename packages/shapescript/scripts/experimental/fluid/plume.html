@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Ember Tide · Mulmo3D</title>
+  <style>
+    body {
+      background: #080d1c;
+      color: #ebf6ff;
+      font: 16px system-ui;
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+    }
+    main {
+      width: min(94vw, 1100px);
+    }
+    header,
+    footer {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    header {
+      justify-content: space-between;
+    }
+    b {
+      color: #75e8f9;
+      font-size: 12px;
+      letter-spacing: 0.13em;
+    }
+    h1 {
+      font-size: clamp(21px, 4vw, 36px);
+      font-weight: 450;
+      letter-spacing: -0.04em;
+      margin: 12px 0;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      aspect-ratio: 16/9;
+      border: 1px solid #21304f;
+      border-radius: 14px;
+      margin: 12px 0 20px;
+    }
+    button {
+      border: none;
+      background: #204059;
+      color: #b4f4ff;
+      min-width: 84px;
+      padding: 10px;
+      border-radius: 30px;
+      cursor: pointer;
+    }
+    input {
+      flex: 1;
+      accent-color: #6feeff;
+      min-width: 80px;
+    }
+    output {
+      font-variant-numeric: tabular-nums;
+    }
+    p {
+      color: #9fb3cc;
+      font-size: 14px;
+    }
+  </style>
+  <main>
+    <header>
+      <h1>Ember Tide</h1>
+      <b>MULMO3D / WEBGPU STUDY</b>
+    </header>
+    <canvas width="800" height="450"></canvas>
+    <footer>
+      <button id="play">Pause</button
+      ><input
+        id="seek"
+        aria-label="Seek"
+        type="range"
+        value="155"
+        min="0"
+        max="600"
+      /><output></output>
+    </footer>
+    <footer>
+      <label for="orbit">Orbit</label
+      ><input id="orbit" type="range" min="-180" max="180" value="26" />
+    </footer>
+    <p>
+      Rotate around the rising plume. The sphere deflects the flow. Pause and
+      seek to inspect a single instant from different angles.
+    </p>
+  </main>
+  <script type="module">
+    import { createPlume, hz, duration } from "./fluid.mjs";
+    const $ = (s) => document.querySelector(s);
+    const fail = (e) => {
+      $("p").textContent = String(e);
+      $("#play").disabled = true;
+      $("#seek").disabled = true;
+    };
+    async function start() {
+      const adapter = await navigator.gpu?.requestAdapter();
+      if (!adapter)
+        throw Error(
+          "WebGPU unavailable. Try recent Chrome on localhost with hardware acceleration.",
+        );
+      const device = await adapter.requestDevice();
+      device.addEventListener("uncapturederror", (e) => fail(e.error.message));
+      const f = createPlume(device, 48);
+      const context = $("canvas").getContext("webgpu"),
+        format = navigator.gpu.getPreferredCanvasFormat();
+      context.configure({ device, format });
+      const module = device.createShaderModule({
+        code: `
+ @group(0) @binding(0) var<storage,read> field:array<vec4f>;
+ @vertex fn vert(@builtin(vertex_index) i:u32)->@builtin(position) vec4f{
+ return vec4f(array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3))[i],0,1);
+ }
+ @group(0) @binding(1) var<uniform> yaw:f32;
+ const N=${f.width};
+ fn sampleAt(p:vec3i)->f32{
+  let c=clamp(p,vec3i(0),vec3i(N-1));
+  return field[c.x+N*(c.y+N*c.z)].w;
+ }
+ fn plane(p:vec3i,t:vec2f)->f32{
+  let x=vec3i(1,0,0); let y=vec3i(0,1,0);
+  return mix(mix(sampleAt(p),sampleAt(p+x),t.x),mix(sampleAt(p+y),sampleAt(p+x+y),t.x),t.y);
+ }
+ fn density(v:vec3f)->f32{
+  let q=(v+.5)*f32(N)-.5;
+  let p=vec3i(floor(q));let t=fract(q);
+  return mix(plane(p,t.xy),plane(p+vec3i(0,0,1),t.xy),t.z);
+ }
+ @fragment fn frag(@builtin(position) pos:vec4f)->@location(0) vec4f {
+  let uv=(pos.xy-vec2f(400,225))/408.;
+  let ray=vec3f(sin(yaw),0,cos(yaw));
+  let start=vec3f(ray.z*uv.x,-uv.y,-ray.x*uv.x);
+  let radius=length(uv);
+  var light=vec3f(0);
+  var transmission=1.;
+  let sky=vec3f(.006,.013,.04)+vec3f(.03,.12,.17)*exp(-6.*radius);
+  for(var k=0;k<86;k++){
+   let p=start+ray*(.70833-f32(k)/60.);
+   if(any(abs(p)>vec3f(.5))){continue;}
+   let r=length(p);
+   if(r<.13){
+    light+=transmission*(vec3f(.02,.026,.055)+vec3f(.11,.61,.92)*pow(radius/.13,5.));
+    transmission=0.; break;
+   }
+   let d=density(p)*(1.-smoothstep(.32,.5,abs(p.y)));
+   let alpha=1.-exp(-d*.44);
+   let flame=mix(vec3f(.007,.28,.84),vec3f(1.8,.18,.015),smoothstep(.07,.48,d));
+   let emit=flame+vec3f(1.,.88,.31)*smoothstep(.44,1.4,d);
+   light+=transmission*alpha*emit;
+   transmission*=1.-alpha;
+   if(transmission<.004){break;}
+  }
+  light+=transmission*sky+vec3f(.044,.45,.8)*exp(-240.*abs(radius-.13));
+  return vec4f(pow(1.-exp(-light),vec3f(.4545)),1.);
+ }`,
+      });
+      const pipeline = device.createRenderPipeline({
+        layout: "auto",
+        vertex: { module, entryPoint: "vert" },
+        fragment: { module, entryPoint: "frag", targets: [{ format }] },
+      });
+      const angle = device.createBuffer({
+        size: 4,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      const group = device.createBindGroup({
+        layout: pipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: f.state } },
+          { binding: 1, resource: { buffer: angle } },
+        ],
+      });
+      let tick = 155,
+        playing = true,
+        previous = -1,
+        previousYaw = NaN,
+        last = 0;
+      $("#play").onclick = () => {
+        playing = !playing;
+        $("#play").textContent = playing ? "Pause" : "Play";
+        last = 0;
+      };
+      $("#seek").oninput = (e) => {
+        tick = Number(e.target.value);
+        if (playing) $("#play").click();
+      };
+      async function frame(now) {
+        if (playing && last)
+          tick =
+            (tick + Math.min(3, ((now - last) * hz) / 1000)) % (duration * hz);
+        last = now;
+        const step = Math.floor(tick);
+        const yaw = Number($("#orbit").value);
+        if (previous !== step || previousYaw !== yaw) {
+          previousYaw = yaw;
+          device.queue.writeBuffer(
+            angle,
+            0,
+            new Float32Array([(yaw * Math.PI) / 180]),
+          );
+          f.seek(step);
+          const cmd = device.createCommandEncoder();
+          const pass = cmd.beginRenderPass({
+            colorAttachments: [
+              {
+                view: context.getCurrentTexture().createView(),
+                loadOp: "clear",
+                storeOp: "store",
+              },
+            ],
+          });
+          pass.setPipeline(pipeline);
+          pass.setBindGroup(0, group);
+          pass.draw(3);
+          pass.end();
+          device.queue.submit([cmd.finish()]);
+          await device.queue.onSubmittedWorkDone();
+          previous = step;
+          if (playing) $("#seek").value = String(step);
+          $("output").textContent = (step / hz).toFixed(2) + " / 10 s";
+        }
+        requestAnimationFrame((t) => frame(t).catch(fail));
+      }
+      await frame(0);
+    }
+    start().catch(fail);
+  </script>
+</html>

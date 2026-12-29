@@ -62,3 +62,140 @@ test("fracture bounds protect solver before simulation", () => {
     assert.throws(() => bakeFracture(invalid), /fracture/);
   }
 });
+
+const triangle = [
+  [0, 0],
+  [1, 0],
+  [0.5, 1],
+];
+const pentagon = [
+  [0, 0.64],
+  [0.5, 0],
+  [1, 0.64],
+  [0.78, 1],
+  [0.22, 1],
+];
+test("custom cells conserve plate area, winding and center of mass", () => {
+  for (const [outline, area] of [
+    [triangle, 0.5],
+    [pentagon, 0.5 * 0.64 + (0.36 * (1 + 0.56)) / 2],
+  ]) {
+    for (const ring of [outline, outline.slice().reverse()]) {
+      let state = 576;
+      const cells = fractureCells(
+        8,
+        3,
+        0.12,
+        64,
+        () =>
+          (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296,
+        ring,
+      );
+      assert.equal(cells.length, 64);
+      assert.ok(
+        Math.abs(cells.reduce((s, c) => s + c.area, 0) - 24 * area) < 1e-9,
+      );
+      assert.ok(Math.abs(cells.reduce((s, c) => s + c.area * c.x, 0)) < 1e-9);
+      if (outline === triangle)
+        assert.ok(
+          Math.abs(cells.reduce((s, c) => s + c.area * c.y, 0) - 24 * area) <
+            1e-9,
+        );
+      for (const { x, y, profile } of cells) {
+        for (const [dx, dy] of profile) {
+          const px = (x + dx) / 8 + 0.5,
+            py = (y + dy) / 3;
+          for (const [i, [a, b]] of outline.entries()) {
+            const [c, d] = outline[(i + 1) % outline.length];
+            assert.ok((c - a) * (py - b) - (d - b) * (px - a) >= -1e-10);
+          }
+        }
+      }
+    }
+  }
+});
+test("custom outline rejects malformed, tiny, concave and self-crossing boundaries", () => {
+  const star = [0, 2, 4, 1, 3].map((i) => pentagon[i]);
+  for (const outline of [
+    null,
+    [],
+    triangle.slice(1),
+    Array(33).fill([0, 0]),
+    [...triangle, triangle[0]],
+    [
+      [0, 0],
+      [1, 0],
+      [0, 0.01],
+    ],
+    [
+      [0, 0],
+      [1, 0],
+      [1, 1],
+      [0.5, 0.4],
+      [0, 1],
+    ],
+    star,
+    [
+      [0, 0],
+      [0.5, 0],
+      [1, 0],
+      [0, 1],
+    ],
+    [
+      [0, 0],
+      [1, 0],
+      [-0.5, 1],
+    ],
+    [
+      [0, 0],
+      [1, 0],
+      [NaN, 1],
+    ],
+    [
+      [0, 0],
+      [1, 0],
+      [0, 1, 1],
+    ],
+  ]) {
+    assert.throws(() => bakeFracture({ outline }), /fracture outline/);
+  }
+  for (const origin of [
+    null,
+    [1, 1],
+    [0.2],
+    [-1, 0],
+    [0.5, Infinity],
+    ["0", 0],
+  ]) {
+    assert.throws(
+      () => bakeFracture({ outline: triangle, origin }),
+      /fracture origin/,
+    );
+  }
+});
+test("blast origin changes trajectories and preserves starting poses and shapes", () => {
+  const config = {
+    outline: pentagon,
+    seed: 11,
+    count: 8,
+    fps: 10,
+    seconds: 1,
+    mode: "forward",
+  };
+  const left = bakeFracture({ ...config, origin: pentagon[0] });
+  const right = bakeFracture({ ...config, origin: pentagon[2] });
+  assert.notEqual(left, right);
+  const initial = (script) =>
+    script
+      .split("\n")
+      .filter((s) => !s.startsWith(" key ") || s.startsWith(" key 0 "));
+  assert.deepEqual(initial(left), initial(right));
+  assert.equal(
+    bakeFracture(config),
+    bakeFracture({ ...config, outline: pentagon.slice().reverse() }),
+  );
+  assert.equal(
+    bakeFracture({ count: 4 }),
+    bakeFracture({ count: 4, origin: [0.5, 0.5] }),
+  );
+});

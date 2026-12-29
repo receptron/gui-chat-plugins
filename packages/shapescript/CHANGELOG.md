@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.103.0
+
+Add opt-in underwater planar reflections and convex outlines with a configurable impact point in the local fracture baker. Include standalone WebGPU experiments for a 3D plume and moving particle shadows.
+
 ## 8.102.0
 
 Add timed phases to compound effects, particle transitions between two mesh
