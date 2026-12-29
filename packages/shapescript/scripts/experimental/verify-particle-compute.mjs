@@ -34,6 +34,7 @@ group {
 particles trail {
  follow "comet"
  forceField 4 0 0 3 -.4 -1
+ curlFlow .45 3 1.2
  rate 4
  life 1
  blend normal
@@ -41,6 +42,7 @@ particles trail {
 particles trail {
  follow "comet"
  forceField3D 4 1 0 3 -.4 -1
+ morph (.5+.5*cos(time)) sin(i) cos(age) 0
  rate 4
  life 1
  blend normal

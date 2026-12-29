@@ -124,8 +124,10 @@ const FOLD = {
  * float (`1 / 0`, `sqrt(-1)`, `exp(1000)`): WGSL refuses such a shader where
  * GLSL draws an inf or a NaN, and neither is drawn here in its place.
  */
-export function motionNodes(values, names) {
-  if (!Array.isArray(values) || values.length !== 3)
+export function motionNodes(values, names, arity = 3) {
+  if (arity === 4 && (!Array.isArray(values) || values.length !== 4))
+    throw Error("morph needs weight and three target expressions on one line");
+  if (!Array.isArray(values) || values.length !== arity)
     throw Error("motion position needs three expressions on one line");
   let budget = MAX_MOTION_NODES;
   /** A node, and its value where it is of constants alone. */
@@ -338,12 +340,26 @@ function portBlock(points, draft, renderer) {
     const [x, y, z] = motionNodes(draft.formula, { i, time, age });
     p = p.add(vec3(x, y, z));
   }
+  if (draft.morph) {
+    const [weight, x, y, z] = motionNodes(draft.morph, { i, time, age }, 4);
+    p = mix(p, vec3(x, y, z), clamp(weight, 0, 1));
+  }
   // p+=terminal*age+(push-terminal)*((1.-exp(-drag*age))/drag);
   p = p
     .add(terminal.mul(age))
     .add(
       push.sub(terminal).mul(exp(drag.negate().mul(age)).oneMinus().div(drag)),
     );
+  if (draft.curlFlow) {
+    const flow = read("curlFlow");
+    const coord = p
+      .add(origin)
+      .mul(flow.y)
+      .add(vec3(salt, time.mul(flow.z), 0))
+      .toVar("curlCoord");
+    const scale = flow.x.mul(0.5).mul(age).div(age.add(1));
+    p = p.add(sin(coord.zxy).add(cos(coord.yzx)).mul(scale));
+  }
   // p+=field.x*turbulence((p+origin)*field.y+vec3(salt,time*field.z,0.));
   if (draft.noise)
     p = p.add(

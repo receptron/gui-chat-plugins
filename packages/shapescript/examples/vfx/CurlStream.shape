@@ -1,0 +1,27 @@
+// Two ribbons lifted through a smooth, time-varying curl field.
+export define CurlStream particles glow {
+ count 16000
+ seed 71
+ life 6
+ area .08 .06 .06
+ scale .007 .034
+ brightness .22 .8
+ color .009 .45 1
+ color .064 .97 .68
+ color .54 .2 1
+ motion position 4.4*((i/16000+time/6)%1-.5) .35*sin(i*.003+time*2) .24*cos(i*.003+time*2)
+ curlFlow .89 5.5 1.8
+}
+background .002 .004 .015
+camera {
+ position 0 .3 6
+ target 0 0 0
+ fov .18
+}
+postprocess {
+ tone aces
+ bloom .49
+ threshold .73
+ radius .5
+}
+particles CurlStream {}

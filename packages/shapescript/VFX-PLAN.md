@@ -2,6 +2,34 @@
 
 Reference [12 demos](https://x.com/nagi_aiwatch/status/2137854143179989061). Use original ShapeScript and engine code. Check attribution and licenses per upstream before importing code. Keep simulation, baking and rendering on the client. MCP stores and validates source and metadata.
 
+## Status in 8.97.0 development
+
+Sixteen public presets with ReefLight and PulseLattice. Expression-based
+morph targets and bounded analytic curl displacement run on WebGL and WebGPU.
+Next steps include particle self-shadowing and SwiftShader measurements. Mesh correspondence and fluid integration are open.
+
+### Particle measurements
+
+Run `node scripts/experimental/benchmark-vfx.mjs NEW_DIR WEBGL_CLI WEBGPU_CLI`
+from the package directory. These local macOS results use Chromium for WebGL
+and Dawn on Apple Metal for WebGPU. Each row takes the median of three fresh
+CLI runs, each with eight timed frames at 640 × 360. RSS covers Node only,
+excluding the browser, so it cannot compare total renderer memory.
+
+| Example    | Points | Backend | First frame ms | Median frame ms | Node peak MiB |
+| ---------- | -----: | ------- | -------------: | --------------: | ------------: |
+| OrbitMorph |  10000 | webgl   |          28.43 |            6.73 |           166 |
+| OrbitMorph |  10000 | webgpu  |          78.09 |            8.26 |           216 |
+| OrbitMorph | 100000 | webgl   |          37.41 |            8.72 |           180 |
+| OrbitMorph | 100000 | webgpu  |           81.2 |            11.4 |           214 |
+| CurlStream |  10000 | webgl   |          27.75 |            5.25 |           177 |
+| CurlStream |  10000 | webgpu  |          71.66 |            6.79 |           199 |
+| CurlStream | 100000 | webgl   |          33.33 |            8.57 |           183 |
+| CurlStream | 100000 | webgpu  |          77.48 |           12.46 |           212 |
+
+Both 750,000-point tests were rejected before rendering by the 131,072
+point limit. Neither the client nor the service limits were changed.
+
 ## Status in 8.96.0 development
 
 Fourteen public presets including EmberDissolve and PlasmaRing. Both physics solvers

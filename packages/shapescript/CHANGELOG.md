@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.97.0
+
+Morph glow particles and trails between two arrangements. Apply a seeded
+curl field on WebGL and both WebGPU paths. Try OrbitMorph and CurlStream
+with the new [material studies](examples/vfx/README.md).
+
 ## 8.96.0
 
 Place effects at recorded contacts with impactPosition. Add forceField3D for

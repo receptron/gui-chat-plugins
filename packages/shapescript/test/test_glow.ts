@@ -292,3 +292,28 @@ it("pulls through all three axes with forceField3D, including particle overrides
     /either forceField/,
   );
 });
+it("morphs from motion offsets toward emitter-local targets and permits preset overrides", () => {
+  const source = `define Swirl particles glow {
+ motion position cos(i) 0 0
+ morph 0 0 0 0
+}
+particles Swirl {
+ morph (.5+.5*cos(time)) sin(i) age 1
+}`;
+  const p = points(model(source));
+  const shader = p.material.vertexShader;
+  assert.match(shader, /targetPoint=vec4\(.*cos\(time\).*sin\(i\),age,1e\+0\)/);
+  assert.match(shader, /mix\(p,targetPoint.yzw,clamp\(targetPoint.x,0.,1.\)\)/);
+  assert.ok(
+    shader.indexOf("position+vec3(cos(i)") < shader.indexOf("targetPoint="),
+  );
+  assert.doesNotMatch(
+    points(model("particles glow {}")).material.vertexShader,
+    /targetPoint/,
+  );
+  for (const bad of ["0 1 2", "0 1 2 3 4", "rnd 1 2 3", "1 0 0 unknown(i)"])
+    assert.throws(
+      () => model("particles glow { morph " + bad + " }"),
+      /morph|particle motion/,
+    );
+});

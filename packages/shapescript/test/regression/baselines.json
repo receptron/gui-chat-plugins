@@ -122,6 +122,11 @@
       "sha256": "10edb3b13b09ef5f0ff606a84217511e7d5042b5a9c1a24d74ba8725011bf018",
       "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
     },
+    "vfx/CurlStream": {
+      "times": [0, 2, 4, 6],
+      "sha256": "e307c3f5dfb4c449c4e7fc6740628e14c42535011e75066798eff1d9ba2ea585",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
     "vfx/EmberBeacon": {
       "times": [0, 2, 4, 6],
       "sha256": "09aa28fbc000820219a789dde3a7bdc4813d0de731c720f1bf5b2f2f57e13715",
@@ -162,6 +167,11 @@
       "sha256": "29cec66dcf30ebe5484b5b9faecf0175bf947b29557ffd6e08469216c2912e33",
       "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
     },
+    "vfx/OrbitMorph": {
+      "times": [0, 1.3333, 2.6667, 4],
+      "sha256": "ed6a99e4b2d3144ac1f827352a6a6c598d163ebf27593a9d4b6ed45c18cbf98a",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
     "vfx/PlasmaRing": {
       "times": [0, 1.3333, 2.6667, 4],
       "sha256": "5912977f03c4cb81ad73c91865a071f655d85dbf84ee32996d33d751856b5600",
@@ -170,6 +180,16 @@
     "vfx/PointVortex": {
       "times": [0, 1.3333, 2.6667, 4],
       "sha256": "44a770550b289600a999c3e2fa25aad890d1dfdf488c53e2a9679687d179ad39",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
+    "vfx/PulseLattice": {
+      "times": [0, 1.3333, 2.6667, 4],
+      "sha256": "d229fb02ba81a36123dc3a61e3b98287b15e98d78134a88e5a1eea604316d81d",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
+    "vfx/ReefLight": {
+      "times": [0, 2, 4, 6],
+      "sha256": "0a03dc1c2b03840014f9d9f67b5ddb550c6a25ba2b1d2d316fa344798a9e9ac0",
       "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
     },
     "vfx/SparkBurst": {
