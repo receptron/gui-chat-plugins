@@ -50,8 +50,8 @@
     "demos/solids/Scales.shape",
     "docs/bake-glb.md",
     "docs/physika.md",
-    "examples/physics/*.shape",
-    "examples/physics/flight.py",
+    "demos/physics/*.shape",
+    "demos/physics/flight.py",
     "CHANGELOG.md"
   ],
   "publishConfig": {

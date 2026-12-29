@@ -9,8 +9,8 @@ Choose a solver with `bake-physics --engine`. Ordinary rendering without a take 
 | physika (default) | Balls and boxes without joints                | Local Python and Physika |
 
 ```sh
-node dist/mulmo3d.mjs bake-physics examples/physics/engine-ramp.shape --engine builtin --fps 60 -o ramp.physics --preview ramp.html
-node dist/mulmo3d.mjs bake-physics examples/physics/physika-domino.shape --engine cannon --fps 60 -o tiles.physics --preview tiles.html
+node dist/mulmo3d.mjs bake-physics demos/physics/engine-ramp.shape --engine builtin --fps 60 -o ramp.physics --preview ramp.html
+node dist/mulmo3d.mjs bake-physics demos/physics/physika-domino.shape --engine cannon --fps 60 -o tiles.physics --preview tiles.html
 ```
 
 ## Physika
@@ -21,9 +21,9 @@ Use a standalone Python environment for [Physika](https://github.com/voyager-so/
 python3 -m venv .venv
 .venv/bin/python -m pip install physika==0.4.2
 export MULMO3D_PYTHON="$PWD/.venv/bin/python"
-node dist/mulmo3d.mjs bake-physics examples/physics/physika-domino.shape \
+node dist/mulmo3d.mjs bake-physics demos/physics/physika-domino.shape \
   --fps 30 -o domino.physics --preview domino.html
-node dist/mulmo3d.mjs render examples/physics/physika-domino.shape \
+node dist/mulmo3d.mjs render demos/physics/physika-domino.shape \
   --physics domino.physics --time 1.4 -o frame.png
 ```
 
@@ -40,9 +40,9 @@ Version 1 .physics files are JSON. They store the evaluated physical inputs, fps
 Use `--inputs-only` to evaluate a scene and write JSON without invoking a solver. Run your own program separately. This Python example uses the closed-form trajectory of one freely moving ball and only needs the standard library.
 
 ```sh
-node dist/mulmo3d.mjs bake-physics examples/physics/flight.shape --inputs-only --fps 30 -o inputs.json
-python3 examples/physics/flight.py inputs.json flight.physics
-node dist/mulmo3d.mjs render examples/physics/flight.shape --physics flight.physics --time 0.5 -o flight.png
+node dist/mulmo3d.mjs bake-physics demos/physics/flight.shape --inputs-only --fps 30 -o inputs.json
+python3 demos/physics/flight.py inputs.json flight.physics
+node dist/mulmo3d.mjs render demos/physics/flight.shape --physics flight.physics --time 0.5 -o flight.png
 ```
 
 Keep `version`, `scene` and `fps` unchanged. Replace the top-level `times` array with `paths`, one entry per ball in declaration order followed by boxes of positive mass in declaration order. Each entry contains these flat arrays.
