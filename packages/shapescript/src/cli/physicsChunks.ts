@@ -218,7 +218,14 @@ async function withCache<T>(
 
 // Reconstruct original samples, never interpolated poses. Both renderers
 // consume the same validated take and retain their normal timeline logic.
-export async function unpackPhysics(file: string) {
+export async function unpackPhysics(
+  file: string,
+  range?: {
+    from: number;
+    to: number;
+    report?: (loaded: number, total: number, bytes: number) => void;
+  },
+) {
   return withCache(
     file,
     async ({
@@ -230,6 +237,7 @@ export async function unpackPhysics(file: string) {
       last,
       chunks,
       metadata,
+      start,
       load,
     }) => {
       if (version !== 2)
@@ -247,17 +255,44 @@ export async function unpackPhysics(file: string) {
         positions: [],
         quaternions: [],
       }));
+      // Retain endpoints for framing and scene duration. A one-sample pad
+      // covers floating-point rounding at exact chunk boundaries.
+      const clamp = (t: number) => Math.max(0, Math.min(duration, t));
+      if (range) check(Number.isFinite(range.from) && range.from <= range.to);
+      const low = range
+        ? Math.max(0, Math.floor(clamp(range.from) * fps) - 1)
+        : 0;
+      const high = range
+        ? Math.min(last, Math.ceil(clamp(range.to) * fps) + 1)
+        : last;
+      const indices: number[] = [];
+      let loaded = 0,
+        bytes = start;
       let boundary: Buffer | undefined;
       for (let i = 0; i < chunks; i++) {
-        const { data } = await load(i);
+        if (
+          i !== 0 &&
+          i !== chunks - 1 &&
+          (i * span > high || (i + 1) * span < low)
+        ) {
+          boundary = undefined;
+          continue;
+        }
+        const { data, length } = await load(i);
+        loaded++;
+        bytes += length;
+        const overlap = boundary !== undefined;
         if (boundary) check(boundary.equals(data.subarray(0, bodies * POSE)));
         boundary = data.subarray(-bodies * POSE);
         const first = i * span;
         for (
-          let frame = first + (i ? 1 : 0);
+          let frame = first + (overlap ? 1 : 0);
           frame <= Math.min(last, first + span);
           frame++
         ) {
+          if (frame !== 0 && frame !== last && (frame < low || frame > high))
+            continue;
+          if (range) indices.push(frame);
           for (let id = 0; id < bodies; id++) {
             const path = at(paths, id);
             const offset = ((frame - first) * bodies + id) * POSE;
@@ -268,6 +303,16 @@ export async function unpackPhysics(file: string) {
               );
           }
         }
+      }
+      if (range) {
+        range.report?.(loaded, chunks, bytes);
+        return JSON.stringify({
+          version: "window",
+          scene,
+          fps,
+          paths,
+          indices,
+        });
       }
       const text = JSON.stringify({ version: 1, scene, fps, paths });
       validatePhysicsUpload(text);

@@ -74,8 +74,26 @@ function checkedPaths(
   scene: RigidScene,
   fps: unknown,
   paths: unknown,
+  indices?: number[],
 ): BallPath[] {
-  const expected = bakeTimes(scene, fps);
+  const grid = bakeTimes(scene, fps);
+  const expected =
+    indices === undefined
+      ? grid
+      : indices.map((index, i) => {
+          check(
+            Number.isInteger(index) &&
+              index >= 0 &&
+              index < grid.length &&
+              (!i || index > at(indices, i - 1)),
+            "invalid local sample order",
+          );
+          return at(grid, index);
+        });
+  check(
+    expected[0] === 0 && expected.at(-1) === scene.duration,
+    "missing endpoints",
+  );
   const frames = expected.length;
   check(
     Array.isArray(paths) &&
@@ -141,6 +159,27 @@ export function decodePhysicsBake(scene: RigidScene, text: string): PhysicsRun {
   check(sameScene(scene, bake.scene), "scene does not match the script");
   return {
     paths: checkedPaths(scene, bake.fps, bake.paths),
+    impacts: [],
+    dropped: 0,
+  };
+}
+
+// Local CLI transport only. Never accept sparse tracks in the upload decoder.
+export function decodePhysicsWindow(
+  scene: RigidScene,
+  text: string,
+): PhysicsRun {
+  const bake: unknown = JSON.parse(bounded(text));
+  check(
+    record(bake) &&
+      bake.version === "window" &&
+      Array.isArray(bake.indices) &&
+      bake.indices.length <= MAX_BAKE_BODY_FRAMES,
+    "invalid local window",
+  );
+  check(sameScene(scene, bake.scene), "scene does not match the script");
+  return {
+    paths: checkedPaths(scene, bake.fps, bake.paths, bake.indices),
     impacts: [],
     dropped: 0,
   };

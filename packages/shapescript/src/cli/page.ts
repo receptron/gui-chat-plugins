@@ -22,7 +22,10 @@ import { createFrameProfile, type FrameProfile } from "./frameProfile";
 // colour; the messages say so.
 import { withLayer } from "./layerPage";
 import { enabled, type Layer } from "./layers";
-import { decodePhysicsBake } from "../shapescript/physicsBake";
+import {
+  decodePhysicsBake,
+  decodePhysicsWindow,
+} from "../shapescript/physicsBake";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { createViewerCamera } from "../display/camera";
@@ -85,6 +88,7 @@ const PAPER = "#e6e9ed";
 /** What the page is asked to put up. */
 export interface PageJob {
   supersample?: 2;
+  physicsWindow?: boolean;
   physicsBake?: string;
   impostorPieces?: number;
   meter?: boolean | "preview";
@@ -390,7 +394,13 @@ function makeStage(
   const text = job.physicsBake;
   const model = astToThreeJS(parseShapeScript(job.script), {
     ...(text !== undefined
-      ? { physicsSolver: (input) => decodePhysicsBake(input, text) }
+      ? {
+          physicsSolver: (input) =>
+            (job.physicsWindow ? decodePhysicsWindow : decodePhysicsBake)(
+              input,
+              text,
+            ),
+        }
       : {}),
     ...(job.fonts ? { fonts: job.fonts } : {}),
     ...(pictures ? { textures: pictures } : {}),
