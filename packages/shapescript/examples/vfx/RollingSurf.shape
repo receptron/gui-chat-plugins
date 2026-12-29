@@ -1,0 +1,31 @@
+export define RollingSurf surface {
+ size 26 24
+ color .012 .21 .26
+ amplitude .53
+ breakers 4.6 .17 .63
+ foam .72
+ reflection .055
+ roughness .24
+ speed .65
+ duration 6
+ seed 17
+}
+sky {
+ sun -.7 .35 -1
+ ibl .54
+}
+camera {
+ position 1.5 1.78 6
+ target 0 -.17 -1
+ fov .184
+}
+light { color .58 .74 1 .52 }
+light {
+ orientation 0 -.887 .053
+ color 1 .74 .46 2.2
+}
+surface RollingSurf { position 0 0 -3 }
+postprocess {
+ tone aces
+ exposure .62
+}

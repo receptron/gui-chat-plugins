@@ -31,6 +31,9 @@ for (const name of [
   "FrostRift",
   "TideLace",
   "PhaseGhost",
+  "RollingSurf",
+  "WindRibbons",
+  "NorthernVeil",
   "OrbitMorph",
   "CurlStream",
   "ReefLight",
@@ -69,9 +72,11 @@ for (const name of [
                   name,
                 )
               ? "effect"
-              : name === "ChimneySmoke"
-                ? "volume"
-                : "particles",
+              : name === "RollingSurf"
+                ? "surface"
+                : ["ChimneySmoke", "NorthernVeil"].includes(name)
+                  ? "volume"
+                  : "particles",
         ],
       ],
     );

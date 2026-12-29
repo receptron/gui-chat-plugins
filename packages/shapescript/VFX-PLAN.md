@@ -2,6 +2,13 @@
 
 Reference [12 demos](https://x.com/nagi_aiwatch/status/2137854143179989061). Use original ShapeScript and engine code. Check attribution and licenses per upstream before importing code. Keep simulation, baking and rendering on the client. MCP stores and validates source and metadata.
 
+## Status in 8.100.0 development
+
+22 public presets including NorthernVeil and WindRibbons. RollingSurf and
+UnderGlass cover directional wave crests and submerged views in WebGL and
+WebGPU. Overturning waves, full internal reflection and volumetric underwater
+fog are still open.
+
 ## Status in 8.99.0 development
 
 Twenty public presets with TideLace and PhaseGhost. The local

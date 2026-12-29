@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.100.0
+
+Add directional wave trains with `breakers` and underwater transmission
+with `underwater 1`. See [four examples](examples/vfx/README.md) including
+the published aurora and wind ribbon parts.
+
 ## 8.99.0
 
 Replay animated vertex color with position in v2 vertex caches. Bring

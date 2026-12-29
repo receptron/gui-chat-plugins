@@ -102,6 +102,7 @@ export function sea(
     wetness: number;
     puddleScale: number;
     refraction: number;
+    underwater?: number;
     ior: number;
     depth: number;
     absorption: [number, number, number];
@@ -113,6 +114,7 @@ export function sea(
   },
   options?: WaveOptions,
   speed = 1,
+  breakers?: readonly [number, number, number],
 ) {
   const field = options ? waveGpu(w, h, options) : undefined;
   const spray = options?.spray ? waveSpray(options, seed) : undefined;
@@ -128,6 +130,7 @@ export function sea(
           optics.ior,
           optics.depth,
           optics.absorption,
+          optics.underwater,
         )
       : undefined;
   const reflectance = wetness ? (optics?.reflection ?? 0.021) : 0;
@@ -306,7 +309,7 @@ uniform mat4 seaMatrix;
      uv+=vec2(-tilt.x*.42,tilt.z*1.45);
      vec3 reflected=${blur ? "softMirror(uv)" : reflectance ? "texture2D(seaMirror,clamp(uv,.001,.999)).rgb" : "vec3(0.)"};
      vec3 diffuseSheet=totalDiffuse;
-     ${through ? "if(seaAbove>0.) diffuseSheet=mix(totalDiffuse,transmittedColor(eye,normal,totalDiffuse,vViewPosition),wet*sheetOptics.x);" : ""}
+     ${through ? "if(seaAbove>0. || sheetUnderwater>0.) diffuseSheet=mix(totalDiffuse,transmittedColor(eye,normal,totalDiffuse,diffuse,vViewPosition),wet*sheetOptics.x);" : ""}
      ${field && !through ? "if(waveEffects.x>0.) diffuseSheet+=wet*waveEffects.x*waveWeb(st,waveSlope)*(.07+totalDiffuse);" : ""}
      outgoingLight=${reflectance ? "mix(diffuseSheet,reflected,fresnel)" : "diffuseSheet"}+totalSpecular;
      if(weather.x>0.){
@@ -322,7 +325,11 @@ uniform mat4 seaMatrix;
     field?.render(renderer, clock.value);
     localEye.setFromMatrixPosition(camera.matrixWorld);
     above.value = object.worldToLocal(localEye).y > 0 ? 1 : 0;
-    if (!above.value || (!mirror && !through)) return;
+    if (
+      (!above.value && !(through && optics?.underwater)) ||
+      (!mirror && !through)
+    )
+      return;
     // Use a renderable target on mobile GPUs without float colour attachments.
     const floatColor =
       renderer.extensions.has("EXT_color_buffer_float") ||
@@ -346,10 +353,11 @@ uniform mat4 seaMatrix;
           camera,
           floatColor,
           object.matrixWorld,
+          !above.value,
         );
         renderer.setRenderTarget(target);
       }
-      if (!mirror) return;
+      if (!mirror || !above.value) return;
       mirror.matrixWorld.multiplyMatrices(object.matrixWorld, plane);
       const volumes = mirrorVolumes.get(scene);
       const reflected = mirror.getRenderTarget();
@@ -385,6 +393,40 @@ uniform mat4 seaMatrix;
   const columns = geometry.parameters.widthSegments + 1;
   const rows = geometry.parameters.heightSegments + 1;
   // Separate x and z phases to keep trig work linear in the grid dimensions.
+  const roll = breakers?.[2] ?? 0;
+  function component(
+    dx: number,
+    dz: number,
+    k: number,
+    phase: number,
+    omega: number,
+    amp: number,
+    drift: number,
+  ) {
+    const xPhase = (i: number) => base.getX(i) * k * dx + phase;
+
+    return {
+      dx,
+      dz,
+      k,
+      phase,
+      omega,
+      amp,
+      drift,
+      cosX: Float32Array.from({ length: columns }, (_, i) =>
+        Math.cos(xPhase(i)),
+      ),
+      sinX: Float32Array.from({ length: columns }, (_, i) =>
+        Math.sin(xPhase(i)),
+      ),
+      zPhase: Float32Array.from(
+        { length: rows },
+        (_, i) => base.getZ(i * columns) * k * dz,
+      ),
+      cosZ: 0,
+      sinZ: 0,
+    };
+  }
   const waves = bands.flatMap(([heading, weight, length], band) => {
     const weights = [-1, 0, 1].map(() => 0.4 + random());
     const sum = weights.reduce((x, y) => x + y, 0);
@@ -399,31 +441,59 @@ uniform mat4 seaMatrix;
       const dx = Math.sin(angle),
         dz = Math.cos(angle);
       const phase = random() * 2 * Math.PI;
-      const xPhase = (i: number) => base.getX(i) * k * dx + phase;
-      const part = (weight * strength) / sum;
-      return {
+      const part = ((weight * strength) / sum) * (1 - roll);
+      return component(
         dx,
         dz,
         k,
         phase,
-        omega: Math.sqrt(9.81 * k),
-        amp: a * part,
-        drift: Math.min(a * 0.46, 0.65 / k) * part,
-        cosX: Float32Array.from({ length: columns }, (_, i) =>
-          Math.cos(xPhase(i)),
-        ),
-        sinX: Float32Array.from({ length: columns }, (_, i) =>
-          Math.sin(xPhase(i)),
-        ),
-        zPhase: Float32Array.from(
-          { length: rows },
-          (_, i) => base.getZ(i * columns) * k * dz,
-        ),
-        cosZ: 0,
-        sinZ: 0,
-      };
+        Math.sqrt(9.81 * k),
+        a * part,
+        Math.min(a * 0.46, 0.65 / k) * part,
+      );
     });
   });
+  if (breakers && roll) {
+    // Phase-locked second harmonic sharpens the leading face. The total
+    // horizontal displacement gradient stays below 1, keeping height single-valued.
+    const [length, heading] = breakers;
+    const dx = Math.sin(heading * Math.PI),
+      dz = Math.cos(heading * Math.PI);
+    const grid = Math.max(
+      (w * Math.abs(dx)) / (columns - 1),
+      (h * Math.abs(dz)) / (rows - 1),
+    );
+    if (length < 8 * grid)
+      throw Error(
+        "breakers wavelength too short for this grid, use at least " +
+          Math.ceil(8 * grid * 100) / 100,
+      );
+    const k = (2 * Math.PI) / length,
+      phase = random() * 2 * Math.PI,
+      omega = Math.sqrt(9.81 * k);
+    waves.push(
+      component(
+        dx,
+        dz,
+        k,
+        phase,
+        omega,
+        0.82 * a * roll,
+        Math.min(a * 0.95, 0.72 / k) * roll,
+      ),
+    );
+    waves.push(
+      component(
+        dx,
+        dz,
+        2 * k,
+        2 * phase - Math.PI * 0.65,
+        2 * omega,
+        0.18 * a * roll,
+        0,
+      ),
+    );
+  }
   // Offline probes use the same analytic waves as the mesh. Invert the
   // horizontal drift before evaluating height at a fixed world-space point.
   if (!field && !masked && wetness)
@@ -431,7 +501,7 @@ uniform mat4 seaMatrix;
       let u = x,
         v = z,
         y = 0;
-      for (let step = 0; step < 5; step++) {
+      for (let step = 0; step < (roll ? 48 : 5); step++) {
         let dx = 0,
           dz = 0;
         y = 0;

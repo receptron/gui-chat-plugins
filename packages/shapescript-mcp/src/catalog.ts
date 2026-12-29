@@ -61,6 +61,18 @@ const groups: Record<string, Entry[]> = {
       "camera {\n position 1 3 4\n target 0 0 0\n}\nexport define Basin surface {\n simulation waves\n style neon\n foam .5\n spray .6\n duration 4\n}\nsurface Basin {\n stamp .1 0 0 .25 1\n stamp 1 .5 .4 .2 .8\n}",
     ],
     [
+      "breakers",
+      "Mulmo3D 8.100.0+. Directional swell on a surface. Specify wavelength (at least .01 and eight grid cells), heading in half turns from +Z toward +X and strength 0 to 1.",
+      "波頭 うねり 波長 directional swell",
+      "sky {}\nsurface {\n size 26 24\n amplitude .53\n breakers 4.6 .17 .63\n foam .72\n duration 6\n}",
+    ],
+    [
+      "underwater",
+      "Mulmo3D 8.100.0+. Look up through a surface with positive refraction and wetness. Outside the refraction window the water tint approximates total internal reflection.",
+      "水中 屈折 underwater refraction",
+      "sky {}\ncamera {\n position 0 -2 1\n target 0 1 0\n}\nsurface {\n refraction .9\n wetness 1\n underwater 1\n}\nsphere { position 0 2 0 }",
+    ],
+    [
       "surface",
       "Mulmo3D 8.52.0+. Reflective or refractive plane with optional waves, absorption and expanding raindrop rings. Publish as a shader and import with surface Alias { }. For wet paving (8.55.0+) use wetness .58, puddleScale 1.12, reflectionBlur .31 and seed 42 on separate lines.",
       "鏡 鏡面 濡れた路面 水たまり 雨粒 屈折 減衰 mirror puddle reflection absorption drops ripples",

@@ -31,6 +31,7 @@ const surfaceControls = {
   wetness: [1, 0, 1],
   puddlescale: [1, 0.001, 10000],
   refraction: [0, 0, 1],
+  underwater: [0, 0, 1],
   ior: [1.333, 1, 2.5],
   depth: [10, 0, 10000],
   roughness: [0.22, 0, 1],
@@ -88,6 +89,7 @@ export function nature(
     const count =
       name === "position" ||
       name === "color" ||
+      (water && name === "breakers") ||
       (optical && (name === "orientation" || name === "absorption"))
         ? 3
         : name === "size"
@@ -126,6 +128,15 @@ export function nature(
     rain = scalar("rain", 0);
   if (Math.min(foam, rain) < 0 || Math.max(foam, rain) > 1)
     throw Error(kind + " foam and rain range from 0 to 1");
+  const breakers = values.get("breakers") as Triple | undefined;
+  if (
+    breakers &&
+    (!(breakers[0] >= 0.01) || !(breakers[2] >= 0 && breakers[2] <= 1))
+  )
+    throw Error(
+      kind +
+        " breakers needs wavelength >= .01, heading in half-turns and strength 0..1",
+    );
   const amplitude = scalar("amplitude", plume ? 0.3 : optical ? 0 : 0.08);
   if (
     width <= 0 ||
@@ -155,6 +166,7 @@ export function nature(
         wetness: control("wetness"),
         puddleScale: control("puddlescale"),
         refraction: control("refraction"),
+        underwater: control("underwater"),
         ior: control("ior"),
         absorption: (values.get("absorption") ?? [0, 0, 0]) as Triple,
         depth: control("depth"),
@@ -166,6 +178,13 @@ export function nature(
       }
     : undefined;
   if (optics) {
+    if (
+      !Number.isInteger(optics.underwater) ||
+      (optics.underwater && (!optics.refraction || !optics.wetness))
+    )
+      throw Error(
+        "surface underwater needs 0 or 1, with positive refraction and wetness when enabled",
+      );
     if (optics.absorption.some((n) => n < 0 || n > 100))
       throw Error("surface absorption ranges from 0 to 100");
     if (optics.depth <= 0) throw Error("surface depth must be positive");
@@ -188,6 +207,7 @@ export function nature(
           optics,
           simulation?.field.waves,
           speed,
+          breakers,
         )
       : sheet(width, height, tint, opacity, amplitude);
   if (simulation)
