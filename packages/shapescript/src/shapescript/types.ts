@@ -490,6 +490,7 @@ export interface ShapeProperties extends MaterialProperties {
     period?: Expression;
     wavelength?: Expression;
     stiffness?: Expression;
+    gust?: Expression;
   };
   /** Last overlay on this shape. Follow previous for the layers below.
    *  An explicit overlay none clears the stack. */

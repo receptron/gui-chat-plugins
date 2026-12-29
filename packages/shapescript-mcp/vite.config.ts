@@ -6,6 +6,9 @@ import { defineConfig } from "vite";
 // after the view (vite.view.config.ts), into the same dist, which it must not
 // empty.
 export default defineConfig({
+  define: {
+    __GPU_VIEW_URL__: JSON.stringify(process.env.MULMO_GPU_VIEW_URL ?? ""),
+  },
   build: {
     emptyOutDir: false,
     lib: {

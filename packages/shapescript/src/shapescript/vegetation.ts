@@ -1,3 +1,4 @@
+import { previewPose } from "./previewPose";
 import { at } from "./at";
 import * as THREE from "three";
 import { LeafLOD } from "./screenLod";
@@ -49,7 +50,16 @@ export function vegetation(
               (name === "age" ||
                 name === "pruning" ||
                 name === "leafpixels")) ||
-            ["count", "seed", "height", "wind", "duration"].includes(name)
+            [
+              "count",
+              "seed",
+              "height",
+              "wind",
+              "duration",
+              "gust",
+              "period",
+              "wavelength",
+            ].includes(name)
           ? 1
           : 0;
     if (!n) throw Error(kind + " unknown field " + name);
@@ -81,7 +91,22 @@ export function vegetation(
     height = scalar("height", lawn ? 0.24 : 4) * (0.35 + 0.65 * age),
     seed = scalar("seed", 37),
     wind = scalar("wind", 0),
+    gustMix = scalar("gust", 0),
+    period = scalar("period", 12),
+    wavelength = scalar("wavelength", 15),
     end = scalar("duration", 12);
+  if (gustMix < 0 || gustMix > 1 || (gustMix && !wind))
+    throw Error(kind + " gust needs 0..1 and positive wind");
+  if ((values.has("period") || values.has("wavelength")) && !gustMix)
+    throw Error(kind + " period and wavelength need gust");
+  if (!(
+    Math.fround(period) > 0 &&
+    period <= 3600 &&
+    Math.fround(wavelength) > 0
+  ))
+    throw Error(
+      kind + " gust needs positive wavelength and period in (0,3600]",
+    );
   const [w = 6, d = 6] = values.get("size") ?? [];
   const tint = new THREE.Color().fromArray(
     values.get("color") ??
@@ -122,6 +147,8 @@ export function vegetation(
     colors: number[] = [],
     indices: number[] = [],
     weights: number[] = [];
+  // Record contiguous vertex runs once per plant, never per blade/branch.
+  const roots: { start: number; point: THREE.Vector3 }[] = [];
   let base = new V(),
     h = height;
   // Suppress geometry only after drawing the random parameters. A lifted
@@ -253,6 +280,7 @@ export function vegetation(
     const a = rand() * tau;
     if (lawn) {
       base = new V((rand() - 0.5) * w, 0, (rand() - 0.5) * d);
+      if (gustMix) roots.push({ start: weights.length, point: base });
       const patch =
         Math.sin(base.x * 2 + Math.sin(base.z * 3)) +
         Math.cos(base.z * 4 + base.x);
@@ -284,6 +312,7 @@ export function vegetation(
             0,
             ((Math.floor(i / cols) + 0.15 + 0.7 * rand()) / rows - 0.5) * d,
           );
+    if (gustMix) roots.push({ start: weights.length, point: base });
     i++;
     h = height * (count === 1 ? 1 : 0.73 + rand() * 0.44);
     // Sparse, spreading dryland canopy. Keep a single mesh and a fixed
@@ -424,16 +453,21 @@ export function vegetation(
     // differ. Change the retained phase in each four-spray group so the
     // same sides of successive boughs are not repeatedly stripped.
     const random = scatterRandom(seed);
-    // Remove one spray at each step. Alternating sides survive at half
-    // density, preserving the original half and quarter subsets.
+    // Pair groups of four and stagger matching ranks by one step. This
+    // preserves the original quarter steps and their random sequence.
     const order = [0, 2, 1, 3];
     let phase = 0;
+    let stagger = 0;
     const ranks = leaves.map((_, i) => {
-      if (i % 4 === 0) phase = Math.floor(random() * 4);
-      return at(order, (i + phase) % 4);
+      if (i % 4 === 0) {
+        const draw = random() * 4;
+        phase = Math.floor(draw);
+        stagger = i % 8 === 0 ? Math.round(draw - phase) : 1 - stagger;
+      }
+      return 2 * at(order, (i + phase) % 4) + stagger;
     });
     const threshold = leafWidth / leaves.length / leafPixels;
-    for (const keep of [3, 2, 1]) {
+    for (let keep = 7; keep >= 2; keep--) {
       const subset: number[] = [];
       let start = 0;
       for (const [i, offset] of leaves.entries()) {
@@ -448,28 +482,94 @@ export function vegetation(
       levels.push(g);
       const mesh = new THREE.Mesh(g, object.material);
       mesh.visible = false;
-      // Switch at 100%, 75% and 50% of the requested pixel width.
-      lod.addLevel(mesh, (threshold * 4) / (keep + 1));
+      // Switch every eighth of the requested width, down to a quarter crown.
+      lod.addLevel(mesh, (threshold * 8) / (keep + 1));
     }
     return lod;
   };
   const result = display();
   result.position.fromArray(values.get("position") ?? [0, 0, 0]);
   if (!wind) return { object: result, effect: undefined };
-  const rest = pos.clone();
+  // Expand sin(time + phase) once per vertex. Only the two temporal
+  // frequencies need trigonometry when the playback position changes.
+  const stride = gustMix === 1 ? 3 : gustMix ? 8 : 7;
+  const terms = new Float32Array(pos.count * stride);
+  let peak = 0;
+  for (let i = 0, j = 0; i < pos.count; i++, j += stride) {
+    const x = pos.getX(i),
+      z = pos.getZ(i),
+      w = at(weights, i);
+    const a = z - x * 1.7,
+      b = -x * 3.4 - z * 2;
+    terms[j] = x;
+    terms[j + 1] = z;
+    peak = Math.max(peak, Math.abs(w));
+    if (gustMix) terms[j + stride - 1] = w * gustMix;
+    if (gustMix === 1) continue;
+    terms[j + 2] = 0.32 * w;
+    terms[j + 3] = 0.48 * w * Math.cos(a);
+    terms[j + 4] = 0.48 * w * Math.sin(a);
+    terms[j + 5] = 0.32 * w * Math.cos(b);
+    terms[j + 6] = 0.32 * w * Math.sin(b);
+  }
+  weights.length = 0;
+  const mirror = previewPose(geometry, "wind");
+  let bounds: THREE.Sphere | undefined;
   const effect: PoseEffect = {
     end,
     seek(time) {
-      for (let i = 0; i < pos.count; i++) {
-        const x = rest.getX(i),
-          z = rest.getZ(i);
+      if (mirror(time)) {
+        if (!bounds) {
+          geometry.computeBoundingSphere();
+          bounds = geometry.boundingSphere?.clone() ?? new THREE.Sphere();
+          // Gust range is 1.6 weights, with a 0.31 lateral component.
+          bounds.radius += 1.68 * peak;
+        }
+        for (const level of levels) {
+          level.boundingSphere = bounds;
+          level.boundingBox = null;
+        }
+        return;
+      }
+      const s1 = Math.sin(time * 2.8),
+        c1 = Math.cos(time * 2.8),
+        s2 = Math.sin(time * 4),
+        c2 = Math.cos(time * 4);
+      if (gustMix) result.updateWorldMatrix(true, false);
+      const point = new V();
+      let next = 0,
+        dx = 0,
+        dz = 0;
+      for (let i = 0, j = 0; i < pos.count; i++, j += stride) {
+        // Match scatterWind.ts default +X flow. One sample per root means
+        // branches and leaf LODs stay together, even when seeking backwards.
+        if (gustMix && roots[next]?.start === i) {
+          const { x, z } = point
+            .copy(at(roots, next++).point)
+            .applyMatrix4(result.matrixWorld);
+          const phase =
+            tau * ((time % period) / period - x / wavelength) +
+            0.52 * Math.sin(0.91 * z) +
+            0.28 * Math.sin(1.7 * z + 0.55 * x);
+          const front = (0.5 + 0.5 * Math.cos(phase)) ** 5;
+          const speed =
+            0.88 * (0.14 + 0.92 * front + 0.07 * Math.sin(4 * phase + 2 * z));
+          const cross = 0.35 * Math.sin(2 * phase + z);
+          dx = speed / Math.sqrt(1 + cross * cross);
+          dz = cross * dx;
+        }
+        const weight = gustMix ? at(terms, j + stride - 1) : 0;
         const gust =
-          (weights[i] ?? 0) *
-          (0.48 * Math.sin(time * 2.8 - x * 1.7 + z) +
-            0.32 * Math.sin(time * 4 - x * 3.4 - z * 2) +
-            0.32);
-        pos.setX(i, x + gust);
-        pos.setZ(i, z + 0.31 * gust);
+          gustMix === 1
+            ? 0
+            : (1 - gustMix) *
+              (at(terms, j + 2) +
+                s1 * at(terms, j + 3) +
+                c1 * at(terms, j + 4) +
+                s2 * at(terms, j + 5) +
+                c2 * at(terms, j + 6));
+        pos.setX(i, at(terms, j) + gust + weight * dx);
+        pos.setZ(i, at(terms, j + 1) + 0.31 * gust + weight * dz);
       }
       pos.needsUpdate = true;
       for (const level of levels) {

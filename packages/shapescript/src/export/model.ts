@@ -45,6 +45,8 @@ export type ClipExportOptions = ExportOptions & {
    *  shows. Absent or false, the file is a still model, as it always was. A
    *  model that does not move is written still either way. */
   animation?: boolean;
+  /** Opt in to a static GLSL colour map per shader mesh (GLB and USDZ only). */
+  bakeTextureSize?: 64 | 128 | 256 | 512 | 1024;
   /** Told what was sampled, when `animation` was asked for: undefined for a
    *  model that does not move. */
   onClip?: (clip: PoseClip | undefined) => void;
@@ -65,8 +67,18 @@ export async function exportShapeScript(
   /** `"mapped"` for a writer that carries the pictures a shape's own texture
    *  coordinates lay (GLB); every other draws none. */
   drawTextures: false | "mapped" = false,
+  bakedWriter?: (root: THREE.Object3D) => Promise<Uint8Array<ArrayBuffer>>,
 ): Promise<Uint8Array<ArrayBuffer>> {
-  const { time, onPosed, animation, onClip, ...conversion } = options;
+  const { time, onPosed, animation, onClip, bakeTextureSize, ...conversion } =
+    options;
+  if (bakeTextureSize !== undefined) {
+    if (!bakedWriter || animation || time !== undefined)
+      throw Error(
+        "Texture bake requires a static GLB or USDZ export without time or animation",
+      );
+    if (new TextEncoder().encode(script).length > 2097152)
+      throw Error("Maximum source size is 2 MiB");
+  }
   await ensureCsgEngine(conversion.csgEngine);
   const group = astToThreeJS(parseShapeScript(script), {
     ...conversion,
@@ -74,6 +86,12 @@ export async function exportShapeScript(
     drawTextures,
   });
   try {
+    if (bakeTextureSize !== undefined && bakedWriter) {
+      const { withBakedColours } = await import("./bake");
+      return await withBakedColours(group, bakeTextureSize, () =>
+        bakedWriter(group),
+      );
+    }
     // The motion is read first, and leaves the model as built: the pose the
     // file itself stands in is the same with or without it.
     const clip = animation ? samplePoseClip(group) : undefined;

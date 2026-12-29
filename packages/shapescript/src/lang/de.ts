@@ -19,6 +19,7 @@ const de: Messages = {
   saveError: "Speichern fehlgeschlagen:",
   download: "Herunterladen",
   downloadUsdz: "AR Quick Look",
+  downloadBaked: "GLSL-Farbe einbetten (512²)",
   downloadGlb: "Web und Game-Engines",
   downloadStl: "3D-Druck",
   downloadAnimated: "Mit der ganzen Bewegung, zum Abspielen",

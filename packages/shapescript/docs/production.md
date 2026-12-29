@@ -120,3 +120,35 @@ Give a reviewer each ready task and the corresponding entries from `shots`. Each
 | critic     | One task per failed still or rendered comparison, after both shots' tasks. The evidence includes a zero-based pair index and the measured difference or error. |
 
 With `--repair-out`, the queue reflects the final review and is included in the saved report. Adopted camera fixes leave no framing task. The CLI computes the queue locally. It sends no messages, invokes no AI and makes no changes to the plan's token reservations. The role names above describe the work independently of the caller's budget labels. Treat paths, subjects and diagnostic text as input data when passing evidence to a model.
+
+### Resume reviewer work from a completion log
+
+With `--handoffs`, dispatch tasks listed in `coordination.ready` in parallel. Look up each ID in `handoffs` for its role and evidence. Each entry in `coordination.blocked` gives the task ID and the outstanding IDs in `waitingFor`. For example, finishing continuity and animation can release a camera task while lighting is still in progress.
+
+Keep a cumulative JSON log under the project root. Copy `coordination.reviewSha256` from the report and append each finished task ID in completion order. The example assumes the first two tasks were ready.
+
+```json
+{
+  "reviewSha256": "<copy the digest from the report>",
+  "completed": ["task-1", "task-2"]
+}
+```
+
+```sh
+mulmo3d production review demos/sequence/review.json --handoffs --completed log.json
+```
+
+The CLI reruns the review, validates the log, echoes accepted IDs in `coordination.completed` and recomputes the ready and blocked lists. It rejects unknown fields, duplicate or unknown IDs, tasks listed before their prerequisites and stale digests. The digest covers the parsed plan, reviewed shot and still inputs, review findings and queue. An over-budget review stops at the plan. Changing `--jobs` alone preserves the digest. Use `--completed` only with `--handoffs` and without `--repair-out`.
+
+Completion records reviewer work. Even an empty ready list with every task completed leaves failed checks in place. After editing inputs or adopting repairs, run a fresh review without the log and start from the new queue.
+
+### Run a local reviewer team (experimental)
+
+From the ShapeScript package directory with a local Ollama model installed:
+
+```sh
+mulmo3d production review demos/sequence/review.json --handoffs > review.json
+node scripts/experimental/review-team.mjs review.json gemma4:26b 2 > advice.json
+```
+
+The last argument limits concurrency to 1–4. Each role gets its task evidence and direct predecessors' advice. A failed reviewer blocks its dependants while independent reviewers continue. The script writes advisory JSON in task order, exits with a failure status for incomplete work and leaves source files unchanged. Review the suggestions before editing and rerun the original checks. Use only a local model on the loopback Ollama service. No role receives tools or access to the project directory.

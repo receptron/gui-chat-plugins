@@ -1,0 +1,18 @@
+sky { sun .15 1 .1 }
+camera {
+ position 0 18 6
+ target 0 0 0
+ fov .32
+}
+light { color 1 1 1 2 }
+cube {
+ size 60 .1 60
+ color .75 .75 .75
+}
+volume {
+ type cumulus
+ position 5 30 3
+ size 19 9 19
+ quality low
+ seed 29
+}

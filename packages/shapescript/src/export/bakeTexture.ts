@@ -1,7 +1,7 @@
 // Rasterize scaled local attributes in UV space. Preserve continuous charts
 // whenever possible. A repeated UV (e.g. six cube sides) needs fresh islands.
 import * as T from "three";
-import { srgb } from "./materialImage";
+import { srgb } from "./srgb";
 import { evaluateShade } from "../shapescript/shadeCpu";
 
 function islands(source: T.BufferGeometry, size: number) {

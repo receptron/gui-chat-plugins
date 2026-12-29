@@ -47,9 +47,10 @@ it("preserves the full tree, all wood indices and nested deterministic leaf subs
     }
     assert.ok(wood.size > 0);
     const sprays = (at(indices, 0).length - wood.size * 3) / 9;
-    for (const i of [1, 2, 3]) {
+    assert.equal(indices.length, 7);
+    for (let i = 1; i < indices.length; i++) {
       const removed = (at(indices, i - 1).length - at(indices, i).length) / 9;
-      assert.ok(Math.abs(removed - sprays / 4) < 1);
+      assert.ok(Math.abs(removed - sprays / 8) < 1);
       assert.ok(at(indices, i).length < at(indices, i - 1).length);
       const keep = new Set(indices[i]);
       assert.deepEqual(
@@ -64,7 +65,7 @@ it("preserves the full tree, all wood indices and nested deterministic leaf subs
     }
     for (const z of [1, 1e4, 1]) {
       lod.update(eye(z));
-      assert.equal(lod.getCurrentLevel(), z === 1 ? 0 : 3);
+      assert.equal(lod.getCurrentLevel(), z === 1 ? 0 : 6);
     }
   }
 });
@@ -114,7 +115,7 @@ it("allows bare trees and rejects invalid thresholds", () => {
     assert.throws(() => build(s), /leafPixels/i);
 });
 
-it("steps through quarter-crown changes without restarting wind on camera seeks", () => {
+it("steps through eighth-crown changes without restarting wind on camera seeks", () => {
   const root = build(`tree {
     type oak
     seed 37
@@ -139,8 +140,12 @@ it("steps through quarter-crown changes without restarting wind on camera seeks"
   for (const [width, level] of [
     [1.1, 0],
     [0.9, 1],
-    [0.6, 2],
-    [0.4, 3],
+    [0.8, 2],
+    [0.7, 3],
+    [0.6, 4],
+    [0.4, 5],
+    [0.3, 6],
+    [0.7, 3],
     [0.9, 1],
     [1.1, 0],
   ] as const) {
@@ -151,5 +156,65 @@ it("steps through quarter-crown changes without restarting wind on camera seeks"
     seekPose(root, 0.2);
     assert.deepEqual(positions(), first);
     seekPose(root, 0.8);
+  }
+});
+
+it("shares scatter wind time across leaf batches and both shadow passes", () => {
+  const root = build(`export define Grove material {
+    scatter {
+      density 1
+      impostor {
+        pixels 0
+        resolution 24
+        views 2
+        tree { leafPixels 3 }
+      }
+    }
+  }
+  cube {
+    size 3 .01 3
+    material Grove
+    wind { period 5 }
+  }`);
+  const display = createModelDisplay(root);
+  try {
+    const group = display.object;
+    assert.ok(group instanceof T.LOD);
+    const batches = group.children
+      .filter((o) => o instanceof T.InstancedMesh)
+      .filter(
+        (o) => !Array.isArray(o.material) && !o.material.userData.impostor,
+      );
+    assert.equal(batches.length, 7);
+    const clocks = batches.flatMap((batch) =>
+      [
+        batch.material,
+        batch.customDepthMaterial,
+        batch.customDistanceMaterial,
+      ].map((material) => {
+        assert.ok(material instanceof T.Material);
+        const shader = { ...T.ShaderLib.standard, uniforms: {} } as Parameters<
+          typeof material.onBeforeCompile
+        >[0];
+        material.onBeforeCompile(shader, {} as T.WebGLRenderer);
+        return shader.uniforms.groveTime;
+      }),
+    );
+    for (const [z, time] of [
+      [1, 1],
+      [1e4, 4],
+      [20, 2],
+      [1, 1],
+    ] as const) {
+      group.update(eye(z));
+      seekPose(root, time);
+      assert.equal(
+        batches.reduce((sum, batch) => sum + batch.count, 0),
+        9,
+      );
+      for (const clock of clocks) assert.equal(clock?.value, time);
+    }
+  } finally {
+    display.dispose();
   }
 });

@@ -1652,6 +1652,34 @@ sphere {
 }
 ```
 
+**Viewing direction and brushed reflections.** A colour function can take a sixth
+argument, the unit vector from the surface toward the camera in the same
+scale-corrected local frame as `n`. For an orthographic camera this direction
+is parallel across the whole image. Use it to tint grazing angles on scales or
+enamel. The physical reflection follows the light and camera independently.
+Use `finish` to control its strength and direction relative to the UV tangent.
+An `angle` of 0.5 turns the brush direction by 90 degrees.
+
+```shapescript
+sphere {
+ roughness .25
+ metallicity .6
+ finish {
+  anisotropy .85
+  angle .5
+ }
+ glsl "vec3 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time, vec3 viewDir) {
+  float edge = 1.0 - abs(dot(n,viewDir));
+  return mix(base,vec3(1.0,.4,.1),edge*edge);
+ }"
+}
+```
+
+Only `vec3` colour functions accept `viewDir`. Keep vertex displacement out
+of stacks containing this input so that the geometry stays independent of
+the camera. CPU material probes and texture bakes sample along the normal.
+Baked colours stay fixed as the camera moves.
+
 **Values and time: `params` and five arguments** (8.29.0). A function may take two more
 arguments, a `vec4 params` and a `float time`, and then both, in this order:
 
@@ -3369,6 +3397,14 @@ wavelength 15 scene units and stiffness 2.5. Amplitude zero stops wind.
 Direction must be nonzero. The wave travels along the normalized direction.
 The offset grows as the positive fraction of prototype height raised to
 stiffness. Put roots at local Y=0 and use intermediate vertices for bending.
+
+Set `gust 1` inside the wind block for narrow travelling fronts with lateral
+sway. The blend ranges from 0 (original wind, default) to 1. For matching
+`tree` and untyped `grass`, set `wind .8`, `gust 1`, `period 6` and
+`duration 6` on separate lines directly in each block. Set `period 6` on
+the scatter wind too. Use the same wavelength (default 15) and +X direction.
+Each plant samples at its world root. Tree and grass retain their original
+non-looping motion in partial blends. See `scripts/experimental/fixtures/gust.shape`.
 
 For other motions put one `vertex` block inside an exported material or
 directly on a primitive, indexed mesh or parametric surface. A shape's

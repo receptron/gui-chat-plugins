@@ -1,6 +1,6 @@
 # Compare local WebGL and Dawn WebGPU frames
 
-This optional experiment adapts the renderer and TSL ports from `experiment/m3-dawn` (1f71788). The reference path uses the installed workspace's freshly built Mulmo3D CLI. The experimental path bundles the current engine sources in memory, captures the parsed glow draft in the lab bundle only, and renders through Three WebGPU on Node. Nothing in the runtime imports these scripts.
+This optional experiment adapts the renderer and TSL ports from `experiment/m3-dawn` (1f71788). The reference path uses the installed workspace's freshly built Mulmo3D CLI. The experimental path bundles the current engine sources in memory, and renders through Three WebGPU on Node.
 
 Build the package as usual before running. From `packages/shapescript`, on a machine with Chromium and a Dawn-compatible adapter, run
 
@@ -30,3 +30,40 @@ The sky, sea and particle ports are all enabled. The harbor includes 738 particl
 The sky lighting capture creates its own sky mesh. The Dawn adapter now converts that temporary mesh to TSL before filtering the environment map, orients each face independently and dims the lower hemisphere as in the engine's probe shader. On coast33 at one second the missing-sky ShaderMaterial error disappeared, the percentage above threshold fell from 42.2934% to 1.4457%, and mean absolute RGB error fell from 11.7797 to 1.1818. The static capture adds startup work. The live water reflection still updates on every frame.
 
 Additional daylight checks with `examples/effects/metal33.shape` and `examples/winter/cottage-day.shape` produced four valid comparisons. At one second 9.81% and 14.06% of pixels exceeded the threshold respectively. Ambient occlusion, bloom, custom snow materials and other postprocessing still differ or are absent. These results favor keeping WebGL as the default while closing those gaps. They do not establish a speed advantage.
+
+## Optional MCP View switch
+
+Run `node scripts/experimental/build-browser.mjs STATIC_DIRECTORY` from shapescript. Serve the resulting hashed module as JavaScript over HTTPS with CORS. Add that origin to the worker's viewDomains. Build shapescript-mcp with MULMO_GPU_VIEW_URL set to the full module URL. Omit the variable in normal builds.
+
+The View starts with WebGL and loads a separate scene and renderer only on request. Both scenes stay resident during preview. The visible renderer uses the existing controls, lighting mode and playback clock. Video capture switches back to WebGL. The browser needs a secure context, WebGL and WebGPU access, and the host must permit the module. Streamed scenes, avatars, external model libraries, dialogue and titles stay in WebGL.
+
+## Water and participating media
+
+For a focused comparison, run the benchmark above with these fixtures from the package directory.
+
+```sh
+node scripts/experimental/benchmark.mjs "$D/deps" "$D/water" \
+  scripts/experimental/fixtures/{stamp-water,river-shadow,puddles,volume-lights,wave-styles}.shape
+```
+
+The fixtures exercise refracted caustics, shadows on the bed with reflection disabled, wet patches and impact rings, two coloured point lights in fog, and the ink, lava, neon and ice wave styles. Inspect both frames. The water surface must cast a shadow during the refraction capture even though the capture excludes the surface colour. The reflected and transmitted views can have different depth sample counts from the canvas.
+
+For an interactive View regression, build the browser module and run the sibling MCP package's `scripts/verify-webgpu-view.mjs` with the absolute module path from that package. That check also switches back to WebGL after resizing and moving the camera. The Dawn benchmark measures pose, draw and readback. Browser frame intervals also include host playback and presentation, and are a separate measurement.
+
+## Indirect lighting and material checks
+
+Use `fixtures/ao.shape` for moving contact shadows and colour bounce. The screen-space pass runs before depth of field and bloom. `fixtures/probes.shape` uses a static GI1 grid from `mulmo3d gi` (remove the final irradiance block and bake with `--grid 7 --samples 256`). The browser and Dawn sample the same six directional slabs as WebGL, including the model transform and edge fade. Combined probe and custom compile hooks still require WebGL. The CLI computes the grid locally and playback only samples it.
+
+`fixtures/anisotropy.shape` moves the eye across two brushed finishes. `fixtures/gust.shape` synchronizes tree, grass and scattered material wind. Run the pixel checks with `DAWN_DEPS=/path/to/deps node --test scripts/experimental/indirect-port.test.mjs` after building the CLI.
+
+### 8.67 integration checks
+
+Run `node --import tsx scripts/experimental/verify-webgpu.mjs dist/mulmo3d.mjs NEW_DIRECTORY --compare` with Dawn installed beside the CLI. The test uses 480 × 270 and checks exact 0 → 1 → 0 replay separately for each backend. All 18 cases passed locally on Apple M2 Max.
+
+In the 640 × 360 benchmark the maximum mean absolute RGB difference across the two samples was 0.080 for AO, 0.130 for the probe grid, 0.174 for anisotropy and 1.369 for gusts (scale 0–255). Wind uses a shared analytic field. WebGPU now samples the same bounded tangent offsets for deformation normals and filters the canopy at the framebuffer resolution. No GPU timing guarantee follows from the replay check.
+
+### Vegetation, playback and titles
+
+The WebGPU View reuses the host's animated overlay meshes after scene grading. The Node preview still reports overlays as unsupported. Temporal filtering applies to advancing interactive frames with a stationary camera. Seeks, dropped frames, camera changes and resizes reset accumulation. CLI frames remain independent.
+
+On the M2 Max, at 640 × 360, the largest of the mean RGB errors at 0 and 1 seconds was 0.008 for `demos/vertex/Rice.shape` and 3.210 for `RiceLOD.shape`. Removing the latter's four-sample MSAA in a control run reduced this to 0.007. Leave explicit sampling choices intact. Compare both scenes using the benchmark above. The `canopy`, `deform` and `mist` fixtures isolate the three effects.

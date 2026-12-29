@@ -1,6 +1,6 @@
 // Experiment: the water of `src/shapescript/sea.ts` as a node material, for
 // three's WebGPURenderer (the Dawn stage beside this file). Nothing in `src/`
-// imports this and it is not built, tested or published.
+// imports this. It is bundled into the optional browser preview.
 //
 //   const updateSea = portSea(scene, camera, renderer, updateSky);  // once
 //   …
@@ -17,10 +17,18 @@
 // (`seaTime`, `seaOrigin`, `seaStrength`, `weather` = foam, rain, amplitude),
 // so any `water { … }` is drawn by what the engine set for it. The long
 // waves are the engine's own: it moves the vertices, here as in WebGL.
+import { waveWeb, waveColor } from "./wave-color.mjs";
+import { wetSurface } from "./wet-port.mjs";
+import { waveField } from "./wave-port.mjs";
 import {
+  cameraProjectionMatrix,
+  positionView,
+  refract,
+  screenUV,
+  normalViewGeometry,
+  positionGeometry,
   Fn,
   abs,
-  cameraViewMatrix,
   clamp,
   dFdx,
   dFdy,
@@ -34,7 +42,8 @@ import {
   max,
   mix,
   normalView,
-  normalWorld,
+  modelViewMatrix,
+  cross,
   normalize,
   positionLocal,
   positionViewDirection,
@@ -51,8 +60,12 @@ import {
 } from "three/tsl";
 import {
   HalfFloatType,
+  LinearMipmapLinearFilter,
+  DepthTexture,
+  DoubleSide,
   Matrix4,
   MeshStandardNodeMaterial,
+  MeshBasicNodeMaterial,
   PerspectiveCamera,
   Plane,
   RenderTarget,
@@ -173,7 +186,15 @@ const slopes = (p, time, strength) => {
 };
 
 /** One water mesh: its node material and its mirror. */
-function portOne(object, from) {
+function portOne(object, from, renderer) {
+  const field = from.waveMap ? waveField(renderer, from) : null;
+  const caustics = from.waveEffects?.value.x ?? 0;
+  const through = from.sheetOptics
+    ? new RenderTarget(512, 512, {
+        type: HalfFloatType,
+        depthTexture: new DepthTexture(512, 512),
+      })
+    : null;
   const old = object.material;
   const hook = object.onBeforeRender;
   const [foam, rain] = from.weather.value.toArray();
@@ -185,8 +206,15 @@ function portOne(object, from) {
   const weather = uniform(from.weather.value);
   const seaMatrix = uniform(new Matrix4());
   // As the engine's Reflector: 512 square, half float, not multisampled.
-  const target = new RenderTarget(512, 512, { type: HalfFloatType });
+  const target = from.reflectance.value
+    ? new RenderTarget(512, 512, { type: HalfFloatType })
+    : null;
 
+  const spread = 16 * (from.sheetBlur?.value ?? 0) ** 2;
+  if (target && spread) {
+    target.texture.generateMipmaps = true;
+    target.texture.minFilter = LinearMipmapLinearFilter;
+  }
   const crest = varying(positionLocal.y);
   const seaPoint = varying(positionLocal.xz);
   const seaProjection = varying(
@@ -194,7 +222,12 @@ function portOne(object, from) {
   );
   const st = seaPoint.add(origin);
   const resolve = () => smoothstep(0.006, 0.035, length(fwidth(st))).oneMinus();
-  const turned = (v) => cameraViewMatrix.mul(vec4(v, 0)).xyz;
+  // Keep ripple directions and bed hit points in the sheet's frame,
+  // including tilted or rotated surfaces.
+  const axisX = varying(normalize(modelViewMatrix[0].xyz));
+  const axisZ = varying(normalize(modelViewMatrix[2].xyz));
+  const project = (v) => vec2(dot(v, axisX), dot(v, axisZ));
+  const tangent = (slope) => axisX.mul(slope.x).add(axisZ.mul(slope.y));
 
   const material = new MeshStandardNodeMaterial();
   material.name = "sea-port";
@@ -216,6 +249,12 @@ function portOne(object, from) {
   };
   follow();
 
+  const { wet, impact } = wetSurface(material, from, seaPoint, origin);
+  const waveSlope = field?.gradient(seaPoint);
+  if (field)
+    material.positionNode = positionGeometry.add(
+      vec3(0, field.displacement(positionGeometry.xz), 0),
+    );
   material.normalNode = Fn(() => {
     const slope = slopes(st, time, strength).toVar();
     if (rain > 0)
@@ -225,7 +264,10 @@ function portOne(object, from) {
           .mul(weather.y.mul(0.17))
           .mul(resolve()),
       );
-    return normalize(normalView.sub(turned(vec3(slope.x, 0, slope.y))));
+    if (field) slope.addAssign(waveSlope);
+    slope.addAssign(impact);
+    slope.mulAssign(wet);
+    return normalize(normalViewGeometry.sub(tangent(slope)));
   })();
 
   // `outgoingLight` of the GLSL, where it has the diffuse and the specular
@@ -244,8 +286,13 @@ function portOne(object, from) {
       const grazing = clamp(dot(normalView, positionViewDirection), 0, 1)
         .oneMinus()
         .toVar();
-      const fresnel = above.mul(pow(grazing, 5).mul(0.979).add(0.021));
-      const tilt = turned(vec3(normalWorld.x, 0, normalWorld.z));
+      const r = from.reflectance.value;
+      const fresnel = above.mul(wet).mul(
+        pow(grazing, 5)
+          .mul(1 - r)
+          .add(r),
+      );
+      const tilt = tangent(project(normalView));
       const uv = clamp(
         seaProjection.xy
           .div(seaProjection.w)
@@ -254,11 +301,112 @@ function portOne(object, from) {
         0.999,
       );
       // A render target's first row is its top here: WebGL's is its bottom.
-      const reflected = texture(
-        target.texture,
-        vec2(uv.x, uv.y.oneMinus()),
-      ).rgb.toVar();
-      outgoingLight.assign(mix(diffuse, reflected, fresnel).add(specular));
+      const coord = vec2(uv.x, uv.y.oneMinus()).toVar();
+      const reflected = vec3(0).toVar();
+      if (target && spread) {
+        // Match softMirror in wetFloor.ts, including the fractional mip.
+        const lod = Math.log2(1 + spread);
+        for (let i = -1; i <= 1; i++)
+          for (let j = -1; j <= 1; j++) {
+            const tap = clamp(
+              coord.add(vec2(i / target.width, j / target.height).mul(spread)),
+              0.001,
+              0.999,
+            );
+            reflected.addAssign(
+              texture(target.texture, tap)
+                .level(lod)
+                .rgb.mul((i ? 0.25 : 0.5) * (j ? 0.25 : 0.5)),
+            );
+          }
+      } else if (target) reflected.assign(texture(target.texture, coord).rgb);
+      let sheet = diffuse;
+      if (through) {
+        const optics = uniform(from.sheetOptics.value);
+        const ray = refract(
+          positionViewDirection.negate(),
+          normalView,
+          optics.y.reciprocal(),
+        ).toVar();
+        const axial = (at) => {
+          const z = texture(through.depthTexture, at).x;
+          return cameraProjectionMatrix[3].z
+            .sub(z.mul(cameraProjectionMatrix[3].w))
+            .div(
+              cameraProjectionMatrix[2].z.sub(
+                z.mul(cameraProjectionMatrix[2].w),
+              ),
+            );
+        };
+        const pathTo = (z) =>
+          clamp(
+            z.add(positionView.z).div(max(0.001, ray.z.negate())),
+            0,
+            optics.z,
+          );
+        const path = pathTo(axial(screenUV)).toVar();
+        const hit = cameraProjectionMatrix
+          .mul(vec4(positionView.add(ray.mul(path)), 1))
+          .toVar();
+        const at = hit.xy
+          .div(max(0.001, hit.w))
+          .mul(vec2(0.5, -0.5))
+          .add(0.5)
+          .toVar();
+        const depth = axial(clamp(at, 0, 1)).toVar();
+        const edge = abs(at.sub(0.5));
+        const valid = select(
+          depth
+            .add(positionView.z)
+            .greaterThan(0.0001)
+            .and(hit.w.greaterThan(0.001)),
+          smoothstep(0.45, 0.5, max(edge.x, edge.y)).oneMinus(),
+          0,
+        );
+        const uvBed = mix(screenUV, at, valid).toVar();
+        const distance = mix(path, pathTo(depth), valid).toVar();
+        const bed = texture(through.texture, uvBed).rgb.toVar();
+        const trans = exp(
+          uniform(from.sheetAbsorption.value).mul(distance).negate(),
+        );
+        if (caustics > 0 && field) {
+          const ground = seaPoint.add(project(ray).mul(distance)).toVar();
+          const bedDepth = distance
+            .mul(max(0, dot(ray, cross(axisZ, axisX)).negate()))
+            .toVar();
+          const travel = bedDepth.mul(optics.y.reciprocal().oneMinus()).toVar();
+          const gradient = field.gradient(ground).toVar();
+          const concentration = field.focus(ground, gradient, travel);
+          const fine = waveWeb(ground.add(origin), gradient, time, gust).mul(
+            smoothstep(0, 0.08, travel),
+          );
+          // Empty depth is sky. Never project caustics onto it.
+          const submerged = select(
+            texture(through.depthTexture, uvBed).x.lessThan(1),
+            smoothstep(0, 0.05, bedDepth),
+            0,
+          );
+          bed.mulAssign(
+            concentration
+              .mul(0.62)
+              .add(fine.mul(0.72))
+              .mul(submerged)
+              .mul(caustics)
+              .add(1),
+          );
+        }
+        sheet = mix(diffuse, bed, trans.mul(optics.x).mul(above).mul(wet));
+      } else if (caustics > 0 && field) {
+        sheet = diffuse.add(
+          waveWeb(st, waveSlope, time, gust)
+            .mul(wet)
+            .mul(caustics)
+            .mul(diffuse.add(0.07)),
+        );
+      }
+      outgoingLight.assign(
+        (r ? mix(sheet, reflected, fresnel) : sheet).add(specular),
+      );
       if (foam > 0) {
         const q = st.sub(vec2(0.14, 0.38).mul(time)).toVar();
         const froth = crest
@@ -271,7 +419,25 @@ function portOne(object, from) {
             vec3(0.81, 0.91, 0.97).mul(
               dot(diffuse.add(reflected), vec3(0.38)).add(0.07),
             ),
-            weather.x.mul(smoothstep(0.24, 0.51, froth)),
+            wet.mul(weather.x).mul(smoothstep(0.24, 0.51, froth)),
+          ),
+        );
+      }
+      if (field && (from.waveStyle.value || from.waveEffects.value.y)) {
+        outgoingLight.assign(
+          mix(
+            outgoingLight,
+            waveColor(
+              outgoingLight,
+              st,
+              waveSlope,
+              field.displacement(seaPoint),
+              time,
+              gust,
+              from.waveStyle.value,
+              from.waveEffects.value.y,
+            ),
+            wet,
           ),
         );
       }
@@ -286,18 +452,22 @@ function portOne(object, from) {
   return {
     object,
     target,
+    through,
     time,
     above,
     seaMatrix,
     follow: () => {
       follow();
       time.value = from.seaTime.value;
+      field?.seek(time.value);
     },
     dispose() {
       if (object.material === material) object.material = old;
       object.onBeforeRender = hook;
       material.dispose();
-      target.dispose();
+      target?.dispose();
+      through?.dispose();
+      field?.dispose();
     },
   };
 }
@@ -315,10 +485,11 @@ export function portSea(scene, camera, renderer, sky = null) {
   const waters = [];
   scene.traverse((object) => {
     const from = waterOf(object);
-    if (from) waters.push(portOne(object, from));
+    if (from) waters.push(portOne(object, from, renderer));
   });
   const unsupported = [];
-  if (waters.length && !sky?.object)
+  // An indoor scene without a sky reflects the ordinary scene background.
+  if (waters.length && !sky)
     unsupported.push(
       "the mirror has no sky (SKY_PORT is off, or the scene has none)",
     );
@@ -382,10 +553,21 @@ export function portSea(scene, camera, renderer, sky = null) {
     p.elements[6] = clip.y;
     p.elements[10] = webgpu ? clip.z : clip.z + 1;
     p.elements[14] = clip.w;
+    // Volume rays and depth reconstruction need the clipped mirror projection.
+    virtual.projectionMatrixInverse.copy(p).invert();
     return true;
   };
 
-  const update = () => {
+  // Shadow maps are updated inside WebGPU's auxiliary draws. A hidden
+  // sheet would let sunlight through to an otherwise shaded river bed.
+  // Use a shadow caster with no colour or depth output in those passes.
+  const proxy = new MeshBasicNodeMaterial({
+    colorWrite: false,
+    depthWrite: false,
+    side: DoubleSide,
+  });
+  const entryPlane = new Plane();
+  const update = (volumes) => {
     if (!waters.length) return;
     // What `render` would do to the camera first: the mirror copies it.
     if (camera.coordinateSystem !== renderer.coordinateSystem) {
@@ -394,31 +576,61 @@ export function portSea(scene, camera, renderer, sky = null) {
     }
     scene.updateMatrixWorld();
     camera.updateMatrixWorld();
-    let mirrored = false;
+    const active = [];
     for (const water of waters) {
       water.follow();
       eye.setFromMatrixPosition(camera.matrixWorld);
       water.above.value = water.object.worldToLocal(eye).y > 0 ? 1 : 0;
-      if (!water.above.value || !aimMirror(water)) continue;
-      // No water in a mirror: no reflection of a reflection.
-      const hidden = [];
-      scene.traverseVisible((node) => {
-        if (waters.some((each) => each.object === node)) hidden.push(node);
-      });
-      for (const node of hidden) node.visible = false;
-      const before = renderer.getRenderTarget();
-      const clears = renderer.autoClear;
-      try {
-        sky?.(virtual);
-        renderer.autoClear = true;
-        renderer.setRenderTarget(water.target);
-        renderer.render(scene, virtual);
-        mirrored = true;
-      } finally {
-        for (const node of hidden) node.visible = true;
-        renderer.setRenderTarget(before);
-        renderer.autoClear = clears;
+      if (water.above.value && (water.target || water.through))
+        active.push(water);
+    }
+    if (!active.length) return;
+    let mirrored = false;
+    const before = renderer.getRenderTarget();
+    const clears = renderer.autoClear;
+    const restore = [];
+    try {
+      for (const { object } of waters) {
+        if (!object.visible) continue;
+        const material = object.material;
+        const children = object.children.filter((child) => child.visible);
+        restore.push(() => {
+          object.material = material;
+          object.visible = true;
+          for (const child of children) child.visible = true;
+        });
+        if (renderer.shadowMap.enabled && object.castShadow) {
+          object.material = proxy;
+          for (const child of children) child.visible = false;
+        } else object.visible = false;
       }
+      renderer.autoClear = true;
+      for (const water of active) {
+        if (water.through) {
+          sky?.(camera);
+          renderer.setRenderTarget(water.through);
+          volumes?.enter(
+            entryPlane
+              .setComponents(0, 1, 0, 0)
+              .applyMatrix4(water.object.matrixWorld),
+          );
+          try {
+            renderer.render(scene, camera);
+          } finally {
+            volumes?.enter();
+          }
+        }
+        if (water.target && aimMirror(water)) {
+          sky?.(virtual);
+          renderer.setRenderTarget(water.target);
+          renderer.render(scene, virtual);
+          mirrored = true;
+        }
+      }
+    } finally {
+      for (const reset of restore) reset();
+      renderer.setRenderTarget(before);
+      renderer.autoClear = clears;
     }
     if (mirrored) sky?.(camera);
   };
@@ -427,6 +639,7 @@ export function portSea(scene, camera, renderer, sky = null) {
     count: waters.length,
     unsupported,
     dispose() {
+      proxy.dispose();
       for (const water of waters) water.dispose();
     },
   });

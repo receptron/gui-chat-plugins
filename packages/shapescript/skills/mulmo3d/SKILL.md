@@ -11,15 +11,11 @@ Keep one editable .shape file in the workspace. Prefer the `mulmo3d` CLI whereve
 
 ## Get the CLI
 
-Needs Node.js 22 or later (`node --version`). Take the first that works:
+Use Node.js 22+. Try `npx --no-install mulmo3d --help` locally. If missing, run `npm install @gui-chat-plugin/shapescript@latest` in the workspace or use the kit.
 
-1. A project that has it: `npx --no-install mulmo3d --help`.
-2. npm, in the workspace (not global): `npm install @gui-chat-plugin/shapescript@latest`, then the same.
-3. The kit, without npm: `get_mulmo3d_cli` lists `mulmo3d.mjs` and `SKILL.md` with a URL, byte count and SHA-256 each. Save the file from its URL, or in chunks with `file` and `offset` (follow `next`). Verify the byte count and SHA-256 before running it. Never paste the bundle into the conversation.
+`get_mulmo3d_cli` lists `mulmo3d.mjs`, `SKILL.md` and optionally `mulmo3d-webgpu.mjs`. Download by URL or chunks (`file`, `offset`, follow `next`). Verify size and SHA-256 before execution. Never paste the bundle into chat. Replace `npx --no-install mulmo3d` below with `node /path/to/mulmo3d.mjs` for the kit.
 
-Then `npx --no-install mulmo3d doctor --json` says what this machine has of what the commands need (add `--fonts <dir>` to check font pages), and `mulmo3d setup` how to install what is missing, changing nothing. `mulmo3d setup --install` installs the browser (below). `mulmo3d docs [topic]` and `mulmo3d examples [topic]` show the command's own documentation and example scripts, offline.
-
-The examples below use the npm form. With the kit, write `node /path/to/mulmo3d.mjs` for `npx --no-install mulmo3d`. `check` and `audio` need nothing else. A connected server alone is not local execution.
+Run `mulmo3d doctor --json` for dependencies (optionally `--fonts <dir>`), `setup` for instructions, `docs [topic]` or `examples [topic]` offline. `check` and `audio` need no browser. MCP alone cannot run the CLI.
 
 ## Browser
 
@@ -29,16 +25,15 @@ The examples below use the npm form. With the kit, write `node /path/to/mulmo3d.
 npx --no-install mulmo3d setup --install
 ```
 
-That installs Puppeteer 25 and Chrome Headless Shell into a directory of their own (`MULMO3D_HOME`, or `~/.mulmo3d`), not into the workspace or globally. It does not install FFmpeg. `setup` without `--install` only says what is missing. By hand, a Puppeteer beside the CLI or in the directory you run it from is found too:
+This installs Puppeteer 25 and Chrome Headless Shell under `MULMO3D_HOME` (default `~/.mulmo3d`). Alternatively install `puppeteer@25` locally and run `npx puppeteer browsers install`, or point `PUPPETEER_EXECUTABLE_PATH` to a working Chrome.
+
+Test a small frame first:
 
 ```sh
-npm install puppeteer@25                 # in the workspace
-npx puppeteer browsers install           # when the browser is missing (install scripts are often blocked)
-# To use a Chrome or Chromium already on the machine, set PUPPETEER_EXECUTABLE_PATH to its real path.
 npx --no-install mulmo3d render scene.shape --time 0 --width 320 --height 180 -o probe.png
 ```
 
-Always try that tiny frame before a larger one or a sequence. If it fails, read the message once and fix what it names: no Puppeteer (install it), the browser did not start (install it, or set the path), no WebGL 2 (point the path at another Chrome). Never disable the sandbox (`--no-sandbox`) or add unsafe GPU flags. If the browser still cannot start, as in a container running as root, stop retrying: there is no picture from anywhere else. Go on with `check` and say that you saw no frame.
+Fix missing browser or WebGL 2 as indicated. Never disable sandboxing or use unsafe GPU flags. If the WebGPU sidecar, adjacent `webgpu@0.6.2` and adapter are available, `render --backend webgpu` works without Chromium. Read preview warnings. If no renderer works, use `check` and report that no frame was seen.
 
 ## Reuse published parts
 
@@ -49,7 +44,7 @@ npx --no-install mulmo3d search "ocean waves" --kind shader --json   # or --kind
 npx --no-install mulmo3d fetch "author/slug@1.0" --json
 ```
 
-`fetch` prints the part's `usage` (its `import "author/slug@1.0" as Alias` line and a call), its `options`, author and licence, and keeps it in a local cache. Write that `import` line in the `.shape` file and leave it there: the same source works in the CLI and in MCP. `check`, `render`, `inspect`, `audio`, `benchmark` and `movie` resolve a script's imports themselves, fetching each part once from share.mulmocast.com and then reading the cache (`MULMO3D_CACHE_DIR`, or the user's cache directory). A script with no import asks nothing of the network. `--offline` never does: a part that is not cached fails with the `fetch` to run. Each textured part brings its own PNGs. Different parts can use different images, even when each calls its image `texture.png`. Keep the original imports and let the linker handle the names.
+`fetch` prints usage, options, author and licence. Keep its pinned `import "author/slug@1.0" as Alias` in the source for CLI and MCP. Commands resolve imports from share.mulmocast.com once, then use the local cache (`MULMO3D_CACHE_DIR` or user cache). No imports means no network. `--offline` reports missing parts with the fetch command. Each part owns its PNGs, even when names coincide.
 
 **Multiple surface images (CLI 8.42.0+, MCP 0.28.0+).** Import each pinned part once and repeat its alias. The former eight-import and 200,000-byte expanded-source limits are removed. MCP still limits the original script to 200,000 UTF-8 bytes and the CLI limits each fetched definition to 200,000 bytes.
 
@@ -392,6 +387,14 @@ wavelength 15 scene units and stiffness 2.5. Amplitude zero stops wind.
 Direction must be nonzero. The wave travels along the normalized direction.
 The offset grows as the positive fraction of prototype height raised to
 stiffness. Put roots at local Y=0 and use intermediate vertices for bending.
+
+Set `gust 1` inside the wind block for narrow travelling fronts with lateral
+sway. The blend ranges from 0 (original wind, default) to 1. For matching
+`tree` and untyped `grass`, set `wind .8`, `gust 1`, `period 6` and
+`duration 6` on separate lines directly in each block. Set `period 6` on
+the scatter wind too. Use the same wavelength (default 15) and +X direction.
+Each plant samples at its world root. Tree and grass retain their original
+non-looping motion in partial blends. See `scripts/experimental/fixtures/gust.shape`.
 
 For other motions put one `vertex` block inside an exported material or
 directly on a primitive, indexed mesh or parametric surface. A shape's
@@ -752,7 +755,7 @@ sphere {
 }
 ```
 
-**GLSL values and time (設定値, 動く模様).** With CLI 8.29.0 or later, the function may take two more arguments, always both and in this order: `vec4 params`, four numbers set by a `params` line, and `float time`, the scene's time in seconds. Use them to make one shader adjustable where it is used, and to make a surface move (ripples, a shimmer, a pulse) without moving any shape:
+**GLSL values and time (設定値, 動く模様).** From 8.29.0 add both `vec4 params, float time` in this order for adjustable patterns and scene time in seconds. Colour-only `vec3 shade` can add a sixth `vec3 viewDir` (unit vector to the camera in `n`'s frame) for grazing tint via `1.0-abs(dot(n,viewDir))`. Avoid displacement with this input. For brushed highlights use `finish` with separate `anisotropy .8` and `angle .5` lines (half-turns).
 
 ```
 export define RippleWater shader {
@@ -788,7 +791,7 @@ animate {
 }
 ```
 
-Use four numbers (default all zero) after `params` in a shader or after `material Name` on a shape. In 8.64+ a shader may instead declare `params {` with four named defaults, one per line in xyzw order (e.g. wavelength, amplitude, period, phase). Then override any subset after `material Name` in a shape or variant, e.g. `params { wavelength .14 }`. `check` refuses, at the line, a `params` with no five-argument function to take it, a count other than four, and a four-argument head. `params.w` is an input and the returned `w` is still the height: neither is an opacity.
+Use `params` with four numbers (default zero) in a shader or after `material Name`. In 8.64+ declare four named defaults in `params {` one per line in xyzw order. Override any subset after `material Name` in a shape or variant, e.g. `params { wavelength .14 }`. `check` rejects stray params, wrong counts and four-argument heads. `params.w` is an input. Output `w` is height. Neither controls opacity.
 
 `time` alone gives the scene no length: without an `animate` (or other motion) the scene stays at time 0 and `check` warns. Give it one, as the `animate` above does with two equal keys, and choose periods that divide the length so that it loops. To see it move, `render --times 0,1.5,3` and compare the frames, or `storyboard`: a still shows one moment. Light it for the slope: a low light opposite the camera and a low `roughness` make the highlights travel. `p` is each shape's own, so a wave does not continue from one shape into its neighbour. An error at a valid five-argument line means a CLI before 8.29.0: update it.
 

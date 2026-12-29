@@ -10626,7 +10626,10 @@ export class Converter {
         "wind needs nonnegative amplitude, positive wavelength and stiffness, and period in (0,3600] seconds",
         spec,
       );
-    return { direction, amplitude, period, wavelength, stiffness };
+    const gust = this.evaluateNumber(spec.gust ?? 0);
+    if (!(gust >= 0 && gust <= 1))
+      throw paramsError("wind gust needs 0..1", spec);
+    return { direction, amplitude, period, wavelength, stiffness, gust };
   }
 
   private vertexSettings(vertex: VertexValue): ScatterWind {

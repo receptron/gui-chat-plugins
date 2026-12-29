@@ -43,6 +43,16 @@ export interface Env extends SiteEnv {
 /** The 3D model as a site keeps it: `Kind.key`. Never changed. */
 export const SHAPE = "shape";
 
+// Only the hashed, deployment-owned module may extend the page policy.
+declare const __GPU_VIEW_URL__: string;
+const gpuScript =
+  typeof __GPU_VIEW_URL__ === "string" &&
+  /^https:\/\/share\.mulmocast\.com\/mulmo3d\/view-[a-f0-9]{16}\.mjs$/.test(
+    __GPU_VIEW_URL__,
+  )
+    ? " " + __GPU_VIEW_URL__
+    : "";
+
 /**
  * The 3D model as one of a site's kinds. `view` is this package's
  * `view.html`: a shared model's own page is that page too, with the model in
@@ -72,7 +82,7 @@ export const shapeKind = (view: () => Promise<string>): Kind => ({
   // (who is signed in, a report) and fetches the avatars' and motions' files
   // from `ANI_ORIGIN`, which may be another of this site's addresses. The
   // speech Worker (a blob:) imports its modules from under `/yomi/v2/` there.
-  csp: `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob: ${ANI_ORIGIN}/yomi/v2/; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ${ANI_ORIGIN} data: blob:; worker-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
+  csp: `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob: ${ANI_ORIGIN}/yomi/v2/${gpuScript}; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ${ANI_ORIGIN} data: blob:; worker-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
 });
 
 /** Where this deployment keeps shared models: the site, the kind as the

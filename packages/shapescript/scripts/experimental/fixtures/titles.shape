@@ -1,0 +1,14 @@
+background .03 .01 .07
+postprocess {
+ bloom .2
+ exposure .6
+}
+sphere { color .9 .02 .02 }
+overlay {
+ shape rect
+ color #00FF44
+ width 480
+ height 240
+ x .5
+ y .5
+}

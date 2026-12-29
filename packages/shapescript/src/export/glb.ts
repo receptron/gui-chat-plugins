@@ -294,5 +294,11 @@ export function shapeScriptToGlb(
   script: string,
   options: ClipExportOptions = {},
 ): Promise<Uint8Array<ArrayBuffer>> {
-  return exportShapeScript(script, sceneToGlb, options, "mapped");
+  return exportShapeScript(
+    script,
+    sceneToGlb,
+    options,
+    "mapped",
+    sceneToTexturedGlb,
+  );
 }

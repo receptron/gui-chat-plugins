@@ -10,9 +10,9 @@ tree {
 }
 ```
 
-Set `leafPixels` between 0 and 64. Omitting it or using zero keeps full geometry. The renderer estimates the average width of a spray at its base in framebuffer pixels, projected at the tree block's origin. As the projected width falls below 100%, 75% and 50% of the threshold, the renderer keeps approximately three quarters, half and one quarter of the sprays respectively. Each step removes one spray from each group of four. A stable per-placement offset of up to 12% spreads the discrete changes. A block with `count` shares one decision across its trees. A bare winter oak or birch keeps all its branches.
+Set `leafPixels` between 0 and 64. Omitting it or using zero keeps full geometry. The renderer estimates the average width of a spray at its base in framebuffer pixels, projected at the tree block's origin. Below the threshold, each step removes one spray per group of eight. For example, with `leafPixels 3`, thinning begins below 3 pixels. It removes another eighth every 0.375 pixels until a quarter of the sprays remain below 1.125 pixels. A stable per-placement offset of up to 12% spreads the discrete changes. A block with `count` shares one decision across its trees. A bare winter oak or birch keeps all its branches.
 
-Use smaller values if crown density changes are conspicuous. Changing the viewport height or field of view affects the decision. The same seed preserves the same subset when returning to a shot. Index lists share positions, normals and colors, so animated branches and foliage remain synchronized. This saves submitted triangles and adds three index lists. Wind still updates all vertices.
+Use smaller values if crown density changes are conspicuous. Changing the viewport height or field of view affects the decision. The same seed preserves the same subset when returning to a shot. Index lists share positions, normals and colors, so animated branches and foliage remain synchronized. This saves submitted triangles and adds six index lists. Wind still updates all vertices.
 
 For larger distances, put a static tree with `leafPixels` inside `impostor` and choose the whole-tree threshold separately. The atlas is always generated from the full crown. In `scatter`, each placement chooses its own density and the atlas is shared.
 

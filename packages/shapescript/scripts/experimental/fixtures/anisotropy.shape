@@ -1,0 +1,44 @@
+// Two orthogonal brush directions on a curved surface with a gold grazing tint.
+camera {
+ key 0 position 0 0 5 target 0 0 0 fov .18
+ key 1 position 1.7 .5 4.6 target 0 0 0 fov .18
+}
+background .015 .024 .043
+light { color .42 .56 .85 .7 }
+light {
+ position 0 1 3
+ color 1 .95 .9 12
+}
+export define Enamel shader {
+ color .045 .34 .51
+ metallicity .42
+ roughness .24
+ finish {
+  anisotropy .85
+  angle 0
+ }
+ glsl "vec3 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time, vec3 viewDir) {
+  float grazing = 1.0 - abs(dot(n,viewDir));
+  return mix(base,vec3(1.0,.41,.06),grazing*grazing);
+ }"
+}
+detail 64
+sphere {
+ position -.82 0 0
+ size 1.5
+ material Enamel
+}
+sphere {
+ position .82 0 0
+ size 1.5
+ material Enamel
+ finish {
+  anisotropy .85
+  angle .5
+ }
+}
+// Give the camera track a duration without changing either sample.
+animate {
+ key 0 position 0 0 0
+ key 1 position 0 0 0
+}

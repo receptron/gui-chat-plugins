@@ -67,6 +67,7 @@ export const MOST_SEED = 0xffffffff;
 export const MOST_WORDS = 4000;
 
 export interface CliOptions {
+  backend?: "webgpu" | "webgl";
   command: Command;
   boundary?: { axis: "x" | "y" | "z"; step: number; threshold: number };
   /** The `.shape` file, as written. verdict: the directory of a review. */
@@ -145,7 +146,7 @@ Usage:
   mulmo3d optimize scene.shape -o smaller.shape
   mulmo3d production init scene.shape shot.json [--note TEXT]
   mulmo3d production checkpoint [additional.shape] [--note TEXT]
-  mulmo3d production review sequence.json [--jobs 2] [--repair-out NEW_DIR] [--handoffs]
+  mulmo3d production review sequence.json [--jobs 2] [--repair-out NEW_DIR] [--handoffs [--completed log.json]]
   mulmo3d production status
   mulmo3d production resume --out NEW_DIR [--revision N]
 ${MATERIAL_HELP}
@@ -299,6 +300,11 @@ Options:
   --fonts <dir>        A local directory of font pages, for text { font "…" }.
   --geometry NAME=PATH  Supply a named M3D1 binary mesh, repeatable.
   --bundle-geometry FILE  check only: save a portable script with local meshes embedded.
+  --backend webgl|webgpu
+                       render and movie default to WebGL in Chromium. The
+                       experimental WebGPU preview uses Node and the webgpu
+                       package without Chromium. Use the matching
+                       mulmo3d-webgpu.mjs. Passes and impostors require WebGL.
   --impostors FILE  Use a baked .imp atlas bundle for render or movie.
                     The scene must contain matching impostor prototypes.
   --texture NAME=PATH  Supply a named local PNG, e.g. --texture wall.png=wall.png.
@@ -338,7 +344,7 @@ the network, and --offline never does.
 
 check, audio and verdict need nothing but Node 22 or later. render, inspect,
 movie, storyboard, compare, analyze-motion, review, breakdown and benchmark's frames
-need Puppeteer 25 and a browser: mulmo3d setup --install
+normally need Puppeteer 25 and a browser: mulmo3d setup --install
 installs both (see setup above). movie also needs ffmpeg on the PATH,
 installed by hand. A video file is an export: run movie only when one is
 explicitly asked for, and look at a scene with render, and at its motion with
@@ -354,6 +360,7 @@ const VALUED: Record<string, readonly Command[]> = {
   axis: ["boundary"],
   step: ["boundary"],
   threshold: ["boundary"],
+  backend: ["render", "movie"],
   impostors: ["render", "movie"],
   output: [
     "impostor",
@@ -658,6 +665,21 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
   };
   if (command === "impostor" && !/\.imp$/i.test(out ?? ""))
     throw new UsageError("impostor bake writes a .imp file");
+  const backend = text("backend");
+  if (backend !== undefined) {
+    if (backend !== "webgl" && backend !== "webgpu")
+      throw new UsageError("--backend takes webgl or webgpu");
+    options.backend = backend;
+  }
+  if (backend === "webgpu") {
+    const unsupported = ["pass", "depth-range", "impostors"].find((name) =>
+      values.has(name),
+    );
+    if (unsupported)
+      throw new UsageError(
+        `--backend webgpu does not support --${unsupported}. Use --backend webgl`,
+      );
+  }
   const impostors = text("impostors");
   if (impostors !== undefined) options.impostors = impostors;
   const review = REVIEWS.includes(command);

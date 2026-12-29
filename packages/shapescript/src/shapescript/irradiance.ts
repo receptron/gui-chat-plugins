@@ -97,6 +97,17 @@ export function applyGrid(root: T.Group, g: ProbeGrid, gain: number) {
       const key = mat.customProgramCacheKey(),
         compile = mat.onBeforeCompile,
         before = mat.onBeforeRender;
+      // Read by the optional WebGPU module, which may have its own module
+      // graph. Keep the root out of material enumeration and serialization.
+      Object.defineProperty(mat, "mulmoProbe", {
+        configurable: true,
+        value: {
+          root,
+          uniforms,
+          key,
+          custom: Object.hasOwn(mat, "onBeforeCompile"),
+        },
+      });
       mat.customProgramCacheKey = () => key + "/probe-1";
       mat.onBeforeRender = function (...args) {
         before.apply(this, args);

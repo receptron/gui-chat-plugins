@@ -1,0 +1,37 @@
+// The changing slope should move the highlights across each stem.
+camera {
+ position 2 2 5
+ target 0 .6 0
+ fov .2
+}
+light { color 1 1 1 .4 }
+light {
+ orientation 0 .15 .32
+ color 1 .91 .75 2
+}
+export define Stems material {
+ color .12 .23 .1
+ vertex {
+  maxOffset .24
+  duration 4
+  params .29 7 0 0
+  glsl "vec3 deform(vec3 p, vec3 root, vec3 n, vec4 params, float time, float seed) {
+    float phase = params.y*p.y + 6.2831853*(seed+time/4.) + root.z;
+    return vec3(params.x*p.y*sin(phase),0.,0.);
+  }"
+ }
+ scatter {
+  density 5
+  seed 42
+  sphere {
+   position 0 .6 0
+   size .22 1.2 .22
+   detail 48
+   color .25 .58 .77
+  }
+ }
+}
+cube {
+ size 3 .01 2
+ material Stems
+}

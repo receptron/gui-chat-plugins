@@ -38,6 +38,7 @@ export function waveGrid(w: number, h: number, options: WaveOptions) {
   };
 }
 
+export const waveInputs = new WeakMap<object, WaveOptions>();
 const batch = 16;
 const stepShader = `
 uniform sampler2D stateMap;
@@ -91,6 +92,7 @@ export function waveGpu(w: number, h: number, options: WaveOptions) {
     checkpoints.length = 0;
   }
   const stateMap = { value: read.texture };
+  waveInputs.set(stateMap, options);
   const hits = Array.from({ length: batch }, () => new THREE.Vector4());
   const extent = { value: new THREE.Vector2(w, h) };
   const uniforms = {

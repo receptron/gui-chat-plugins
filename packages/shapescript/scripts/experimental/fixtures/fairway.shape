@@ -1,0 +1,15 @@
+camera {
+ position 0 1.8 4
+ target 0 0 0
+ fov .25
+}
+light { color 1 1 1 1.4 }
+grass {
+ type fairway
+ size 10 12
+ mowing checker
+ stripe 1
+ direction 30
+ count 1200
+ seed 18
+}

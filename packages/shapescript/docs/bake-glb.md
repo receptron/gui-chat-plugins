@@ -48,3 +48,20 @@ Choose 64, 128, 256, 512 or 1024 pixels per side. The CLI samples interpolated l
 The baker tries the original UV layout first. Missing or invalid UVs, detected overlapping interiors or excessive raster work trigger a padded triangle atlas. Repacking can duplicate vertices but preserves triangle count. Overlap detection samples texel centres, so very small features can disappear. If a triangle cannot fit an eight-pixel cell, increase the resolution or simplify the model. Check `textureSize`, `repacked` (mesh count), `vertices` and `outputVertices` in the JSON report.
 
 Texture mode allows up to 32 maps, 4,194,304 total texels and 200,000 triangles per export. For example, four 1024 maps exhaust the pixel budget. Before creating the output file, the CLI reopens the in-memory export, follows the material bindings and decodes each baked PNG. It compares the image dimensions, RGB bytes and UV coordinates against the bake, accounting for USDZ's vertical UV convention. The JSON field `verifiedMaps` counts the checked maps. A mismatch stops the export. These checks cover the CLI's own static encodings. Check final colours and filtering in your target viewer.
+
+## Standard export and Vue download menu (8.65.0)
+
+Use the same static texture baker from the package in a browser or Node.
+
+```ts
+import {
+  shapeScriptToGlb,
+  shapeScriptToUsdz,
+} from "@gui-chat-plugin/shapescript";
+const glb = await shapeScriptToGlb(script, { bakeTextureSize: 512 });
+const usdz = await shapeScriptToUsdz(script, { bakeTextureSize: 512 });
+```
+
+Omit the option for the original export. The size is the edge length in pixels and must be 64, 128, 256, 512 or 1024. Do not pass a pose time or request animation with a bake. The same mesh checks and limits apply as for CLI texture mode. The additional PNG readback check runs only in the CLI.
+
+For eligible static models the Vue plugin offers **GLB + PNG** and **USDZ + PNG**. Each embeds the maps at 512 pixels per side. Eligibility checks the scene and budget when opening the menu. UV packing can still fail during export. For dense models try the CLI with a larger size within the total texel limit.

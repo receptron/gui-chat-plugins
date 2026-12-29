@@ -1,0 +1,25 @@
+camera {
+ position 0 1 7
+ target 0 1 0
+ fov .26
+}
+background .003 .004 .008
+light {
+ position -1.4 1 0
+ color 1 .12 .015 8
+ falloff 2 2
+}
+light {
+ position 1.4 1 0
+ color .015 .12 1 8
+ falloff 2 2
+}
+volume {
+ type fog
+ position 0 1 0
+ size 6 3 3
+ localLights 3
+ density .18
+ quality medium
+ seed 41
+}

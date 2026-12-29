@@ -6,10 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { unzipSync } from "three/examples/jsm/libs/fflate.module.js";
 import { verifyBake } from "../src/cli/verifyBake";
-import { texturedUsdz } from "../src/cli/texturedUsdz";
+import { texturedUsdz } from "../src/export/texturedUsdz";
 import { sceneToTexturedGlb } from "../src/export/glb";
 import { runBake } from "../src/cli/bake-glb";
-import { bakeTexture } from "../src/cli/bakeTexture";
+import { bakeTexture } from "../src/export/bakeTexture";
 import { srgb } from "../src/cli/materialImage";
 
 const shader = "vec3 shade(vec3 p, vec3 n, vec3 base) { return n*.5+.5; }";
@@ -130,5 +130,72 @@ it("rejects changed texels, UVs and disconnected maps before saving a bake", asy
     assert.ok(at > 0);
     damaged[at] = 88;
     await assert.rejects(verifyBake(root, damaged, usd), /binding/);
+  }
+});
+
+import { shapeScriptToGlb } from "../src/export/glb";
+import { shapeScriptToUsdz } from "../src/export/usdz";
+for (const [ext, write] of [
+  ["glb", shapeScriptToGlb],
+  ["usdz", shapeScriptToUsdz],
+] as const) {
+  it(
+    "standard " + ext + " export bakes GLSL colour only on request",
+    async () => {
+      const source = 'cube {\n glsl "' + shader + '"\n}';
+      const hasPng = (bytes: Uint8Array) =>
+        ext === "glb"
+          ? Buffer.from(bytes).includes("image/png")
+          : Object.keys(unzipSync(bytes)).some((k) => k.endsWith(".png"));
+      assert.equal(hasPng(await write(source)), false);
+      assert.equal(hasPng(await write(source, { bakeTextureSize: 64 })), true);
+      await assert.rejects(
+        write(source, { bakeTextureSize: 65 as 64 }),
+        /Invalid bakeTextureSize/,
+      );
+      await assert.rejects(
+        write(source, { bakeTextureSize: 64, animation: true }),
+        /static/,
+      );
+      await assert.rejects(
+        write(source, { bakeTextureSize: 64, time: 0 }),
+        /static/,
+      );
+      await assert.rejects(
+        write("cube", { bakeTextureSize: 64 }),
+        /at least one/,
+      );
+    },
+  );
+}
+
+import { canBakeColour } from "../src/export/bakePlan";
+import { withBakedColours } from "../src/export/bake";
+import { buildScene } from "../src/cli/check";
+import { disposeObject3D } from "../src/shapescript/dispose";
+
+it("checks menu eligibility before allocating textures and restores the scene on failure", async () => {
+  const cube = 'cube {\n glsl "' + shader + '"\n}\n';
+  const root = buildScene(cube.repeat(5));
+  try {
+    const meshes: T.Mesh[] = [];
+    root.traverse((o) => {
+      if (o instanceof T.Mesh) meshes.push(o);
+    });
+    const originals = meshes.map((m) => [m.material, m.geometry]);
+    assert.equal(canBakeColour(root, 1024), false);
+    assert.equal(canBakeColour(root, 512), true);
+    await assert.rejects(
+      withBakedColours(root, 64, async () => {
+        throw Error("writer failed");
+      }),
+      /writer failed/,
+    );
+    meshes.forEach((m, i) => {
+      assert.equal(m.material, originals[i]?.[0]);
+      assert.equal(m.geometry, originals[i]?.[1]);
+    });
+  } finally {
+    disposeObject3D(root);
   }
 });

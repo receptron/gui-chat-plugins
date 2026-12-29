@@ -1208,3 +1208,61 @@ cube {
       assert.throws(() => build(text), error);
   });
 });
+
+describe("view direction and brushed highlights", () => {
+  const view =
+    "vec3 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time, vec3 viewDir) { return base * abs(dot(n,viewDir)); }";
+  it("preserves a colour-only signature and rejects alternate argument types and names", () => {
+    const shade = validateGlsl(view);
+    assert.equal(validateGlsl(shade), shade);
+    assert.deepEqual(glslInfo(shade), {
+      viewDir: true,
+      mode: 3,
+      arity: 6,
+      params: false,
+      time: false,
+    });
+    for (const source of [
+      view.replace("vec3 viewDir", "float viewDir"),
+      view.replaceAll("viewDir", "eye"),
+      view
+        .replace("vec3 shade", "vec4 shade")
+        .replace("base * abs(dot(n,viewDir))", "vec4(base,viewDir.z)"),
+    ])
+      assert.throws(() => validateGlsl(source));
+    const previous = validateGlsl(
+      "vec3 shade(vec3 p,vec3 n,vec3 base){vec3 viewDir=p;return viewDir;}",
+    );
+    assert.equal(glslInfo(previous).viewDir, undefined);
+  });
+  it("draws both directions on the same physical shader without leaking the view input", () => {
+    const model = build(`export define Brush shader {
+ finish {
+  anisotropy .85
+  angle 0
+ }
+ glsl "${view}"
+}
+sphere { material Brush }
+sphere {
+ material Brush
+ finish {
+  anisotropy .85
+  angle .5
+ }
+}
+sphere { glsl "${PULSE}" }`);
+    const [first, second, pulse] = materials(
+      model,
+    ) as THREE.MeshPhysicalMaterial[];
+    assert.ok(first && second && pulse);
+    assert.equal(first.anisotropy, 0.85);
+    assert.equal(first.anisotropyRotation, 0);
+    assert.equal(second.anisotropyRotation, Math.PI / 2);
+    const shader = compiled(first, THREE.ShaderLib.physical);
+    assert.match(shader.vertexShader, /isOrthographic.*-mvPosition.xyz/);
+    assert.match(shader.fragmentShader, /glslTime, normalize\(vMulmoEye\)/);
+    assert.doesNotMatch(compiled(pulse).fragmentShader, /vMulmoEye/);
+    disposeObject3D(model);
+  });
+});

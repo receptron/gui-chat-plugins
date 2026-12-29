@@ -1,0 +1,59 @@
+camera {
+ position 0 5 3
+ target 0 0 0
+ fov .25
+}
+light { color 1 1 1 1.2 }
+surface {
+ simulation waves
+ style ink
+ caustics .6
+ position -1 0 -1
+ size 1.95 1.95
+ resolution 64
+ reflection 0
+ refraction 0
+ foam .5
+ duration 2
+ stamp 0 0 0 .12 .85
+ stamp .6 -.2 .12 .1 .7
+}
+surface {
+ simulation waves
+ style lava
+ position 1 0 -1
+ size 1.95 1.95
+ resolution 64
+ reflection 0
+ refraction 0
+ foam .5
+ duration 2
+ stamp 0 0 0 .12 .85
+ stamp .6 -.2 .12 .1 .7
+}
+surface {
+ simulation waves
+ style neon
+ position -1 0 1
+ size 1.95 1.95
+ resolution 64
+ reflection 0
+ refraction 0
+ foam .5
+ duration 2
+ stamp 0 0 0 .12 .85
+ stamp .6 -.2 .12 .1 .7
+}
+surface {
+ simulation waves
+ style ice
+ position 1 0 1
+ size 1.95 1.95
+ resolution 64
+ reflection 0
+ refraction 0
+ foam .5
+ duration 2
+ stamp 0 0 0 .12 .85
+ stamp .6 -.2 .12 .1 .7
+}

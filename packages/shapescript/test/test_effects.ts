@@ -545,3 +545,40 @@ it("validates golf patches and accounts for their child meshes", () => {
   ])
     assert.throws(() => build("grass {type green\n" + field + "\n}"));
 });
+
+it("matches the original spatial gust at arbitrary seek times", () => {
+  const tree = (wind: number) =>
+    build(`tree { type birch
+      seed 31
+      height 7
+      wind ${wind}
+      duration 15
+    }`);
+  const positions = (root: THREE.Object3D) =>
+    (root.children[0] as THREE.Mesh).geometry.getAttribute("position");
+  const rest = positions(tree(0));
+  const root = tree(0.7);
+  const moved = positions(root);
+  for (const time of [0, 11.5, 0.125, 11.5]) {
+    seekPose(root, time);
+    let maxError = 0;
+    for (let i = 0; i < rest.count; i++) {
+      const x = rest.getX(i),
+        y = rest.getY(i),
+        z = rest.getZ(i);
+      const gust =
+        ((0.7 * y * y) / 7) *
+        0.047 *
+        (0.48 * Math.sin(time * 2.8 - x * 1.7 + z) +
+          0.32 * Math.sin(time * 4 - x * 3.4 - z * 2) +
+          0.32);
+      maxError = Math.max(
+        maxError,
+        Math.abs(moved.getX(i) - x - gust),
+        Math.abs(moved.getZ(i) - z - 0.31 * gust),
+        Math.abs(moved.getY(i) - y),
+      );
+    }
+    assert.ok(maxError < 1e-6, `gust error ${maxError} at ${time}s`);
+  }
+});
