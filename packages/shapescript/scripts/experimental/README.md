@@ -36,3 +36,16 @@ Additional daylight checks with `examples/effects/metal33.shape` and `examples/w
 Run `node scripts/experimental/build-browser.mjs STATIC_DIRECTORY` from shapescript. Serve the resulting hashed module as JavaScript over HTTPS with CORS. Add that origin to the worker's viewDomains. Build shapescript-mcp with MULMO_GPU_VIEW_URL set to the full module URL. Omit the variable in normal builds.
 
 The View starts with WebGL and loads a separate scene and renderer only on request. Both scenes stay resident during preview. The visible renderer uses the existing controls, lighting mode and playback clock. Video capture switches back to WebGL. The browser needs a secure context, WebGL and WebGPU access, and the host must permit the module. Streamed scenes, avatars, external model libraries, dialogue and titles stay in WebGL.
+
+## Water and participating media
+
+For a focused comparison, run the benchmark above with these fixtures from the package directory.
+
+```sh
+node scripts/experimental/benchmark.mjs "$D/deps" "$D/water" \
+  scripts/experimental/fixtures/{stamp-water,river-shadow,puddles,volume-lights,wave-styles}.shape
+```
+
+The fixtures exercise refracted caustics, shadows on the bed with reflection disabled, wet patches and impact rings, two coloured point lights in fog, and the ink, lava, neon and ice wave styles. Inspect both frames. The water surface must cast a shadow during the refraction capture even though the capture excludes the surface colour. The reflected and transmitted views can have different depth sample counts from the canvas.
+
+For an interactive View regression, build the browser module and run the sibling MCP package's `scripts/verify-webgpu-view.mjs` with the absolute module path from that package. That check also switches back to WebGL after resizing and moving the camera. The Dawn benchmark measures pose, draw and readback. Browser frame intervals also include host playback and presentation, and are a separate measurement.

@@ -22,7 +22,11 @@ try {
     "fairway",
     "gym-mirror",
     "stamp-water",
+    "river-shadow",
+    "puddles",
+    "wave-styles",
     "density",
+    "volume-lights",
     "cloud-shadow",
     "cloud-overlap",
     "clouds-water",
@@ -94,6 +98,34 @@ try {
         t.dispatchEvent(new Event("input"));
       });
     }
+    // A refractive surface must continue casting a shadow when its own
+    // color is suppressed to capture the river bed.
+    const bedGreen = async () => {
+      const data = await (
+        await page.$("#stage")
+      ).screenshot({ encoding: "base64" });
+      return page.evaluate(async (data) => {
+        const blob = new Blob(
+          [Uint8Array.from(atob(data), (c) => c.charCodeAt(0))],
+          { type: "image/png" },
+        );
+        const img = await createImageBitmap(blob);
+        const ctx = new OffscreenCanvas(1, 1).getContext("2d");
+        ctx.drawImage(
+          img,
+          img.width / 2 - 16,
+          img.height / 2 - 16,
+          32,
+          32,
+          0,
+          0,
+          1,
+          1,
+        );
+        return ctx.getImageData(0, 0, 1, 1).data[1];
+      }, data);
+    };
+    const bed = name === "river-shadow" ? await bedGreen() : null;
     await page.click("#backend");
     await page.waitForFunction(
       () =>
@@ -106,6 +138,15 @@ try {
         /^WebGL ·/,
       );
     } else {
+      if (
+        ["stamp-water", "puddles", "wave-styles", "volume-lights"].includes(
+          name,
+        )
+      )
+        assert.doesNotMatch(
+          await page.$eval("#backend", (b) => b.title),
+          /caustics|wet masks|realistic wave shading|omits local lights/,
+        );
       if (name === "clouds-water") {
         assert.doesNotMatch(
           await page.$eval("#backend", (b) => b.title),
@@ -113,7 +154,15 @@ try {
         );
       }
       await page.waitForSelector("#stage canvas + canvas", { timeout: 10000 });
-      if (["cloud-mirror", "cloud-shadow", "cloud-overlap"].includes(name)) {
+      if (
+        [
+          "cloud-mirror",
+          "cloud-shadow",
+          "cloud-overlap",
+          "volume-lights",
+          "wave-styles",
+        ].includes(name)
+      ) {
         // Measure the white reflection against blue water. A stale inverse
         // projection stretches it across most of the frame (formerly ~70%).
         const shot = await (
@@ -136,6 +185,18 @@ try {
             const at = (x, y) =>
               4 * (Math.floor(h * y) * w + Math.floor(w * x));
             const center = at(0.5, 0.5);
+            if (name === "volume-lights" || name === "wave-styles") {
+              // Red and blue fog lights, or a red lava and blue ice sheet.
+              let red = 0,
+                blue = 0;
+              for (let y = 0; y < h * 0.85; y++)
+                for (let x = 0; x < w; x++) {
+                  const i = 4 * (y * w + x);
+                  if (pixels[i] - pixels[i + 2] > 25) red++;
+                  if (pixels[i + 2] - pixels[i] > 25) blue++;
+                }
+              return [red / (w * h), blue / (w * h)];
+            }
             if (name === "cloud-shadow") {
               // The entire cloud is behind the camera. Only the projected
               // shadow can darken the middle of this uniform white slab.
@@ -160,7 +221,12 @@ try {
           },
           { data: shot, name },
         );
-        if (name === "cloud-shadow")
+        if (name === "volume-lights" || name === "wave-styles") {
+          assert.ok(
+            Math.min(...result) > 0.001,
+            name + " red/blue fractions: " + result,
+          );
+        } else if (name === "cloud-shadow")
           assert.ok(result > 3, "Shadow contrast: " + result);
         else if (name === "cloud-overlap") {
           const [r, g, b] = result;
@@ -173,6 +239,13 @@ try {
             result > 0.23 && result < 0.5,
             "Reflected cloud width: " + result,
           );
+      }
+      if (bed !== null) {
+        const gpu = await bedGreen();
+        assert.ok(
+          bed > 5 && bed < 170 && Math.abs(bed - gpu) < 12,
+          "River bed shadow: " + bed + " vs " + gpu,
+        );
       }
       await page.setViewport({ width: 640, height: 430 });
       await page.waitForFunction(

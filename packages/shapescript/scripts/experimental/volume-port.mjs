@@ -20,6 +20,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
+import { volumeLights } from "./volume-lights.mjs";
 import { cloudBaker } from "./cloud-bake.mjs";
 import { buildCloudForm, cloudNoise } from "../../src/display/cloudField";
 import {
@@ -33,9 +34,12 @@ import {
   Vector4,
 } from "three";
 import {
+  Fn,
   screenUV,
   cameraProjectionMatrixInverse,
   cameraWorldMatrix,
+  cameraProjectionMatrix,
+  cameraViewMatrix,
   viewportDepthTexture,
   texture3D,
   sampler,
@@ -72,7 +76,7 @@ const attributes = {
   params: "vec4f",
   seed: "f32",
 };
-function makeMarch(batch) {
+function makeMarch(batch, points, depthType) {
   const each = (fn) =>
     batch.map(({ v }, i) => fn(v).replaceAll("@", String(i))).join("\n");
   const n = batch.length * 2;
@@ -81,17 +85,25 @@ function makeMarch(batch) {
     .join(",");
   const custom = batch.some(({ v }) => v.glsl);
   return wgslFn(`
-fn marchCloud(uv:vec2f, depth:f32, inv:mat4x4f, eye:mat4x4f,
- cells:texture_3d<f32>, cs:sampler ${each(() => "," + signature)}) -> vec4f {
+fn marchCloud(uv:vec2f, sceneDepth:${depthType}, inv:mat4x4f, eye:mat4x4f, clip:mat4x4f, entry:vec4f,
+ cells:texture_3d<f32>, cs:sampler ${points.signature} ${each(() => "," + signature)}) -> vec4f {
+ let depth=depthAt(sceneDepth,uv);
  let xy=vec2f(uv.x*2.-1.,1.-uv.y*2.);
  let pos=inv*vec4f(xy,depth,1.);
  // In the mirror the near plane is the water surface, not the virtual eye.
  let nearPoint=inv*vec4f(xy,0.,1.);
- let nearDist=length(nearPoint.xyz)/max(nearPoint.w,1.e-8);
+ var nearDist=length(nearPoint.xyz)/max(nearPoint.w,1.e-8);
  let far=select(length(pos.xyz)/max(pos.w,1.e-8),1.e9,depth>=1.);
  let ray=(eye*vec4f(normalize(pos.xyz),0.)).xyz;
 
  let origin=eye[3].xyz;
+ // Refraction samples only the segment below the sheet. The main
+ // pass already integrates the atmosphere between the eye and the water.
+ let front=dot(entry,vec4f(origin+ray*nearDist,1.));
+ if(front>0.){
+  let approach=-dot(entry.xyz,ray);
+  nearDist=select(far,nearDist+front/max(approach,1.e-6),approach>1.e-6);
+ }
  var shadow=1.;
  var edges:array<f32,${n}>;
  var idx=0;
@@ -154,10 +166,11 @@ fn marchCloud(uv:vec2f, depth:f32, inv:mat4x4f, eye:mat4x4f,
     let value=densityAt@(${densityInfo(v.glsl).extended ? "p,p/extent@+.5,extent@,params@,t@,seed@" : "p,params@,t@"});
     let wall=max(abs(x.x),max(abs(x.y),abs(x.z)));
     let rho=select(0.,clamp(value,0.,32.),abs(value)<=3.4028234e38)*(1.-smoothstep(.425,.5,wall));
-    let sampleValue=vec4f(vec3f(.60,.69,.80)+light@*(.45+phase@),1.)*rho;`
+    let sampleValue=vec4f(vec3f(.60,.69,.80)+light@*(.45+phase@)*visibility(point,sun@,extent@.y,sceneDepth,clip,inv),1.)*rho;`
         : `
-    let sampleValue=sampleMedium(x,dist,form@,fs@,solar@,cells,cs,extent@,speed@,motion@,offset@,t@,erosion@,g@,detail@,seed@,light@,mu@,phase@);`
+    let sampleValue=sampleMedium(x,dist,form@,fs@,solar@,cells,cs,extent@,speed@,motion@,offset@,t@,erosion@,g@,detail@,seed@,light@,mu@,phase@,point,sun@,sceneDepth,clip,inv);`
     }
+    ${points.sample(v)}
     medium+=sampleValue*vec4f(tint@,1.)*sigma@;
    }`,
    )}
@@ -174,6 +187,40 @@ fn marchCloud(uv:vec2f, depth:f32, inv:mat4x4f, eye:mat4x4f,
  // until converting to the material's straight alpha blend convention.
  let alpha=1.-tr*shadow;
  return vec4f(col/max(.00001,alpha),alpha);
+}
+${points.shader}
+fn depthAt(tex:${depthType},uv:vec2f)->f32{
+ let dims=vec2i(textureDimensions(tex));
+ return textureLoad(tex,clamp(vec2i(uv*vec2f(dims)),vec2i(0),dims-1),0);
+}
+fn visibility(point:vec3f,sun:vec3f,height:f32,tex:${depthType},clip:mat4x4f,inv:mat4x4f)->f32{
+ var result=1.;
+ for(var i=1;i<=4;i++){
+  let h=clip*vec4f(point+sun*height*(.021*f32(i*i)),1.);
+  if(h.w<=0.){break;}
+  let q=h.xyz/h.w;
+  if(any(abs(q.xy)>vec2f(1.)) || q.z<0. || q.z>1.){break;}
+  let z=depthAt(tex,q.xy*vec2f(.5,-.5)+.5);
+  if(z<q.z){
+   let hit=inv*vec4f(q.xy,z,1.);
+   let samplePos=inv*vec4f(q,1.);
+   if(distance(hit.xyz/hit.w,samplePos.xyz/samplePos.w)<height*1.5){result*=.36;}
+  }
+ }
+ return result;
+}
+fn mistHash(p:vec3f)->f32{
+ var q=fract(p*vec3f(.1031,.103,.0973));
+ q+=vec3f(dot(q,q.yzx+33.33));
+ return fract((q.x+q.y)*q.z);
+}
+fn mistNoise(p:vec3f)->f32{
+ let a=floor(p);
+ let f=fract(p);
+ let b=f*f*(3.-2.*f);
+ let e=vec3f(1.,0.,0.);
+ return mix(mix(mix(mistHash(a),mistHash(a+e),b.x),mix(mistHash(a+e.yxz),mistHash(a+e.xxz),b.x),b.y),
+ mix(mix(mistHash(a+e.zyx),mistHash(a+e.xzx),b.x),mix(mistHash(a+e.zxx),mistHash(a+1.),b.x),b.y),b.z);
 }
 fn boxInterval(local:vec3f,ray:vec3f,extent:vec3f,start:f32,end:f32)->vec2f{
  let r=select(ray,vec3f(1.e-7),abs(ray)<vec3f(1.e-7));
@@ -193,19 +240,19 @@ fn cloudCoord(x:vec3f,extent:vec3f,speed:vec3f,motion:vec3f,t:f32,erosion:f32,se
   r0.y-=.035*sin(motion.y*t+base.x*.5);
   return r0+.5;
 }
-fn sampleMedium(x:vec3f,distance:f32,form:texture_3d<f32>,fs:sampler,solar:texture_3d<f32>,cells:texture_3d<f32>,cs:sampler,extent:vec3f,speed:vec3f,motion:vec3f,offset:vec3f,t:f32,erosion:f32,g:f32,detail:vec3f,seed:f32,light:vec3f,mu:f32,phase:f32)->vec4f{
+fn sampleMedium(x:vec3f,distance:f32,form:texture_3d<f32>,fs:sampler,solar:texture_3d<f32>,cells:texture_3d<f32>,cs:sampler,extent:vec3f,speed:vec3f,motion:vec3f,offset:vec3f,t:f32,erosion:f32,g:f32,detail:vec3f,seed:f32,light:vec3f,mu:f32,phase:f32,point:vec3f,sun:vec3f,depthTex:${depthType},clip:mat4x4f,inv:mat4x4f)->vec4f{
   if(detail.z>0.){
    let wall=max(abs(x.x),max(abs(x.y),abs(x.z)));
    let y=x.y+.5;
    var p=x*extent-speed*t;
    p.y-=motion.y*t;
    p.x+=motion.x*x.y*extent.y+motion.z*sin(p.y+t);
-   let z=p/max(.001,detail.x)/4.+offset;
-   let f=.68*textureSampleLevel(cells,cs,z,0.).r+.24*textureSampleLevel(cells,cs,z*2.2,0.).r+.08*textureSampleLevel(cells,cs,z*5.3,0.).r;
+   let z=p/max(.001,detail.x)+offset;
+   let f=.68*mistNoise(z)+.24*mistNoise(z*2.2)+.08*mistNoise(z*5.3);
    let fog=exp(-detail.y*y*4.)*(.32+1.36*f);
    let plume=(.12+1.32*smoothstep(.16,.74,f))*exp(-y*detail.y)*exp(-dot(x.xz,x.xz)*mix(85.,8.,y));
    let rho=select(fog,plume,detail.z>1.)*(1.-smoothstep(.425,.5,wall));
-   return vec4f(vec3f(.60,.69,.80)+light*(.45+phase),1.)*rho;
+   return vec4f(vec3f(.60,.69,.80)+light*(.45+phase)*visibility(point,sun,extent.y,depthTex,clip,inv),1.)*rho;
   }
   let q=cloudCoord(x,extent,speed,motion,t,erosion,seed,cells,cs);
   if(any(abs(q-.5)>vec3f(.5))){return vec4f(0.);}
@@ -248,7 +295,7 @@ export function portVolumes(renderer, scene, specs, gap, notice = gap) {
       break;
     }
     noise ??= cloudNoise();
-    if (v.localLights) gap("WebGPU preview omits local lights inside volumes");
+
     const kind = v.glsl
       ? 3
       : v.type === "fog"
@@ -310,7 +357,9 @@ export function portVolumes(renderer, scene, specs, gap, notice = gap) {
   }
   // Two 3D maps per cloud plus noise and scene depth fit the 16-texture
   // baseline. Additional batches remain sorted as transparent planes.
+  const entry = uniform(new Vector4(0, 0, 0, 0));
   const meshes = [];
+  const updates = [];
   const batchSize = 6;
   if (layers.length > batchSize)
     notice(
@@ -324,15 +373,31 @@ export function portVolumes(renderer, scene, specs, gap, notice = gap) {
     mat.depthTest = false;
     mat.depthWrite = false;
     mat.vertexNode = vec4(positionGeometry.xy, 0, 1);
-    mat.fragmentNode = makeMarch(batch)(
-      screenUV,
-      viewportDepthTexture().x,
-      cameraProjectionMatrixInverse,
-      cameraWorldMatrix,
-      cells,
-      sampler(cells),
-      ...batch.flatMap((layer) => layer.inputs),
-    );
+    const points = volumeLights(batch);
+    if (points.update) updates.push(points.update);
+    // Depth is multisampled on the canvas but single-sampled in mirrors.
+    mat.fragmentNode = Fn(() => {
+      const depth = viewportDepthTexture();
+      const { primarySamples } = renderer.backend.utils.getTextureSampleData(
+        depth.value,
+      );
+      const type =
+        primarySamples > 1
+          ? "texture_depth_multisampled_2d"
+          : "texture_depth_2d";
+      return makeMarch(batch, points, type)(
+        screenUV,
+        depth,
+        cameraProjectionMatrixInverse,
+        cameraWorldMatrix,
+        cameraProjectionMatrix.mul(cameraViewMatrix),
+        entry,
+        cells,
+        sampler(cells),
+        ...points.inputs,
+        ...batch.flatMap((layer) => layer.inputs),
+      );
+    })();
     const mesh = new Mesh(new PlaneGeometry(2, 2), mat);
     for (const { v } of batch) mesh.position.add(new Vector3(...v.position));
     mesh.position.divideScalar(batch.length);
@@ -342,7 +407,18 @@ export function portVolumes(renderer, scene, specs, gap, notice = gap) {
     meshes.push(mesh);
   }
   return {
-    seek(time) {
+    enter(plane) {
+      if (plane)
+        entry.value.set(
+          plane.normal.x,
+          plane.normal.y,
+          plane.normal.z,
+          plane.constant,
+        );
+      else entry.value.set(0, 0, 0, 0);
+    },
+    seek(time, camera) {
+      for (const update of updates) update(scene, camera);
       for (const { clock, v } of layers)
         clock.value = Math.min(time, v.duration);
     },

@@ -1,0 +1,24 @@
+camera {
+ position 0 3 2
+ target 0 0 0
+ fov .22
+}
+light { color 1 1 1 .18 }
+light {
+ orientation 0 -.11 .28
+ color 1 1 1 3
+ shadow true
+}
+surface {
+ size 9 9
+ reflection 0
+ refraction 1
+ ior 1.33
+ absorption .05 .05 .05
+ depth 2
+}
+cube {
+ size 12 .2 12
+ position 0 -.4 0
+ color .8 .8 .8
+}

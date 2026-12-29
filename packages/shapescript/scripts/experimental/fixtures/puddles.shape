@@ -1,0 +1,30 @@
+background .21 .42 .69
+camera {
+ position 0 1.25 2.4
+ target 0 0 .1
+ fov .19
+}
+light { color .79 .89 1 .74 }
+light {
+ orientation 0 .24 .3
+ color 1 .93 .74 2.7
+}
+surface {
+ size 10 8
+ color .11 .083 .065
+ wetness .55
+ puddleScale .65
+ reflection .75
+ roughness .12
+ drops 4
+ lifetime .8
+ radius .27
+ impact .85
+ seed 82
+ duration 3
+}
+sphere {
+ position .28 .34 -.45
+ size .68
+ color .89 .22 .06
+}

@@ -2,7 +2,15 @@
 // depends on the number of frames between poses, only on the simulated time.
 import { waveGrid, waveInputs } from "../../src/shapescript/waveGpu";
 import { StorageTexture, HalfFloatType, LinearFilter } from "three/webgpu";
-import { uniform, texture, dot, vec2 } from "three/tsl";
+import {
+  uniform,
+  texture,
+  dot,
+  vec2,
+  fwidth,
+  max,
+  inverseSqrt,
+} from "three/tsl";
 
 const code = `
 struct Tick { size:vec2f, weights:vec2f, drag:f32, reset:f32, roll:f32, count:f32, hits:array<vec4f,16> }
@@ -171,7 +179,35 @@ export function waveField(renderer, from) {
       px.mul(uniform(extent)).mul(2),
     );
   };
+  // Estimate compression of refracted sunlight at the bed, with centred
+  // differences wide enough to cover both the grid and the pixel footprint.
+  const focus = (ground, slope, travel) => {
+    const center = ground.sub(slope.mul(travel)).toVar();
+    const span = max(
+      uniform(from.wavePixel.value).mul(uniform(extent)).mul(2),
+      fwidth(ground).mul(1.5),
+    ).toVar();
+    const dx = vec2(span.x, 0);
+    const dz = vec2(0, span.y);
+    const twice = displacement(center).mul(2).toVar();
+    const pair = (d) =>
+      displacement(center.add(d)).add(displacement(center.sub(d)));
+    const xx = pair(dx).sub(twice).div(span.x.mul(span.x));
+    const zz = pair(dz).sub(twice).div(span.y.mul(span.y));
+    const xz = pair(dx.add(dz))
+      .sub(pair(dx.sub(dz)))
+      .div(span.x.mul(span.y).mul(4))
+      .toVar();
+    const area = xx
+      .mul(travel)
+      .add(1)
+      .mul(zz.mul(travel).add(1))
+      .sub(travel.mul(travel).mul(xz).mul(xz))
+      .toVar();
+    return max(-0.5, inverseSqrt(area.mul(area).mul(0.87).add(0.13)).sub(1));
+  };
   return {
+    focus,
     seek,
     displacement,
     gradient,

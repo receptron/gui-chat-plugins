@@ -227,7 +227,6 @@ export async function openStage({
   const sea =
     process.env.SEA_PORT === "1" ? portSea(scene, camera, renderer, sky) : null;
   for (const what of sea?.unsupported ?? []) gap(`sea port: ${what}`);
-  for (const what of sea?.notices ?? []) notice(what);
 
   const volumes = portVolumes(renderer, scene, info.volumes ?? [], gap, notice);
   // PARTICLE_PORT=1: each glow and trail block as an instanced quad with a
@@ -356,8 +355,8 @@ export async function openStage({
     sift(scene);
     const posed = performance.now();
     turn?.(time * 1000);
-    volumes.seek(time);
-    sea?.();
+    volumes.seek(time, camera);
+    sea?.(volumes);
     return { time, posed };
   }
 
