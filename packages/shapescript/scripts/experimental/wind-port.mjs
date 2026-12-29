@@ -26,6 +26,19 @@ const bounded = wgslFn(`fn boundedWind(d:vec3f, limit:f32)->vec3f {
  return unit*min(peak,limit/length(unit));
 }`);
 
+// Matches eastExposure in wind-shelter.mjs after projection along the wind.
+const wakeExposure =
+  wgslFn(`fn wakeExposure(p:vec3f, dir:vec3f, extent:vec3f)->f32 {
+  let axis = normalize(dir.xz);
+  let x = dot(p.xz, axis);
+  let z = abs(dot(p.xz, vec2f(-axis.y, axis.x)));
+  let wake = smoothstep(0.,extent.x,x)
+    * (1.-smoothstep(extent.x,extent.x+2.5*extent.z,x))
+    * (1.-smoothstep(.65*extent.y,1.2*extent.y,z))
+    * (1.-smoothstep(.1*extent.z,.65*extent.z,p.y));
+  return 1.-.94*wake;
+}`);
+
 // Same root field as scatterWind.ts (including shadow and depth draws).
 const gustWave = wgslFn(`fn gustWave(root:vec3f, dir:vec3f, cycles:f32)->vec3f {
   let side = vec3f(-dir.z, 0., dir.x);
@@ -80,7 +93,7 @@ function deformNormal(p, n, limit, sample, delta) {
 
 // Three applies its instance transform before evaluating positionNode.
 // Recover the root via the identical transform and apply offsets in world units.
-export function prepareWind(object, material) {
+export function prepareWind(object, material, shelter) {
   const key = material.customProgramCacheKey();
   const match = /:scatter-(wind-2|canopy-1):/.exec(key);
   if (!match || !object.isMesh) return false;
@@ -99,6 +112,7 @@ export function prepareWind(object, material) {
   const seed = uniform(u.groveSeed.value);
   const height = uniform(u.groveHeight.value);
   const gust = u.groveGust && uniform(u.groveGust.value);
+  const wakes = gust && shelter ? shelter.project(u.groveDirection.value) : [];
   const canopy = prepareCanopy(material, match[1], u.groveUp);
   // Three's node cache shares the first material's uniforms along with
   // the graph. Keep bend, height and origin distinct across prototypes.
@@ -137,9 +151,21 @@ export function prepareWind(object, material) {
         .fract()
         .sub(root.dot(direction).div(bend.z));
       const sway = direction.mul(phase.mul(Math.PI * 2).sin());
-      const flow = gust
-        ? mix(sway, gustWave(root, direction, phase), gust)
-        : sway;
+      let flow = sway;
+      if (gust) {
+        let wave = gustWave(root, direction, phase);
+        let exposure;
+        for (const { center, extent } of wakes) {
+          const factor = wakeExposure(
+            root.sub(uniform(center)),
+            direction,
+            uniform(extent),
+          );
+          exposure = exposure ? exposure.min(factor) : factor;
+        }
+        if (exposure) wave = wave.mul(exposure);
+        flow = mix(sway, wave, gust);
+      }
       delta = flow.mul(bend.x).mul(h.pow(bend.w));
       if (mesh.geometry.hasAttribute("normal")) {
         const gradient = instance

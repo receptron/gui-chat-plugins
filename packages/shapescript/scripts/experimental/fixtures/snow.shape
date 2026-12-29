@@ -1,7 +1,7 @@
+// Approach the tracks until individual grains and glints are visible.
 camera {
- position 0 1 2
- target 0 0 0
- fov .25
+ key 0 position 0 1 2 target 0 0 0 fov .25
+ key 1 position .12 .24 .48 target 0 0 0 fov .25
 }
 light { color .35 .44 .52 }
 light {
@@ -14,4 +14,9 @@ snowfield {
  path 1.2
  tracks 1
  seed 315
+}
+// Keep the snow stationary while the camera moves.
+animate {
+ key 0 position 0 0 0
+ key 1 position 0 0 0
 }

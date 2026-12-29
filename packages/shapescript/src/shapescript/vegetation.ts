@@ -6,6 +6,14 @@ import { scatterRandom } from "./scatter";
 import type { PoseEffect } from "./pose";
 import type { SceneField, Expression } from "./types";
 
+// An optional renderer-side field for the CPU root samples. Keep this off
+// userData so cloning the display never serializes a closure or scene graph.
+type Exposure = (point: THREE.Vector3) => number;
+const exposures = new WeakMap<THREE.Object3D, Exposure | undefined>();
+export function setGustExposure(node: THREE.Object3D, exposure: Exposure) {
+  if (exposures.has(node)) exposures.set(node, exposure);
+}
+
 const V = THREE.Vector3;
 const tau = 2 * Math.PI;
 function radial(a: number, r: number, y: number) {
@@ -513,12 +521,14 @@ export function vegetation(
     terms[j + 6] = 0.32 * w * Math.sin(b);
   }
   weights.length = 0;
+  if (gustMix) exposures.set(result, undefined);
   const mirror = previewPose(geometry, "wind");
   let bounds: THREE.Sphere | undefined;
   const effect: PoseEffect = {
     end,
     seek(time) {
-      if (mirror(time)) {
+      const exposure = gustMix ? exposures.get(result) : undefined;
+      if (!exposure && mirror(time)) {
         if (!bounds) {
           geometry.computeBoundingSphere();
           bounds = geometry.boundingSphere?.clone() ?? new THREE.Sphere();
@@ -555,7 +565,8 @@ export function vegetation(
           const speed =
             0.88 * (0.14 + 0.92 * front + 0.07 * Math.sin(4 * phase + 2 * z));
           const cross = 0.35 * Math.sin(2 * phase + z);
-          dx = speed / Math.sqrt(1 + cross * cross);
+          dx =
+            (speed * (exposure?.(point) ?? 1)) / Math.sqrt(1 + cross * cross);
           dz = cross * dx;
         }
         const weight = gustMix ? at(terms, j + stride - 1) : 0;

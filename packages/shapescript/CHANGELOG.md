@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.68.0
+
+Draw screen-space vector overlays in the Node WebGPU preview, including animated titles and anchored labels. Add replay checks for snow and titles, and opt-in experiments for wind shelter and dispersive rain ripples.
+
 ## 8.67.0
 
 Use shared gusts across trees, grass and scatter materials. Add local view direction for colour shaders and WebGPU support for screen-space indirect lighting and baked probe grids. Match viewport LOD, canopy filtering, deformation normals, fog and temporal sampling. Preserve screen overlays in the browser WebGPU View.

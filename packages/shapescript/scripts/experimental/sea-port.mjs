@@ -18,6 +18,7 @@
 // so any `water { … }` is drawn by what the engine set for it. The long
 // waves are the engine's own: it moves the vertices, here as in WebGL.
 import { waveWeb, waveColor } from "./wave-color.mjs";
+import { rippleResponse } from "./ripple-port.mjs";
 import { wetSurface } from "./wet-port.mjs";
 import { waveField } from "./wave-port.mjs";
 import {
@@ -186,7 +187,7 @@ const slopes = (p, time, strength) => {
 };
 
 /** One water mesh: its node material and its mirror. */
-function portOne(object, from, renderer) {
+function portOne(object, from, renderer, response) {
   const field = from.waveMap ? waveField(renderer, from) : null;
   const caustics = from.waveEffects?.value.x ?? 0;
   const through = from.sheetOptics
@@ -249,7 +250,13 @@ function portOne(object, from, renderer) {
   };
   follow();
 
-  const { wet, impact } = wetSurface(material, from, seaPoint, origin);
+  const { wet, impact } = wetSurface(
+    material,
+    from,
+    seaPoint,
+    origin,
+    response,
+  );
   const waveSlope = field?.gradient(seaPoint);
   if (field)
     material.positionNode = positionGeometry.add(
@@ -483,9 +490,13 @@ export function portSea(scene, camera, renderer, sky = null) {
   if (renderer.backend?.isWebGPUBackend !== true)
     throw new Error("sea port: the renderer is not on its WebGPU backend");
   const waters = [];
+  let response;
   scene.traverse((object) => {
     const from = waterOf(object);
-    if (from) waters.push(portOne(object, from, renderer));
+    if (!from) return;
+    if (from.impactGrid && process.env.RIPPLE_PORT === "1")
+      response ??= rippleResponse();
+    waters.push(portOne(object, from, renderer, response));
   });
   const unsupported = [];
   // An indoor scene without a sky reflects the ordinary scene background.
@@ -640,6 +651,7 @@ export function portSea(scene, camera, renderer, sky = null) {
     unsupported,
     dispose() {
       proxy.dispose();
+      response?.dispose();
       for (const water of waters) water.dispose();
     },
   });
