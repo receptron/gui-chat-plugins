@@ -6403,6 +6403,17 @@ CPU times can include GPU waits. The WebGL timer query measures the whole draw b
 readback. It overlaps CPU work. Pending, unsupported or disjoint measurements give
 `gpuMs: null`. Use the end-to-end frame timings for total elapsed time.
 
+Use `mulmo3d benchmark scene.shape --meter --times 0,1,2 --preview light.html --json`
+to compare brightness across shots. This enables profiling and skips overlays during
+the benchmark. Each `drawing.profile[].light` samples up to 256 × 256 pixels from
+the composited output after tone mapping. The meter linearizes sRGB to calculate
+mean relative luminance, fractions near black (≤0.003) and near white (≥0.97),
+and the fraction with any channel at 255. Saturated colors can reach 255 too.
+The first measured frame has no reference. Changes use the previous requested
+sample in the order supplied, with a luminance floor of 0.0001. A difference
+of one stop or more is highlighted even across intentional cuts. Metering adds
+CPU work to readback and leaves the scene's exposure unchanged.
+
 For local random access to baked motion, see [physics caches](docs/physika.md#random-access-to-local-poses-874).
 
 `benchmark` also says where a scene's objects go when it is drawn, from the page it already

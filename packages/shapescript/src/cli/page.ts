@@ -1,3 +1,4 @@
+import { createMeter } from "./frameMeter";
 import { createFrameProfile, type FrameProfile } from "./frameProfile";
 // The script of the page `mulmo3d render` and `mulmo3d movie` draw in
 // (`./frames`). Bundled by itself for a browser, with the engine and three
@@ -86,6 +87,7 @@ export interface PageJob {
   supersample?: 2;
   physicsBake?: string;
   impostorPieces?: number;
+  meter?: boolean;
   profile?: boolean;
   evidence?: boolean;
   freezeEffects?: boolean;
@@ -618,6 +620,7 @@ function makeStage(
   const flat = document.createElement("canvas");
   flat.width = job.width / (job.supersample ?? 1);
   flat.height = job.height / (job.supersample ?? 1);
+  const meter = job.meter ? createMeter(flat) : undefined;
   const paper = flat.getContext("2d");
   if (!paper) throw new Error("this browser gives no 2D canvas");
 
@@ -747,7 +750,9 @@ function makeStage(
     frame: (asked) => {
       profiler?.begin(asked);
       try {
-        return paint(pose(asked), true);
+        const png = paint(pose(asked), !meter);
+        if (meter) profiler?.measure(meter);
+        return png;
       } finally {
         profiler?.end();
       }

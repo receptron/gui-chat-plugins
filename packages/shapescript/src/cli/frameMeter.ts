@@ -1,0 +1,70 @@
+// Output-referred luminance, after tone mapping. Sampling is independent of
+// the viewer and never feeds back into the scene's exposure.
+const linear = Array.from({ length: 256 }, (_, i) => {
+  const x = i / 255;
+  return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
+});
+export interface LightReading {
+  mean: number;
+  nearBlack: number;
+  nearWhite: number;
+  clippedChannel: number;
+  changeStops: number | null;
+}
+export function meterRGB(
+  pixels: Uint8ClampedArray,
+  previous?: number,
+): LightReading {
+  const count = pixels.length / 4;
+  if (!count || !Number.isInteger(count)) throw Error("Expected RGBA pixels");
+  let sum = 0,
+    dark = 0,
+    bright = 0,
+    clip = 0;
+  for (let i = 0; i < pixels.length; i += 4) {
+    const r = pixels[i] ?? 0,
+      g = pixels[i + 1] ?? 0,
+      b = pixels[i + 2] ?? 0;
+    const y =
+      0.2126 * (linear[r] ?? 0) +
+      0.7152 * (linear[g] ?? 0) +
+      0.0722 * (linear[b] ?? 0);
+    sum += y;
+    if (y <= 0.003) dark++;
+    if (y >= 0.97) bright++;
+    if (Math.max(r, g, b) === 255) clip++;
+  }
+  const mean = sum / count;
+  return {
+    mean,
+    nearBlack: dark / count,
+    nearWhite: bright / count,
+    clippedChannel: clip / count,
+    changeStops:
+      previous === undefined
+        ? null
+        : Math.log2(Math.max(0.0001, mean) / Math.max(0.0001, previous)),
+  };
+}
+export function createMeter(source: HTMLCanvasElement) {
+  const grid = document.createElement("canvas");
+  grid.width = Math.min(256, source.width);
+  grid.height = Math.min(256, source.height);
+  const ctx = grid.getContext("2d", { willReadFrequently: true });
+  if (!ctx) throw Error("Cannot create exposure meter");
+  ctx.imageSmoothingEnabled = false;
+  // The benchmark draws the first requested time twice. Do not use its
+  // warmup draw as a reference for the first measured sample.
+  let warmup = true;
+  let previous: number | undefined;
+  return () => {
+    ctx.drawImage(source, 0, 0, grid.width, grid.height);
+    const reading = meterRGB(
+      ctx.getImageData(0, 0, grid.width, grid.height).data,
+      previous,
+    );
+    if (!warmup) previous = reading.mean;
+    warmup = false;
+    return reading;
+  };
+}

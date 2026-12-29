@@ -11,6 +11,7 @@ export const phases = [
 ] as const;
 type Phase = (typeof phases)[number];
 export interface FrameProfile {
+  light?: import("./frameMeter").LightReading;
   requestedTime: number;
   cpuMs: Record<Phase, number>;
   gpuMs: number | null;
@@ -123,6 +124,9 @@ export function createFrameProfile(
     readback() {
       endGpu();
       mark("readbackAndPng");
+    },
+    measure(read: () => import("./frameMeter").LightReading) {
+      if (row) row.light = read();
     },
     end() {
       endGpu();

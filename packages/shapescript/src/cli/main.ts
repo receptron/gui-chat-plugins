@@ -126,6 +126,7 @@ import { makeSheet } from "./sheet";
  *  stand-in that draws pictures only hands none. */
 export type WithFrames = (
   options: {
+    meter?: boolean;
     profile?: boolean;
     evidence?: boolean;
     freezeEffects?: boolean;
@@ -386,6 +387,7 @@ const frameOptions = (
   script: scene.script,
   width: options.width * (options.supersample ?? 1),
   height: options.height * (options.supersample ?? 1),
+  ...(options.meter ? { meter: true } : {}),
   ...(options.profile ? { profile: true } : {}),
   ...(options.evidence ? { evidence: true } : {}),
   ...(options.supersample ? { supersample: options.supersample } : {}),
