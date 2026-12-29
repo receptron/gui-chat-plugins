@@ -216,13 +216,13 @@ async function withCache<T>(
   }
 }
 
+type Interval = { from: number; to: number };
+
 // Reconstruct original samples, never interpolated poses. Both renderers
 // consume the same validated take and retain their normal timeline logic.
 export async function unpackPhysics(
   file: string,
-  range?: {
-    from: number;
-    to: number;
+  range?: (Interval | { intervals: readonly Interval[] }) & {
     report?: (loaded: number, total: number, bytes: number) => void;
   },
 ) {
@@ -258,23 +258,27 @@ export async function unpackPhysics(
       // Retain endpoints for framing and scene duration. A one-sample pad
       // covers floating-point rounding at exact chunk boundaries.
       const clamp = (t: number) => Math.max(0, Math.min(duration, t));
-      if (range) check(Number.isFinite(range.from) && range.from <= range.to);
-      const low = range
-        ? Math.max(0, Math.floor(clamp(range.from) * fps) - 1)
-        : 0;
-      const high = range
-        ? Math.min(last, Math.ceil(clamp(range.to) * fps) + 1)
-        : last;
+      // One byte per frame, bounded by layout(). Multiple
+      // requests can overlap, repeat or arrive out of order. Read each
+      // selected chunk once, retaining the original timeline order.
+      const keep = new Uint8Array(last + 1);
+      if (range) {
+        const intervals = "intervals" in range ? range.intervals : [range];
+        check(intervals.length > 0);
+        keep[0] = keep[last] = 1;
+        for (const { from, to } of intervals) {
+          check(Number.isFinite(from) && from <= to);
+          const low = Math.max(0, Math.floor(clamp(from) * fps) - 1);
+          const high = Math.min(last, Math.ceil(clamp(to) * fps) + 1);
+          keep.fill(1, low, high + 1);
+        }
+      } else keep.fill(1);
       const indices: number[] = [];
       let loaded = 0,
         bytes = start;
       let boundary: Buffer | undefined;
       for (let i = 0; i < chunks; i++) {
-        if (
-          i !== 0 &&
-          i !== chunks - 1 &&
-          (i * span > high || (i + 1) * span < low)
-        ) {
+        if (!keep.subarray(i * span, (i + 1) * span + 1).includes(1)) {
           boundary = undefined;
           continue;
         }
@@ -290,8 +294,7 @@ export async function unpackPhysics(
           frame <= Math.min(last, first + span);
           frame++
         ) {
-          if (frame !== 0 && frame !== last && (frame < low || frame > high))
-            continue;
+          if (!keep[frame]) continue;
           if (range) indices.push(frame);
           for (let id = 0; id < bodies; id++) {
             const path = at(paths, id);

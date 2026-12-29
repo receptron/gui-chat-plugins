@@ -1,3 +1,4 @@
+import { LiveGpuTimer } from "./liveGpuTimer";
 import { LiveQuality } from "./liveQuality";
 import { physicsOptions } from "../modelAsset";
 import { gpuSwitch, previewUrl } from "./gpu";
@@ -183,6 +184,13 @@ export function makeStage(holder: HTMLElement): Stage {
   const fullRatio = () => Math.min(window.devicePixelRatio, 2);
   renderer.setPixelRatio(fullRatio());
   const quality = new LiveQuality();
+  const gpuTimer = new LiveGpuTimer(
+    renderer.getContext() as WebGL2RenderingContext,
+  );
+  renderer.domElement.addEventListener(
+    "webglcontextlost",
+    gpuTimer.contextLost,
+  );
   const liveResolution = document.createElement("select");
   liveResolution.setAttribute("aria-label", "Live playback resolution");
   const automatic = new Option("Auto", "auto");
@@ -195,6 +203,7 @@ export function makeStage(holder: HTMLElement): Stage {
   liveResolution.title =
     "Live playback resolution. Paused frames and recordings keep full quality.";
   liveResolution.onchange = () => {
+    gpuTimer.reset();
     quality.reset();
     automatic.textContent = "Auto";
     liveResolution.title =
@@ -291,6 +300,7 @@ export function makeStage(holder: HTMLElement): Stage {
   let playback: ModelPlayback | null = null;
   /** Takes the model down and gives back what it and its display held. */
   const clear = (): void => {
+    gpuTimer.reset();
     gpu?.dispose();
     gpu = undefined;
     if (!model) return;
@@ -347,9 +357,20 @@ export function makeStage(holder: HTMLElement): Stage {
         );
       const usingGPU =
         !held && gpu?.draw(playback?.time ?? 0, camera, modeName, previousTime);
-      if (!usingGPU) renderScene(previousTime);
+      let gpuMs: number | undefined;
+      if (live && auto && !usingGPU && !streamed?.loading)
+        gpuMs = gpuTimer.draw(() => renderScene(previousTime));
+      else {
+        gpuTimer.reset();
+        if (!usingGPU) renderScene(previousTime);
+      }
       if (auto && live) {
-        quality.frame(now, usingGPU ? "WebGPU" : "WebGL", !!streamed?.loading);
+        quality.frame(
+          now,
+          usingGPU ? "WebGPU" : "WebGL",
+          !!streamed?.loading,
+          gpuMs,
+        );
         const label = "Auto " + quality.scale * 100 + "%";
         if (automatic.textContent !== label) {
           automatic.textContent = label;
@@ -369,6 +390,7 @@ export function makeStage(holder: HTMLElement): Stage {
   let held: { width: number; height: number } | undefined;
   let logicalHeight = 0;
   const size = (): void => {
+    gpuTimer.reset();
     quality.interrupt();
     if (held) {
       renderer.setPixelRatio(1);
@@ -744,6 +766,10 @@ export function makeStage(holder: HTMLElement): Stage {
       // free.
       clear();
       lighting.dispose();
+      renderer.domElement.removeEventListener(
+        "webglcontextlost",
+        gpuTimer.contextLost,
+      );
       renderer.dispose();
       renderer.domElement.remove();
     },

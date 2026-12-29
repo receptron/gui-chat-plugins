@@ -85,6 +85,8 @@ export const waterLayers = new WeakMap<
   }) => void
 >();
 const waters = new WeakSet<THREE.Object3D>();
+export type Swell = (x: number, z: number, time: number) => number | undefined;
+export const swellAt = new WeakMap<THREE.Object3D, Swell>();
 export function sea(
   w: number,
   h: number,
@@ -110,6 +112,7 @@ export function sea(
     impact: number;
   },
   options?: WaveOptions,
+  speed = 1,
 ) {
   const field = options ? waveGpu(w, h, options) : undefined;
   const spray = options?.spray ? waveSpray(options, seed) : undefined;
@@ -401,6 +404,8 @@ uniform mat4 seaMatrix;
       return {
         dx,
         dz,
+        k,
+        phase,
         omega: Math.sqrt(9.81 * k),
         amp: a * part,
         drift: Math.min(a * 0.46, 0.65 / k) * part,
@@ -419,6 +424,33 @@ uniform mat4 seaMatrix;
       };
     });
   });
+  // Offline probes use the same analytic waves as the mesh. Invert the
+  // horizontal drift before evaluating height at a fixed world-space point.
+  if (!field && !masked && wetness)
+    swellAt.set(object, (x, z, time) => {
+      let u = x,
+        v = z,
+        y = 0;
+      for (let step = 0; step < 5; step++) {
+        let dx = 0,
+          dz = 0;
+        y = 0;
+        for (const wave of waves) {
+          const angle =
+            (u * wave.dx + v * wave.dz) * wave.k +
+            wave.phase -
+            wave.omega * time * speed;
+          const shift = wave.drift * Math.cos(angle);
+          dx += wave.dx * shift;
+          dz += wave.dz * shift;
+          y += wave.amp * Math.sin(angle);
+        }
+        if (Math.abs(u + dx - x) + Math.abs(v + dz - z) < 1e-6) break;
+        u = x - dx;
+        v = z - dz;
+      }
+      return Math.abs(u) <= w / 2 && Math.abs(v) <= h / 2 ? y : undefined;
+    });
   const copyPose = previewPose(geometry, "water");
   function update(time: number) {
     clock.value = time;

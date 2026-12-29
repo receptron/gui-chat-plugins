@@ -76,6 +76,7 @@ export function overlappingBoxes({
 export function simulateRigid(
   scene: RigidScene,
   checkBudget: () => void,
+  beforeStep?: (bodies: readonly Body[], time: number, dt: number) => void,
 ): PhysicsRun {
   const solver = new GSSolver();
   solver.iterations = 20;
@@ -188,6 +189,7 @@ export function simulateRigid(
     if (step % 16 === 1) checkBudget();
     const next = step === steps ? scene.duration : step / PHYSICS_RATE;
     for (const spring of springs) spring.applyForce();
+    beforeStep?.(world.bodies, time, next - time);
     world.step(next - time);
     for (const [key, speed] of contacts) {
       if (run.impacts.length < MAX_PHYSICS_IMPACTS)

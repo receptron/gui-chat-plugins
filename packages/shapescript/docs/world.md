@@ -160,3 +160,36 @@ or interactive walk HTML. Run the following for a standalone gate example.
 ```sh
 node scripts/experimental/verify-gate-schedule.mjs dist/mulmo3d.mjs /tmp/gate-example
 ```
+
+## Route across or under an overpass (8.82)
+
+Save this map as `bridge.json` and run `mulmo3d world bridge.json --html bridge.html`.
+The eastbound route climbs no steps. Both banks are three metres above
+the crossing and the deck connects them at that height.
+
+```json
+{
+  "map": ["X.X", "S.T", "X.X"],
+  "heights": [0, 0, 0, 3, 0, 3, 0, 0, 0],
+  "density": 0,
+  "overpasses": [{ "from": [0, 1], "to": [2, 1] }]
+}
+```
+
+The path is `[3, 13, 5]`. Replace only the map with `["XSX", "...", "XTX"]`
+to walk south under the same bridge along `[1, 4, 7]`. Ground IDs count from
+zero in row order. Deck IDs add the map's total cell count. A walker cannot
+turn from the deck onto the lower road. Both static collision checks and
+`--schedule` test each level separately. Saves preserve the level, and
+migration rejects a saved deck position if the new map lacks that deck.
+
+- Supply up to 256 straight spans on a grid without `--terrain`. Each end
+  is a zero-based `[column, row]` on dry, accessible land. The two ends
+  must have the same elevation and share a row or column with at least
+  one intervening cell.
+- Interior cells can include water or the start. They cannot contain a
+  building, tower or another span's deck or endpoint. No trees grow on
+  the span or at the ends. Separate spans may meet at an endpoint.
+- The deck height above each intermediate cell must exceed
+  `2.05 + step * (0.5 + 0.35 / cell)` metres. This reserves space for the
+  walker, the 20 cm deck and a sloped exit.

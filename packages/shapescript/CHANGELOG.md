@@ -1,5 +1,13 @@
 # Changelog
 
+## 8.82.0
+
+Bake [buoyancy](docs/buoyancy.md) for multiple boxes on animated water.
+Skip gaps between requested times when reading local physics windows.
+Route above and below [bridges](docs/world.md) on explicit grids.
+Use asynchronous WebGL GPU timings in the MCP View's Auto resolution mode
+when available.
+
 ## 8.81.0
 
 Search timed world routes with safe waiting and detours via `world --schedule`.

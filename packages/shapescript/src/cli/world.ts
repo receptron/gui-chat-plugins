@@ -13,6 +13,7 @@ import type { Survey } from "../shapescript/survey";
 import { scheduleWorld } from "./worldSchedule";
 import { sweepWorld } from "./worldCollision";
 import { terrainEdges } from "./worldTerrain";
+import { addOverpasses } from "./worldDeck";
 import { occupy } from "./worldFootprints";
 
 function mapOrigin(v: Record<string, unknown>) {
@@ -39,6 +40,7 @@ export function planWorld(
     "rise",
     "heights",
     "origin",
+    "overpasses",
   ]);
   const { map, heights } = v;
   if (
@@ -127,6 +129,12 @@ export function planWorld(
     trees: {},
     path: [],
   };
+  if (survey && v.overpasses !== undefined)
+    throw Error("Overpasses require an explicit grid without --terrain");
+  const ends = addOverpasses(
+    world,
+    v.overpasses === undefined ? [] : v.overpasses,
+  );
   if (survey) {
     const blocked = terrainEdges(world, survey, x, z);
     if (blocked.some(Boolean)) world.terrainBlocked = blocked;
@@ -145,6 +153,7 @@ export function planWorld(
         step,
         y,
         ...(x || z ? [x, z] : []),
+        ...(world.decks ? [world.decks] : []),
         ...(world.terrainBlocked ? [world.terrainBlocked] : []),
         ...(world.collision ? [world.collision] : []),
       ]),
@@ -155,9 +164,9 @@ export function planWorld(
   let closest = start;
   const distance = (i: number) =>
     Math.abs((i % w) - (goal % w)) +
-    Math.abs(Math.floor(i / w) - Math.floor(goal / w));
+    Math.abs(Math.floor((i % cells.length) / w) - Math.floor(goal / w));
   for (const i of queue) {
-    if (distance(i) < distance(closest)) closest = i;
+    if (distance(i) < distance(closest)) closest = i % cells.length;
     if (i === goal) break;
     for (const next of neighbors(world, i))
       if (!parent.has(next)) {
@@ -180,7 +189,13 @@ export function planWorld(
   const reserved = new Set(world.path);
   for (let i = 0; i < cells.length; i++) {
     const id = "tree:" + (i % w) + ":" + Math.floor(i / w);
-    if (cells[i] === "." && !reserved.has(i) && rank(seed, id) < density)
+    if (
+      !ends.has(i) &&
+      !world.decks?.[i] &&
+      cells[i] === "." &&
+      !reserved.has(i) &&
+      rank(seed, id) < density
+    )
       world.trees[i] = id;
   }
   return world;

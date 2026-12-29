@@ -203,7 +203,7 @@ Commands:
   check   Build the script and report it: errors with their line, counts,
           a memory estimate, the duration and the motion warnings.
   bake-physics  Sample a physics block at 1–60 fps. --engine builtin (balls
-          and fixed boxes), cannon (rigid bodies), or physika (default,
+          and fixed boxes), cannon (rigid bodies), buoyancy (boxes on water), or physika (default,
           local Python and physika==0.4.2). --inputs-only exports JSON
           for an external solver without running any simulation.
           Set MULMO3D_PYTHON to the Python executable. Supports balls and boxes.
@@ -333,7 +333,8 @@ Options:
                        package without Chromium. Use the matching
                        mulmo3d-webgpu.mjs. Passes and impostors require WebGL.
   --vertex-cache FILE  Use local fixed-topology frames with check, render, inspect, movie, storyboard or analyze-motion.
-  --physics-window   Load only the requested interval and endpoints of a local .m3p take.
+  --physics-window   Read only requested intervals and endpoints of a local .m3p take.
+                     --times skips gaps. Auto-framing uses the retained poses.
   --physics FILE    Replay .physics or .m3p (M3P2) with render, inspect or movie.
   --impostors FILE  Use a baked .imp atlas bundle for render or movie.
                     The scene must contain matching impostor prototypes.
@@ -742,8 +743,15 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
   }
   const engine = text("engine");
   if (engine !== undefined) {
-    if (engine !== "builtin" && engine !== "cannon" && engine !== "physika")
-      throw new UsageError("--engine takes builtin, cannon or physika");
+    if (
+      engine !== "builtin" &&
+      engine !== "cannon" &&
+      engine !== "physika" &&
+      engine !== "buoyancy"
+    )
+      throw new UsageError(
+        "--engine takes builtin, cannon, buoyancy or physika",
+      );
     options.engine = engine;
   }
   if (flags.has("inputs-only")) {

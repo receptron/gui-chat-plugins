@@ -1,5 +1,5 @@
 import * as T from "three";
-import { neighbors, restoreWalk, type World } from "./walk";
+import { adjacent, level, neighbors, restoreWalk, type World } from "./walk";
 
 export function openTrail(node: HTMLElement) {
   const { world: w, save } = JSON.parse(node.textContent ?? "") as {
@@ -50,8 +50,8 @@ export function openTrail(node: HTMLElement) {
   const point = (i: number) =>
     new T.Vector3(
       (i % w.w) * w.cell,
-      Number(w.y[i]),
-      Math.floor(i / w.w) * w.cell,
+      level(w, i),
+      Math.floor((i % w.cells.length) / w.w) * w.cell,
     );
   const path = new Set(w.path),
     trees = new Map<string, T.Group>();
@@ -127,6 +127,19 @@ export function openTrail(node: HTMLElement) {
       g = new T.Group();
     g.position.copy(point(i));
     scene.add(g);
+    const deck = w.decks?.[i];
+    if (deck) {
+      const bridge = new T.Group();
+      bridge.position.y = deck.height - g.position.y;
+      if (!deck.alongX) bridge.rotation.y = Math.PI / 2;
+      g.add(bridge);
+      mesh(bridge, 0xc29262, 0.2, w.cell, -0.2);
+      for (const side of [-1, 1]) {
+        const rail = mesh(bridge, 0x63544a, 0.7, w.cell, 0);
+        rail.scale.z = 0.1;
+        rail.position.z = side * (w.cell / 2 - 0.05);
+      }
+    }
     const river = symbol === "~";
     const depth = g.position.y - baseHeight + 3;
     mesh(
@@ -281,7 +294,7 @@ export function openTrail(node: HTMLElement) {
         ctx.fillStyle =
           i === w.goal
             ? "#fe8d44"
-            : path.has(i)
+            : path.has(i) || path.has(i + w.cells.length)
               ? "#edd3a3"
               : w.cells[i] === "~"
                 ? "#5099b9"
@@ -295,7 +308,7 @@ export function openTrail(node: HTMLElement) {
       ctx.save();
       ctx.translate(
         (state.at % w.w) * 12 + 6,
-        Math.floor(state.at / w.w) * 12 + 6,
+        Math.floor((state.at % w.cells.length) / w.w) * 12 + 6,
       );
       ctx.rotate((state.dir * Math.PI) / 2);
       ctx.beginPath();
@@ -319,7 +332,7 @@ export function openTrail(node: HTMLElement) {
     )
       return;
     const d = (state.dir + (back ? 2 : 0)) % 4;
-    const next = state.at + ([-w.w, 1, w.w, -1][d] ?? 0);
+    const next = adjacent(w, state.at, d);
     if (!neighbors(w, state.at).includes(next)) {
       refresh("通行できません");
       return;
@@ -332,7 +345,8 @@ export function openTrail(node: HTMLElement) {
     }
     if (!cut) {
       // Finish the previous segment before turning onto a swept edge.
-      if (w.collision) camera.position.copy(point(state.at)).y += 1.65;
+      if (w.collision || w.decks)
+        camera.position.copy(point(state.at)).y += 1.65;
       state.at = next;
     }
     refresh();
@@ -419,7 +433,9 @@ export function openTrail(node: HTMLElement) {
       const target = w.path[w.path.indexOf(state.at) + 1];
       if (target === undefined) auto = false;
       else {
-        const d = [-w.w, 1, w.w, -1].indexOf(target - state.at);
+        const d = [0, 1, 2, 3].findIndex(
+          (k) => adjacent(w, state.at, k) === target,
+        );
         turn += ((((d - state.dir + 5) % 4) - 1) * Math.PI) / 2;
         state.dir = d;
         move();

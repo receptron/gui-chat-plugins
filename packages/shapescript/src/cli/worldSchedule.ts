@@ -1,4 +1,4 @@
-import { neighbors, type World } from "./walk";
+import { nodeCount, neighbors, type World } from "./walk";
 import { sweepWorld } from "./worldCollision";
 import { UsageError } from "./args";
 
@@ -38,14 +38,14 @@ export function scheduleWorld(
       "--schedule requires --collision without a fixed window",
     );
   const layers: Int32Array[] = [];
-  let costs = new Uint8Array(world.cells.length);
+  let costs = new Uint8Array(nodeCount(world));
   let frontier = [world.start];
   const budget = { remaining: 2000000 };
   for (let tick = 0; tick < count; tick++) {
     const begin = start + tick * step,
       end = start + (tick + 1) * step;
     if (end <= begin) throw new UsageError("--schedule step is too small");
-    const occupied = new Uint8Array(world.cells.length);
+    const occupied = new Uint8Array(nodeCount(world));
     const view = {
       ...world,
       collision: sweepWorld(
@@ -56,11 +56,11 @@ export function scheduleWorld(
         { occupied, budget },
       ),
     };
-    const parent = new Int32Array(world.cells.length).fill(-1);
+    const parent = new Int32Array(nodeCount(world)).fill(-1);
     layers.push(parent);
     const next: number[] = [];
     // Prefer waiting over walking in circles for equal arrival times.
-    const moves = new Uint8Array(world.cells.length).fill(255);
+    const moves = new Uint8Array(nodeCount(world)).fill(255);
     for (const i of frontier) {
       const choices = neighbors(view, i);
       if (!occupied[i]) choices.push(i);

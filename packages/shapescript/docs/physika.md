@@ -2,11 +2,12 @@
 
 Choose a solver with `bake-physics --engine`. Ordinary rendering without a take keeps its automatic choice of the built-in ball solver or cannon-es. Baking saves poses on a regular grid, so use a higher fps for fast contacts. Different solvers can give visibly different results even with identical inputs.
 
-| Engine            | Bodies                                        | Runtime during baking    |
-| ----------------- | --------------------------------------------- | ------------------------ |
-| builtin           | Balls and fixed boxes                         | Bundled                  |
-| cannon            | Balls and boxes, including hinges and springs | Bundled cannon-es        |
-| physika (default) | Balls and boxes without joints                | Local Python and Physika |
+| Engine                  | Bodies                                        | Runtime during baking    |
+| ----------------------- | --------------------------------------------- | ------------------------ |
+| builtin                 | Balls and fixed boxes                         | Bundled                  |
+| cannon                  | Balls and boxes, including hinges and springs | Bundled cannon-es        |
+| [buoyancy](buoyancy.md) | Boxes floating on one water surface           | Bundled cannon-es        |
+| physika (default)       | Balls and boxes without joints                | Local Python and Physika |
 
 ```sh
 node dist/mulmo3d.mjs bake-physics demos/physics/engine-ramp.shape --engine builtin --fps 60 -o ramp.physics --preview ramp.html
@@ -128,19 +129,23 @@ Use the original .physics JSON for sharing.
 
 ```sh
 mulmo3d render flight.shape --physics flight.m3p --physics-window --time .75 -o sample.png
+mulmo3d render flight.shape --physics flight.m3p --physics-window --times 1.5,.75,1.5 -o samples
 ```
 
 This opt-in flag also works with inspect and movie. Times use the scene clock.
 The CLI checks the physics block start in a separate scene build, handles the
-motion blur shutter, and loads the interval from the earliest to latest requested
-time plus interpolation padding and the first and last chunks. Endpoints preserve
-the starting pose and timeline length. The CLI reports chunk counts and bytes
+motion blur shutter and includes interpolation padding and both endpoint chunks.
+Movies load a continuous interval. From 8.82, render with `--times` loads each
+required chunk once and skips gaps between requests. Images follow the order
+given, including repeated times. Endpoints preserve the starting pose and
+timeline length. The CLI reports chunk counts and bytes
 read on stderr. This reduces pose I/O for short selections in long takes. The
 extra build can cost more than reading the whole file for a short take.
 
 Only loaded chunks are verified. Run without the flag to check every chunk or
 to evaluate paths outside the requested interval, including whole-trajectory
-diagnostics. Internal sparse tracks cannot be uploaded or reused as a full take.
+diagnostics. Auto-framing and shadow bounds may change because they use only
+the retained poses. Internal sparse tracks cannot be uploaded or reused as a full take.
 
 ## Vertex replay (8.78+)
 

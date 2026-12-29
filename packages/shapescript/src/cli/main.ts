@@ -29,6 +29,7 @@ import { optimize } from "./optimize";
 import { checkShot } from "./shotEvidence";
 import { gi } from "./gi";
 import { material } from "./material";
+import { waterProbe } from "./buoyancy";
 import { bakeMotion } from "./bakeMotion";
 import {
   bakeTimes,
@@ -512,10 +513,26 @@ async function bakePhysics(
     await refuseExisting(previewPath, options.preview);
   }
   let input: RigidScene | undefined;
-  sceneOf(scene.script, scene.fonts, scene.textures, scene.terrain, (body) => {
-    input = body;
-    return { paths: [], impacts: [], dropped: 0 };
-  });
+  let startTime = 0;
+  const model = buildScene(
+    scene.script,
+    scene.fonts,
+    undefined,
+    scene.textures,
+    scene.terrain,
+    false,
+    (body, start) => {
+      startTime = start ?? 0;
+      input = body;
+      return { paths: [], impacts: [], dropped: 0 };
+    },
+  );
+  let swell;
+  try {
+    if (options.engine === "buoyancy") swell = waterProbe(model, startTime);
+  } finally {
+    disposeObject3D(model);
+  }
   if (!input) throw new CliError("Expected a physics block");
   const times = bakeTimes(input, options.fps);
   const report = (bytes: Uint8Array, engine?: string, bodies?: number) => {
@@ -555,7 +572,7 @@ async function bakePhysics(
     return 0;
   }
   const engine = options.engine ?? "physika";
-  const paths = await bakeMotion(input, engine, options.fps, times);
+  const paths = await bakeMotion(input, engine, options.fps, times, swell);
   const physicsBake = encodePhysicsBake(input, paths, options.fps);
   const bytes = new TextEncoder().encode(physicsBake);
   await writeNew(out, shown, bytes);
@@ -1699,17 +1716,25 @@ export async function run(
         },
       );
       if (offset === undefined) throw new CliError("Expected a physics block");
-      const times = parsed.times ?? [parsed.time ?? 0];
-      const movie = parsed.command === "movie";
-      const from = (movie ? parsed.start : Math.min(...times)) - offset;
-      const to =
-        (movie ? (parsed.end ?? Infinity) : Math.max(...times)) - offset;
+      const start = offset;
+      const shutter = (info.postprocess?.motionBlur ?? 0) / 24;
+      const intervals =
+        parsed.command === "movie"
+          ? [
+              {
+                from: parsed.start - start - shutter,
+                to: (parsed.end ?? Infinity) - start,
+              },
+            ]
+          : (parsed.times ?? [parsed.time ?? 0]).map((time) => ({
+              from: time - start - shutter,
+              to: time - start,
+            }));
       scene.physicsWindow = true;
       scene.physicsBake = await unpackPhysics(
         path.resolve(deps.cwd, parsed.physics),
         {
-          from: from - (info.postprocess?.motionBlur ? 1 / 24 : 0),
-          to,
+          intervals,
           report: (loaded, total, bytes) =>
             deps.stderr(
               "physics window: " +

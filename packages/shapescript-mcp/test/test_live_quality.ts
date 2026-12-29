@@ -45,3 +45,24 @@ it("keeps full resolution for isolated stalls and normal 30 fps playback", () =>
     assert.equal(frames(28, 1000 / 30), 1);
   }
 });
+
+it("does not trade resolution for CPU stalls when the GPU has headroom", () => {
+  const quality = new LiveQuality();
+  let now = 0;
+  const play = (frames: number, ms: number, gpu: number, cadence = 1) => {
+    for (let i = 0; i < frames; i++)
+      quality.frame(
+        (now += ms),
+        "WebGL",
+        false,
+        i % cadence === 0 ? gpu : undefined,
+      );
+    return quality.scale;
+  };
+  assert.equal(play(72, 55, 4), 1);
+  assert.equal(play(30, 55, 36, 3), 0.75);
+  assert.match(quality.reason, /GPU time 36.0 ms/);
+  assert.equal(play(102, 16, 21), 0.75);
+  assert.equal(play(90, 16, 12), 1);
+  assert.equal(play(42, 55, 4, 10), 0.75);
+});
