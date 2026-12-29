@@ -20,3 +20,9 @@ cube {
  material Plot
  params .06 .9 .02 0
 }
+// Trigger an environment pass before the WebGPU shader bindings are installed.
+sphere {
+ position 0 -.8 0
+ size .25
+ metallicity 1
+}
