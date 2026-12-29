@@ -125,6 +125,7 @@ export interface CliOptions {
   vertexCache?: string;
   replayHtml?: boolean;
   physicsWindow?: boolean;
+  ballDensity?: number;
   engine?: import("./bakeMotion").BakeEngine;
   inputsOnly?: boolean;
   preview?: string;
@@ -203,7 +204,7 @@ Commands:
   check   Build the script and report it: errors with their line, counts,
           a memory estimate, the duration and the motion warnings.
   bake-physics  Sample a physics block at 1–60 fps. --engine builtin (balls
-          and fixed boxes), cannon (rigid bodies), buoyancy (boxes on water), or physika (default,
+          and fixed boxes), cannon (rigid bodies), buoyancy (balls and boxes on water), or physika (default,
           local Python and physika==0.4.2). --inputs-only exports JSON
           for an external solver without running any simulation.
           Set MULMO3D_PYTHON to the Python executable. Supports balls and boxes.
@@ -333,6 +334,7 @@ Options:
                        package without Chromium. Use the matching
                        mulmo3d-webgpu.mjs. Passes and impostors require WebGL.
   --vertex-cache FILE  Use local fixed-topology frames with check, render, inspect, movie, storyboard or analyze-motion.
+  --ball-density N   Ball density for --engine buoyancy (50..25000 kg/m³, default 500).
   --physics-window   Read only requested intervals and endpoints of a local .m3p take.
                      --times skips gaps. Auto-framing uses the retained poses.
   --physics FILE    Replay .physics or .m3p (M3P2) with render, inspect or movie.
@@ -393,6 +395,7 @@ const VALUED: Record<string, readonly Command[]> = {
   threshold: ["boundary"],
   backend: ["render", "movie"],
   engine: ["bake-physics"],
+  "ball-density": ["bake-physics"],
   preview: ["bake-physics", "benchmark"],
   "vertex-cache": [
     "check",
@@ -753,6 +756,14 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
         "--engine takes builtin, cannon, buoyancy or physika",
       );
     options.engine = engine;
+  }
+  const density = text("ball-density");
+  if (density !== undefined) {
+    if (engine !== "buoyancy")
+      throw new UsageError("--ball-density needs --engine buoyancy");
+    options.ballDensity = numberOf("ball-density", density);
+    if (options.ballDensity < 50 || options.ballDensity > 25000)
+      throw new UsageError("--ball-density is from 50 to 25000 kg/m³");
   }
   if (flags.has("inputs-only")) {
     if (engine !== undefined || text("preview") !== undefined)

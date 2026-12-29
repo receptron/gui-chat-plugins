@@ -53,7 +53,7 @@ export class LiveQuality {
     if (elapsed < 22) this.fast++;
     if (++this.samples < 30) return;
     // Results can arrive several frames late. Require at least five samples
-    // per window, otherwise use the cadence-only policy (also used by WebGPU).
+    // per window, otherwise use the cadence-only policy.
     const median =
       this.gpuSamples.length >= 5
         ? this.gpuSamples.sort((a, b) => a - b)[

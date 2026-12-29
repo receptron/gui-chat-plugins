@@ -29,7 +29,7 @@ import { optimize } from "./optimize";
 import { checkShot } from "./shotEvidence";
 import { gi } from "./gi";
 import { material } from "./material";
-import { waterProbe } from "./buoyancy";
+import { DEFAULT_BALL_DENSITY, waterProbe } from "./buoyancy";
 import { bakeMotion } from "./bakeMotion";
 import {
   bakeTimes,
@@ -534,6 +534,12 @@ async function bakePhysics(
     disposeObject3D(model);
   }
   if (!input) throw new CliError("Expected a physics block");
+  if (options.ballDensity !== undefined && !input.balls.length)
+    throw new CliError("--ball-density needs at least one ball");
+  const density =
+    options.engine === "buoyancy" && input.balls.length
+      ? (options.ballDensity ?? DEFAULT_BALL_DENSITY)
+      : undefined;
   const times = bakeTimes(input, options.fps);
   const report = (bytes: Uint8Array, engine?: string, bodies?: number) => {
     const manifest = {
@@ -541,6 +547,7 @@ async function bakePhysics(
       kind: engine ? "physics" : "inputs",
       version: 1,
       engine,
+      ballDensityKgPerM3: density,
       preview: options.preview,
       units: { length: "m", time: "s", up: "Y", rotation: "xyzw" },
       fps: options.fps,
@@ -572,7 +579,14 @@ async function bakePhysics(
     return 0;
   }
   const engine = options.engine ?? "physika";
-  const paths = await bakeMotion(input, engine, options.fps, times, swell);
+  const paths = await bakeMotion(
+    input,
+    engine,
+    options.fps,
+    times,
+    swell,
+    density,
+  );
   const physicsBake = encodePhysicsBake(input, paths, options.fps);
   const bytes = new TextEncoder().encode(physicsBake);
   await writeNew(out, shown, bytes);

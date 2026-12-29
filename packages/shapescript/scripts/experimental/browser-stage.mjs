@@ -6,7 +6,19 @@ import { buildModel, openStage } from "./dawn-stage.mjs";
 export async function preview(script, options, canvas, width, height, fail) {
   const adapter = await navigator.gpu.requestAdapter();
   if (!adapter) throw Error("No WebGPU adapter");
-  const device = await adapter.requestDevice();
+  // A rejected optional timestamp request must not disable WebGPU playback.
+  let device;
+  if (adapter.features.has("timestamp-query")) {
+    try {
+      device = await adapter.requestDevice({
+        requiredFeatures: ["timestamp-query"],
+      });
+    } catch {
+      const fallback = await navigator.gpu.requestAdapter();
+      if (!fallback) throw Error("No WebGPU adapter");
+      device = await fallback.requestDevice();
+    }
+  } else device = await adapter.requestDevice();
   let live = true;
   device.lost.then((info) => {
     if (live) fail(info.message || "GPU device lost");
@@ -40,6 +52,7 @@ export async function preview(script, options, canvas, width, height, fail) {
     });
     return {
       present: stage.present,
+      timing: stage.timing,
       gaps: stage.gaps,
       fallbackReason: stage.fallbackReason,
       dispose() {

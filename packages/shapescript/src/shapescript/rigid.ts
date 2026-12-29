@@ -77,6 +77,7 @@ export function simulateRigid(
   scene: RigidScene,
   checkBudget: () => void,
   beforeStep?: (bodies: readonly Body[], time: number, dt: number) => void,
+  ballDensity = 1,
 ): PhysicsRun {
   const solver = new GSSolver();
   solver.iterations = 20;
@@ -118,7 +119,9 @@ export function simulateRigid(
   for (const { data } of entries) {
     const ball = "radius" in data;
     const body = new Body({
-      mass: ball ? (4 / 3) * Math.PI * data.radius ** 3 : data.mass,
+      mass: ball
+        ? (4 / 3) * Math.PI * data.radius ** 3 * ballDensity
+        : data.mass,
       shape: ball
         ? new Sphere(data.radius)
         : new Box(new Vec3(...data.size).scale(0.5)),

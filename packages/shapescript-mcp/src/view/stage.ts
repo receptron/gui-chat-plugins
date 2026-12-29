@@ -356,8 +356,15 @@ export function makeStage(holder: HTMLElement): Stage {
           live ? (auto ? quality.scale : Number(liveResolution.value)) : 1,
         );
       const usingGPU =
-        !held && gpu?.draw(playback?.time ?? 0, camera, modeName, previousTime);
-      let gpuMs: number | undefined;
+        !held &&
+        gpu?.draw(
+          playback?.time ?? 0,
+          camera,
+          modeName,
+          previousTime,
+          !!live && auto && !streamed?.loading,
+        );
+      let gpuMs = usingGPU ? gpu?.timeMs() : undefined;
       if (live && auto && !usingGPU && !streamed?.loading)
         gpuMs = gpuTimer.draw(() => renderScene(previousTime));
       else {

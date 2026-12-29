@@ -1,3 +1,4 @@
+import { exposureAt } from "../display/exposure";
 import { attachVertexCache, replayReach } from "./vertexReplay";
 import { createMeter } from "./frameMeter";
 import { createFrameProfile, type FrameProfile } from "./frameProfile";
@@ -833,8 +834,9 @@ function makeStage(
         projection: camera.projectionMatrix.toArray(),
       };
       seen.backend = "webgl";
-      seen.exposure =
-        info.postprocess?.exposure ?? renderer.toneMappingExposure;
+      seen.exposure = info.postprocess
+        ? exposureAt(info.postprocess, time)
+        : renderer.toneMappingExposure;
       seen.warnings = warnings;
       seen.lodCounts = levels;
       const lens = info.postprocess;

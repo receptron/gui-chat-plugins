@@ -3328,6 +3328,28 @@ export class Converter {
         const seen = new Set<string>();
         let preset: PostprocessLook = {};
         for (const { name, value } of node.fields) {
+          if (name === "exposurekey") {
+            const keys = (fx.exposureKeys ??= []);
+            const [t, e] = this.fieldNumbers(name, value, 2);
+            if (
+              t === undefined ||
+              e === undefined ||
+              !(
+                t >= 0 &&
+                t <= 3600 &&
+                t > (keys.at(-1)?.[0] ?? -1) &&
+                e >= 0.01 &&
+                e <= 16
+              ) ||
+              keys.length >= 256
+            )
+              throw Error(
+                where +
+                  ": exposureKey needs increasing seconds (0..3600) and exposure (0.01..16), maximum 256 keys",
+              );
+            keys.push([t, e]);
+            continue;
+          }
           if (seen.has(name)) throw Error(where + ": duplicate " + name);
           seen.add(name);
           if (name === "tone") {
@@ -3469,6 +3491,9 @@ export class Converter {
           throw Error(where + " rackFocus requires aperture");
         if (fx.aperture && !fx.focus && !fx.focusOn)
           throw Error(where + " aperture requires focus distance");
+        const lastKey = fx.exposureKeys?.at(-1);
+        if (lastKey && lastKey[0] > 0)
+          this.naturalEffects.push({ end: lastKey[0], seek() {} });
         this.postprocess = fx;
         this.postprocessWhere = where;
         return null;

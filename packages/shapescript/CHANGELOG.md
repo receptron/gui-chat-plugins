@@ -1,5 +1,12 @@
 # Changelog
 
+## 8.83.0
+
+Set reproducible [exposure ramps](docs/exposure.md) with `exposureKey`
+and obtain suggested keys from `benchmark --meter --json`.
+Float spheres alongside boxes with `--ball-density`. Support bridges on
+survey grids. Use optional WebGPU timestamps in MCP View Auto resolution.
+
 ## 8.82.0
 
 Bake [buoyancy](docs/buoyancy.md) for multiple boxes on animated water.

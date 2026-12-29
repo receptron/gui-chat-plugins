@@ -1,5 +1,7 @@
 import type { PerspectiveCamera } from "three";
+import { LiveWebGpuTimer, type WebGpuTiming } from "./liveWebGpuTimer";
 type Stage = {
+  timing?: WebGpuTiming;
   present(
     time: number,
     camera: PerspectiveCamera,
@@ -46,8 +48,13 @@ export function gpuSwitch(
   canvas.style.cssText = "position:absolute;inset:0;pointer-events:none";
   let active: Stage | undefined,
     generation = 0;
+  let timer: LiveWebGpuTimer | undefined;
+  let gpuMs: number | undefined;
   const reset = (why = "") => {
     generation++;
+    timer?.reset();
+    timer = undefined;
+    gpuMs = undefined;
     canvas.remove();
     gl.style.opacity = "";
     const old = active;
@@ -96,6 +103,7 @@ export function gpuSwitch(
         return;
       }
       active = next;
+      timer = new LiveWebGpuTimer(next.timing);
       button.disabled = false;
       redraw();
     } catch (e) {
@@ -103,23 +111,28 @@ export function gpuSwitch(
     }
   };
   return {
+    timeMs: () => gpuMs,
     draw(
       time: number,
       eye: PerspectiveCamera,
       mode: string,
       previousTime?: number,
+      measure = false,
     ) {
-      if (!active) return false;
+      const stage = active;
+      if (!stage || !timer) return false;
       try {
         updateStream();
-        active.present(time, eye, gl.width, gl.height, mode, previousTime);
-        const missing = active.fallbackReason();
+        gpuMs = timer.draw(measure, () =>
+          stage.present(time, eye, gl.width, gl.height, mode, previousTime),
+        );
+        const missing = stage.fallbackReason();
         if (missing) {
           reset(missing);
           return false;
         }
         if (!canvas.isConnected) {
-          const warnings = active.gaps();
+          const warnings = stage.gaps();
           button.before(canvas);
           gl.style.opacity = "0";
           button.textContent =

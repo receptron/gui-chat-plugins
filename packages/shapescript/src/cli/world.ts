@@ -129,11 +129,10 @@ export function planWorld(
     trees: {},
     path: [],
   };
-  if (survey && v.overpasses !== undefined)
-    throw Error("Overpasses require an explicit grid without --terrain");
   const ends = addOverpasses(
     world,
     v.overpasses === undefined ? [] : v.overpasses,
+    survey ? step : 0,
   );
   if (survey) {
     const blocked = terrainEdges(world, survey, x, z);

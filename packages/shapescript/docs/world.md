@@ -183,13 +183,29 @@ turn from the deck onto the lower road. Both static collision checks and
 `--schedule` test each level separately. Saves preserve the level, and
 migration rejects a saved deck position if the new map lacks that deck.
 
-- Supply up to 256 straight spans on a grid without `--terrain`. Each end
-  is a zero-based `[column, row]` on dry, accessible land. The two ends
-  must have the same elevation and share a row or column with at least
-  one intervening cell.
+- Supply up to 256 straight spans. Each end
+  is a zero-based `[column, row]` on dry, accessible land. The ends share
+  a row or column with at least one intervening cell. On explicit grids
+  both ends must have the same elevation.
 - Interior cells can include water or the start. They cannot contain a
   building, tower or another span's deck or endpoint. No trees grow on
   the span or at the ends. Separate spans may meet at an endpoint.
 - The deck height above each intermediate cell must exceed
   `2.05 + step * (0.5 + 0.35 / cell)` metres. This reserves space for the
   walker, the 20 cm deck and a sloped exit.
+
+### Surveyed banks (8.83)
+
+Use the same `overpasses` array with `--terrain survey.zip`. Omit `heights`
+and `rise`, and set `origin` to the survey coordinates of cell [0, 0].
+The deck takes the higher bank's elevation. Endpoints may differ by at most
+`step` metres. For example, banks at 3 and 3.25 m work with the default
+0.3 m step and a valley floor at 0 m. Both bank centres must be dry,
+including cells marked `=`.
+
+The upper path crosses survey water and steep drops. The lower path still
+obeys its own water and step checks. The planner rejects terrain above the
+deck on the approaches or intruding into the 20 cm slab from halfway
+between each bank and its first interior cell. It checks the registered
+centre line, including elevation peaks between cells. Validate side clearance
+separately for wider bridges. The HTML viewer draws a schematic grid.

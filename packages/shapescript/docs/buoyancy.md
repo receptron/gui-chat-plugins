@@ -20,8 +20,41 @@ for playback. Rebake after changing water or physics settings.
 Use stationary horizontal sheets, downward gravity and mostly upright boxes.
 The vertical columns approximate displacement under small tilts. The analytic
 surface can differ slightly from the tessellated mesh. Probes outside the
-sheet provide no lift. Balls, GPU wave fields, masked puddles, shader ripples,
+sheet provide no lift. GPU wave fields, masked puddles, shader ripples,
 currents, capsizing and feedback into the water are outside this model.
+
+## Floating balls
+
+From 8.83, use `ball` alone or with boxes. Save this as `buoy.shape`.
+
+```shapescript
+water {
+ size 6 6
+ amplitude .06
+ duration 4
+}
+physics {
+ duration 4
+ ball {
+  position 0 .3 0
+  radius .2
+ }
+}
+```
+
+```sh
+node dist/mulmo3d.mjs bake-physics buoy.shape --engine buoyancy --ball-density 750 -o buoy.physics
+node dist/mulmo3d.mjs render buoy.shape --physics buoy.physics -o buoy.html
+```
+
+All balls in the take share one density in kg/m³ (50 to 25,000). Their
+collision mass is density times sphere volume. The default of 500 gives
+half immersion at rest in fresh water (1,000 kg/m³). At 750, three quarters
+of the volume settles below the surface. Above 1,000 the balls sink.
+The solver samples the water level at each ball's centre and uses the
+submerged spherical cap for lift, so waves much shorter than the diameter
+can give inaccurate results. Vertical drag and lift act through the centre.
+Use `--json` to record `ballDensityKgPerM3` and rebake after a density change.
 
 ## Original four-probe experiment
 

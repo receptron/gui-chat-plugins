@@ -1,3 +1,4 @@
+import { exposureAt, type ExposureTrack } from "./exposure";
 import { createVolumeRenderer } from "./volumeRenderer";
 import type { VolumeSpec } from "../shapescript/types";
 import { mirrorVolumes } from "./volumeMirror";
@@ -5,7 +6,7 @@ import { mirrorVolumes } from "./volumeMirror";
 // survive. Blur at four resolutions, then tone map the combined light once.
 import * as THREE from "three";
 
-export interface Postprocess {
+export interface Postprocess extends ExposureTrack {
   ao?: number;
   bounce?: number;
   samples?: number;
@@ -26,7 +27,7 @@ export interface Postprocess {
   bloom: number;
   threshold: number;
   radius: number;
-  exposure: number;
+
   tone: "aces" | "reinhard" | "linear";
   /** Darkening toward the corners, 0 to 1. Absent or 0 leaves the frame alone. */
   vignette?: number;
@@ -950,7 +951,7 @@ export function createPostprocess(
           reinhard: THREE.ReinhardToneMapping,
           linear: THREE.LinearToneMapping,
         }[options.tone];
-        renderer.toneMappingExposure = options.exposure;
+        renderer.toneMappingExposure = exposureAt(options, time);
         quad.material = output;
         renderer.render(quad, lens);
       } finally {

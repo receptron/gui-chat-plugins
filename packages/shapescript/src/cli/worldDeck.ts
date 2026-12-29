@@ -3,7 +3,7 @@ import { options } from "./fieldScatter";
 
 // Each intermediate cell has two distinct nodes. An abutment connects
 // only to the deck on that side, never to the ground below the deck.
-export function addOverpasses(w: World, raw: unknown) {
+export function addOverpasses(w: World, raw: unknown, bankTolerance = 0) {
   if (!Array.isArray(raw) || raw.length > 256)
     throw Error("Expected up to 256 overpasses");
   const n = w.cells.length;
@@ -38,11 +38,13 @@ export function addOverpasses(w: World, raw: unknown) {
       end = Math.max(a, b);
     const alongX = Math.floor(start / w.w) === Math.floor(end / w.w);
     const stride = alongX ? 1 : w.w;
-    const height = Number(w.y[start]);
+    const left = Number(w.y[start]),
+      right = Number(w.y[end]);
+    const height = Math.max(left, right);
     if (
       (!alongX && start % w.w !== end % w.w) ||
       end - start < 2 * stride ||
-      height !== w.y[end]
+      Math.abs(left - right) > bankTolerance
     )
       throw Error("Overpass needs level, aligned endpoints with a gap");
     for (let i = start + stride; i < end; i += stride) {

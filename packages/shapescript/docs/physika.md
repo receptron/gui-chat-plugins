@@ -6,7 +6,7 @@ Choose a solver with `bake-physics --engine`. Ordinary rendering without a take 
 | ----------------------- | --------------------------------------------- | ------------------------ |
 | builtin                 | Balls and fixed boxes                         | Bundled                  |
 | cannon                  | Balls and boxes, including hinges and springs | Bundled cannon-es        |
-| [buoyancy](buoyancy.md) | Boxes floating on one water surface           | Bundled cannon-es        |
+| [buoyancy](buoyancy.md) | Balls and boxes on one water surface          | Bundled cannon-es        |
 | physika (default)       | Balls and boxes without joints                | Local Python and Physika |
 
 ```sh

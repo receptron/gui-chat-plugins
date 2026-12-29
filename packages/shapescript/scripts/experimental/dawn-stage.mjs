@@ -1,3 +1,4 @@
+import { exposureAt } from "../../src/display/exposure";
 import { overlayInk } from "./overlay-port.mjs";
 import { setLodViewport } from "../../src/shapescript/screenLod";
 import { prepareProbes } from "./probe-port.mjs";
@@ -187,6 +188,7 @@ export async function openStage({
       "samples",
       "tone",
       "exposure",
+      "exposureKeys",
       "ao",
       "bounce",
       "reach",
@@ -368,6 +370,8 @@ export async function openStage({
     const time = playback?.time ?? 0;
     shaders.seek(time);
     follow(time);
+    if (info.postprocess?.exposureKeys)
+      renderer.toneMappingExposure = exposureAt(info.postprocess, time);
     if (eye) {
       camera.position.copy(eye.position);
       camera.quaternion.copy(eye.quaternion);
@@ -391,6 +395,27 @@ export async function openStage({
   }
 
   return {
+    // The browser View opts into timing only around selected live frames.
+    // Offline Dawn renders never request or resolve timestamp queries.
+    timing:
+      canvas && device.features.has("timestamp-query")
+        ? {
+            track(enabled) {
+              renderer.backend.trackTimestamp = enabled;
+            },
+            async resolve() {
+              const backend = renderer.backend;
+              const pending = ["render", "compute"].filter(
+                (type) =>
+                  backend.timestampQueryPool[type]?.currentQueryIndex > 0,
+              );
+              const durations = await Promise.all(
+                pending.map((type) => renderer.resolveTimestampsAsync(type)),
+              );
+              return durations.reduce((sum, ms) => sum + ms, 0);
+            },
+          }
+        : undefined,
     /** Of opening: three's renderer, then the lights and their maps. */
     took: { renderer: started - began, lights: staged - started },
     waterCount: sea?.count ?? 0,

@@ -1,0 +1,49 @@
+import { it } from "node:test";
+import assert from "node:assert/strict";
+import { sceneOf } from "../src/cli/check";
+import { exposureAdvice } from "../src/cli/exposureAdvice";
+import type { FrameProfile } from "../src/cli/frameProfile";
+import { exposureAt } from "../src/display/exposure";
+
+function scene(fields: string) {
+  return sceneOf("postprocess {\n" + fields + "\n}\nsphere");
+}
+
+it("interpolates exposure in stops on the scene clock, independent of seek order", () => {
+  const { info, duration } = scene(
+    "exposureKey 1 1\nexposureKey 2 4\nexposure .25",
+  );
+  const track = info.postprocess;
+  assert.ok(track);
+  assert.equal(duration, 2);
+  assert.deepEqual(
+    [0, 0.5, 1, 1.5, 2, 3, 0.5].map((t) => exposureAt(track, t)),
+    [0.25, 0.5, 1, 2, 4, 4, 0.5],
+  );
+  assert.equal(exposureAt({ exposure: 1.4 }, 3), 1.4);
+  assert.equal(exposureAt({ exposure: 1, exposureKeys: [[0, 3]] }, 0), 3);
+});
+it("rejects invalid or unordered keys", () => {
+  for (const invalid of [
+    "1 0",
+    "-1 1",
+    "1 17",
+    "1 1\nexposureKey 1 2",
+    "2 1\nexposureKey 1 1",
+  ])
+    assert.throws(() => scene("exposureKey " + invalid), /exposureKey/);
+});
+it("suggests reusable keys for metered samples with a two-stop-per-second rate limit", () => {
+  const rows = [1, 0.18, 0.001, 1].map((mean, i) => ({
+    requestedTime: Math.max(0, i - 1) * 0.25,
+    light: { mean },
+  })) as FrameProfile[];
+  const keys = exposureAdvice(rows, { exposure: 1 }, 0.5);
+  assert.ok(keys);
+  const track = scene(keys.join("\n")).info.postprocess;
+  assert.ok(track);
+  assert.ok(Math.abs(exposureAt(track, 0.25) - Math.SQRT2) < 0.00001);
+  assert.equal(exposureAt(track, 0.5), 1);
+  assert.equal(exposureAdvice(rows, track, 0.5), undefined);
+  assert.equal(exposureAdvice(rows.reverse(), { exposure: 1 }, 0.5), undefined);
+});
