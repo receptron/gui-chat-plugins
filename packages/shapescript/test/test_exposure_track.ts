@@ -47,3 +47,23 @@ it("suggests reusable keys for metered samples with a two-stop-per-second rate l
   assert.equal(exposureAdvice(rows, track, 0.5), undefined);
   assert.equal(exposureAdvice(rows.reverse(), { exposure: 1 }, 0.5), undefined);
 });
+
+it("offers separate trimmed keys without changing the full-frame suggestion", () => {
+  const rows = [0, 0, 1].map((requestedTime) => ({
+    requestedTime,
+    light: { mean: 0.72, trimmedMean: 0.18 },
+  })) as FrameProfile[];
+  assert.deepEqual(exposureAdvice(rows, { exposure: 1 }, 1), [
+    "exposureKey 0 0.50000",
+    "exposureKey 1 0.50000",
+  ]);
+  assert.deepEqual(exposureAdvice(rows, { exposure: 1 }, 1, "trimmedMean"), [
+    "exposureKey 0 1.00000",
+    "exposureKey 1 1.00000",
+  ]);
+  delete rows[1]?.light?.trimmedMean;
+  assert.equal(
+    exposureAdvice(rows, { exposure: 1 }, 1, "trimmedMean"),
+    undefined,
+  );
+});

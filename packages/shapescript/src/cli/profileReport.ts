@@ -125,11 +125,11 @@ export function profileReport(
       if (!light) return "";
       const pct = (x: number) => (100 * x).toFixed(1) + "%";
       const delta = light.changeStops;
-      return `<tr><td>${requestedTime} s</td><td>${light.mean.toFixed(3)}</td><td style="color:${Math.abs(delta ?? 0) >= 1 ? "#ffaf57" : "inherit"}">${delta === null ? "—" : delta.toFixed(2)}</td><td>${light.pixelDeltaY?.toFixed(4) ?? "—"}</td><td>${pct(light.nearBlack)}</td><td>${pct(light.nearWhite)}</td><td>${pct(light.clippedChannel)}</td></tr>`;
+      return `<tr><td>${requestedTime} s</td><td>${light.mean.toFixed(3)}</td><td>${light.trimmedMean?.toFixed(3) ?? "—"}</td><td style="color:${Math.abs(delta ?? 0) >= 1 ? "#ffaf57" : "inherit"}">${delta === null ? "—" : delta.toFixed(2)}</td><td>${light.pixelDeltaY?.toFixed(4) ?? "—"}</td><td>${pct(light.nearBlack)}</td><td>${pct(light.nearWhite)}</td><td>${pct(light.clippedChannel)}</td></tr>`;
     })
     .join("");
   const lightTable = lightRows
-    ? `<h2>Scene brightness</h2><strong>${trend ? describeTrend(trend) : ""}</strong><p>Steady means at least four consecutive final samples spanning ≤0.05 stops in mean Y, with mean absolute pixel ΔY ≤0.005 between each pair (linear Y from 0 to 1). Motion or cuts can cause jumps. These measurements cannot isolate reflection convergence.</p><p>Linear luminance after tone mapping, sampled without overlays. Amber marks a change of at least one stop. Timing includes sampling.</p><div style="overflow:auto"><table style="width:100%;min-width:540px;text-align:right"><thead><tr><th>Time</th><th>Mean Y</th><th>Δ stops</th><th>Pixel ΔY</th><th>Near black</th><th>Near white</th><th>Channel at max</th></tr></thead><tbody>${lightRows}</tbody></table></div>`
+    ? `<h2>Scene brightness</h2><strong>${trend ? describeTrend(trend) : ""}</strong><p>Steady means at least four consecutive final samples spanning ≤0.05 stops in mean Y, with mean absolute pixel ΔY ≤0.005 between each pair (linear Y from 0 to 1). Motion or cuts can cause jumps. These measurements cannot isolate reflection convergence.</p><p>Linear luminance after tone mapping, sampled without overlays. Trimmed Y excludes the darkest and brightest 10% each. Amber marks a change of at least one stop. Timing includes sampling.</p><div style="overflow:auto"><table style="width:100%;min-width:540px;text-align:right"><thead><tr><th>Time</th><th>Mean Y</th><th>Trimmed Y</th><th>Δ stops</th><th>Pixel ΔY</th><th>Near black</th><th>Near white</th><th>Channel at max</th></tr></thead><tbody>${lightRows}</tbody></table></div>`
     : "";
   const frames = rows
     .map(({ cpuMs, requestedTime, gpuMs, programWork }, index) => {

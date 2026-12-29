@@ -152,3 +152,14 @@ it("detects pixel changes with unchanged average brightness", () => {
     "changing",
   );
 });
+
+it("meters midtones independently of small highlights and deep shadows", () => {
+  const read = (levels: number[]) =>
+    meterRGB(new Uint8ClampedArray(levels.flatMap((x) => [x, x, x, 255])));
+  const base = read([85]).mean;
+  const lit = read([0, 85, 85, 85, 85, 85, 85, 85, 85, 255]);
+  assert.ok(lit.mean > base);
+  assert.ok(Math.abs((lit.trimmedMean ?? 0) - base) < 1e-10);
+  const split = read([0, 0, 255]);
+  assert.ok(Math.abs((split.trimmedMean ?? 0) - 7 / 24) < 1e-10);
+});

@@ -37,3 +37,17 @@ and clipping also affect the estimate.
 
 Suggestions require at least two increasing sample times within the animation
 and no existing exposure keys. The command leaves the source unchanged.
+
+## Keep a small bright sky from dominating the shot
+
+The same `--meter --json` run also returns `drawing.trimmedExposureKeys`
+when key suggestions are available. Compare these with the default
+`drawing.suggestedExposureKeys` before choosing one set. Both use the same
+rate and exposure limits. The alternative uses the middle 80% of samples
+ranked by luminance, reducing the influence of a few bright windows or
+deep shadows. A sky that covers much of the frame can still affect the
+result. Check the subject in a preview before applying keys.
+
+The HTML report shows **Trimmed Y** beside **Mean Y**. Each frame uses a
+1,024-bin histogram and weights the boundary bins proportionally. No extra
+frames are drawn. Brightness trends and stop changes still use the full mean.

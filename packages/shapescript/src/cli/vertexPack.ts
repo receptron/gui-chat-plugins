@@ -1,6 +1,7 @@
+import { readBounded } from "./readBounded";
 // Local CLI transport only. Keep the on-disk and inflated byte limits
 // independent so a small gzip cannot expand into an unbounded pose array.
-import { open, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { gzipSync, gunzipSync } from "node:zlib";
@@ -8,35 +9,12 @@ import { UsageError } from "./args";
 import { createVertexCache, MAX_VERTEX_CACHE_BYTES } from "./vertexCache";
 
 const gzipName = /\.gz$/i;
-async function readBounded(path: string) {
-  const file = await open(path, "r");
-  try {
-    const info = await file.stat();
-    if (!info.isFile() || info.size === 0 || info.size > MAX_VERTEX_CACHE_BYTES)
-      throw Error("Expected a nonempty vertex cache file of at most 20 MiB");
-    // Read one sentinel byte beyond the original file to detect growth.
-    const data = Buffer.alloc(info.size + 1);
-    let offset = 0;
-    while (offset < data.length) {
-      const { bytesRead } = await file.read(
-        data,
-        offset,
-        data.length - offset,
-        offset,
-      );
-      if (!bytesRead) break;
-      offset += bytesRead;
-    }
-    if (offset !== info.size)
-      throw Error("Vertex cache changed while being read");
-    return data.subarray(0, offset);
-  } finally {
-    await file.close();
-  }
-}
-
 export async function readVertexCache(file: string): Promise<string> {
-  let bytes: Uint8Array = await readBounded(file);
+  let bytes: Uint8Array = await readBounded(
+    file,
+    MAX_VERTEX_CACHE_BYTES,
+    "vertex cache",
+  );
   if (gzipName.test(file)) {
     try {
       bytes = gunzipSync(bytes, { maxOutputLength: MAX_VERTEX_CACHE_BYTES });

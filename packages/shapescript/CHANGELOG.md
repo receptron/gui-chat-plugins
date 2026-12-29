@@ -1,5 +1,12 @@
 # Changelog
 
+## 8.87.0
+
+Convert [external rigid tracks](docs/physika.md) into animated ShapeScript
+with `rigid-import`. Compare full-frame and [trimmed exposure suggestions](docs/exposure.md)
+from the same frames. The MCP View explains automatic playback resolution
+changes and recovery.
+
 ## 8.86.0
 
 Track visible pixels and foreground obstructions in a standalone

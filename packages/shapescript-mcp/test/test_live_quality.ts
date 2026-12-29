@@ -66,3 +66,40 @@ it("does not trade resolution for CPU stalls when the GPU has headroom", () => {
   assert.equal(play(90, 16, 12), 1);
   assert.equal(play(42, 55, 4, 10), 0.75);
 });
+
+it("reports holds, sample coverage and recovery even at unchanged resolution", () => {
+  const q = new LiveQuality();
+  let now = 0;
+  const feed = (count: number, dt: number, gpu?: number) => {
+    for (let i = 0; i < count; i++) q.frame((now += dt), "WebGPU", false, gpu);
+  };
+  feed(42, 50, 3);
+  assert.match(q.reason, /GPU has headroom.*WebGPU.*30\/30 over 40 ms.*3.0 ms/);
+  feed(30, 50);
+  assert.match(q.reason, /slow playback.*intervals only.*0\/5/);
+  feed(12, 16);
+  assert.match(q.reason, /slow playback/);
+  feed(60, 16, 9);
+  assert.equal(q.scale, 0.75);
+  assert.match(q.reason, /Recovery window 2 of 3.*30\/30 under 22 ms/);
+  feed(30, 16, 9);
+  assert.equal(q.scale, 1);
+  assert.match(q.reason, /smooth playback/);
+  q.frame((now += 16), "WebGPU", true);
+  assert.match(q.reason, /Waiting/);
+  feed(1, 16);
+  assert.match(q.reason, /Measuring/);
+});
+
+it("clears obsolete reasons on a pause, resize or backend change", () => {
+  const { frames, quality } = playback();
+  frames(42);
+  assert.match(quality.reason, /slow playback/);
+  quality.interrupt();
+  assert.match(quality.reason, /Measuring/);
+  frames(42);
+  frames(42);
+  assert.match(quality.reason, /Minimum resolution/);
+  frames(1, 16, false, "WebGPU");
+  assert.match(quality.reason, /Measuring/);
+});

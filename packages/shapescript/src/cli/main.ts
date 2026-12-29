@@ -1,3 +1,4 @@
+import { rigidImport } from "./rigidImport";
 import { evidencePage } from "./evidencePage";
 import { tileDiff } from "./tileDiff";
 import { readVertexCache, vertexPack } from "./vertexPack";
@@ -1661,6 +1662,10 @@ export async function run(
   try {
     const [word] = argv;
     if (!argv.includes("--help") && !argv.includes("-h")) {
+      if (word === "rigid-import") {
+        deps.stdout((await rigidImport(argv, deps.cwd)) + "\n");
+        return 0;
+      }
       if (word === "vertex-pack" || word === "tile-diff") {
         const result = await (word === "vertex-pack" ? vertexPack : tileDiff)(
           argv,

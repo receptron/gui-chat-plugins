@@ -74,6 +74,7 @@ export interface Bottleneck {
 export interface Drawing extends PageDrawStats {
   meterTrend?: MeterTrend;
   suggestedExposureKeys?: string[];
+  trimmedExposureKeys?: string[];
   /** The draw calls instancing spares: `drawables` less `drawn`. */
   saved: number;
   /** The part of the model's objects drawn in runs, from 0 to 1. */
@@ -367,6 +368,13 @@ export async function benchmarkScript(
     if (lens && drawing?.profile && options.meter) {
       const keys = exposureAdvice(drawing.profile, lens, report.duration);
       if (keys) drawing.suggestedExposureKeys = keys;
+      const trimmed = exposureAdvice(
+        drawing.profile,
+        lens,
+        report.duration,
+        "trimmedMean",
+      );
+      if (trimmed) drawing.trimmedExposureKeys = trimmed;
     }
   } catch (error) {
     renderError = (options.said ?? String)(error);

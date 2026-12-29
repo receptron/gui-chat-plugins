@@ -200,14 +200,18 @@ export function makeStage(holder: HTMLElement): Stage {
     new Option("75%", ".75"),
     new Option("50%", ".5"),
   );
-  liveResolution.title =
+  const resolutionHint =
     "Live playback resolution. Paused frames and recordings keep full quality.";
+  const describeResolution = (label: string, reason = resolutionHint) => {
+    if (automatic.textContent !== label) automatic.textContent = label;
+    // A new sample window may explain a hold without changing the scale.
+    if (liveResolution.title !== reason) liveResolution.title = reason;
+  };
+  describeResolution("Auto");
   liveResolution.onchange = () => {
     gpuTimer.reset();
     quality.reset();
-    automatic.textContent = "Auto";
-    liveResolution.title =
-      "Live playback resolution. Paused frames and recordings keep full quality.";
+    describeResolution("Auto");
     redraw();
   };
   const applyScale = (scale: number) => {
@@ -378,13 +382,11 @@ export function makeStage(holder: HTMLElement): Stage {
           !!streamed?.loading,
           gpuMs,
         );
-        const label = "Auto " + quality.scale * 100 + "%";
-        if (automatic.textContent !== label) {
-          automatic.textContent = label;
-          liveResolution.title =
-            quality.reason + ". Automatic live playback resolution.";
-        }
-      } else if (auto) quality.interrupt();
+        describeResolution("Auto " + quality.scale * 100 + "%", quality.reason);
+      } else if (auto) {
+        quality.interrupt();
+        describeResolution("Auto");
+      }
       // A frame in which no time passed (the first of a playback): the next.
       if (playback?.playing) redraw();
     });
@@ -633,7 +635,7 @@ export function makeStage(holder: HTMLElement): Stage {
           : { time, playing: false },
       );
       quality.reset();
-      automatic.textContent = "Auto";
+      describeResolution("Auto");
       firstDraw = true;
       playback?.listen(redraw);
       // The shadow goes where the model does, from where it opens.

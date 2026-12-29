@@ -224,3 +224,51 @@ under `vertexCache`. Script resource accounting remains separate.
 
 Run `node scripts/experimental/verify-fabric.mjs dist/mulmo3d.mjs NEW_DIRECTORY`
 to exercise both backends, subject inspection and the offline viewer.
+
+## Import rigid motion from a local solver
+
+Export JSON with one fixed triangle mesh per body and one sample per tick.
+For example, save this as `take.json`.
+
+```json
+{
+  "version": 1,
+  "up": "+Z",
+  "fps": 2,
+  "bodies": [
+    {
+      "id": "1152921504606846976",
+      "vertices": [
+        [0, 0, 0],
+        [1, 0, 0],
+        [0, 0, 1]
+      ],
+      "faces": [[0, 1, 2]],
+      "poses": [null, [0, 0, 0, 0, 0, 0, 1], [1, 0, 0, 0, 0, 0, 1]]
+    }
+  ]
+}
+```
+
+```sh
+mulmo3d rigid-import take.json -o pieces.shape
+mulmo3d render pieces.shape --times 0,0.5,1,0.5 -o frames
+```
+
+Append the generated blocks to a scene with a camera and lights. Body
+names are `piece-<id>`. Supply unique text IDs of 1–64 ASCII letters,
+digits, hyphens or underscores to preserve large integers. Vertices are
+body-local XYZ positions. Faces use zero-based indices. A sample is either
+`null` for hidden or seven numbers for world XYZ followed by quaternion
+XYZW. Tick zero starts at zero seconds. All tracks have equal length and
+at least one visible pose. The converter maps +Z up to (X,Z,−Y) for
+vertices, positions and quaternion vector parts. Use +Y for data already
+converted to Y up. Rotations use unwrapped Euler keys with linear interpolation
+between ticks. Increase the sample rate for fast rotation.
+
+The CLI accepts 1–240 fps, 2–512 frames, up to 512 bodies and 100,000
+body samples including hidden ticks. The JSON limit is 20 MiB and the
+combined binary geometry limit is 16 MiB. Normal scene limits still apply.
+The CLI checks the generated scene before writing a new file. This local
+conversion omits solver state, materials and UVs. It does not read GLB
+or a solver's native checkpoints.

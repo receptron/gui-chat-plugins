@@ -7,6 +7,7 @@ export function exposureAdvice(
   rows: readonly FrameProfile[],
   track: ExposureTrack,
   duration: number,
+  statistic: "mean" | "trimmedMean" = "mean",
 ) {
   if (track.exposureKeys || !duration) return;
   const samples = rows.slice(1);
@@ -15,10 +16,11 @@ export function exposureAdvice(
   let last = -1,
     stops = 0;
   for (const { light, requestedTime: t } of samples) {
+    const brightness = light?.[statistic];
     if (
-      !light ||
-      !Number.isFinite(light.mean) ||
-      light.mean < 0 ||
+      brightness === undefined ||
+      !Number.isFinite(brightness) ||
+      brightness < 0 ||
       !Number.isFinite(t) ||
       t <= last ||
       t < 0 ||
@@ -28,7 +30,7 @@ export function exposureAdvice(
       return;
     const goal = Math.max(
       -2,
-      Math.min(2, 0.5 * Math.log2(0.18 / Math.max(0.001, light.mean))),
+      Math.min(2, 0.5 * Math.log2(0.18 / Math.max(0.001, brightness))),
     );
     const step = 2 * (t - Math.max(0, last));
     stops =

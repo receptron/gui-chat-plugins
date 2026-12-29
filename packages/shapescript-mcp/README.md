@@ -2071,3 +2071,11 @@ The 3D View starts at Full. Select 75% or 50% to reduce each drawing-buffer dime
 during playback. Auto measures frame intervals locally after warmup. It steps down
 after 24 of 30 intervals exceed 40 ms and recovers after three windows with at least
 27 of 30 below 22 ms. Pausing restores full resolution. Recording uses its requested size.
+
+Hover over Auto during playback to see the current backend, counts of slow
+and fast intervals, and why the resolution changed or stayed put. With at least
+five GPU timings per window, the median must exceed 22 ms to step down and
+stay below 18 ms for a window to count toward recovery. With fewer samples
+the tooltip reports the shortfall and Auto uses frame intervals alone.
+Streaming interrupts sampling. A fresh 12-frame warmup follows loading,
+resizing, resuming, backend changes and resolution steps.

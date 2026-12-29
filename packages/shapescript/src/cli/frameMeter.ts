@@ -8,6 +8,7 @@ export interface LightReading {
   thumbnail?: string;
   pixelDeltaY?: number; // Mean absolute linear luminance change on the sample grid.
   mean: number;
+  trimmedMean?: number; // Mean of the middle 80% by linear luminance.
   nearBlack: number;
   nearWhite: number;
   clippedChannel: number;
@@ -21,6 +22,10 @@ export function meterRGB(
   const count = pixels.length / 4;
   if (!count || !Number.isInteger(count)) throw Error("Expected RGBA pixels");
   if (history && history.length !== count) throw Error("Meter grid changed");
+  // Fixed-size histogram avoids sorting the full sample grid. Finer bins
+  // near black keep errors small when the scene spans several stops.
+  const bins = new Uint32Array(1024);
+  const sums = new Float64Array(bins.length);
   let delta = 0;
   let sum = 0,
     dark = 0,
@@ -38,14 +43,32 @@ export function meterRGB(
       delta += Math.abs(y - (history[i / 4] ?? 0));
       history[i / 4] = y;
     }
+    const bin = Math.min(
+      bins.length - 1,
+      Math.floor(Math.sqrt(y) * bins.length),
+    );
+    bins[bin] = (bins[bin] ?? 0) + 1;
+    sums[bin] = (sums[bin] ?? 0) + y;
     sum += y;
     if (y <= 0.003) dark++;
     if (y >= 0.97) bright++;
     if (Math.max(r, g, b) === 255) clip++;
   }
+  // Fractional weight at each boundary, using that bin's own mean.
+  let seen = 0,
+    middle = 0;
+  for (let i = 0; i < bins.length; i++) {
+    const n = bins[i] ?? 0;
+    if (!n) continue;
+    const overlap =
+      Math.min(seen + n, count * 0.9) - Math.max(seen, count * 0.1);
+    if (overlap > 0) middle += (sums[i] ?? 0) * (overlap / n);
+    seen += n;
+  }
   const mean = sum / count;
   return {
     mean,
+    trimmedMean: middle / (0.8 * count),
     ...(history && previous !== undefined
       ? { pixelDeltaY: delta / count }
       : {}),

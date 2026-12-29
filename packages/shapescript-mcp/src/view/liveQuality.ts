@@ -18,7 +18,8 @@ export class LiveQuality {
     return scales[this.level] ?? 1;
   }
 
-  interrupt() {
+  interrupt(reason = "Measuring live playback") {
+    this.reason = reason;
     this.gpuSamples.length = 0;
     this.last = undefined;
     this.warmup = 12;
@@ -28,7 +29,6 @@ export class LiveQuality {
   reset() {
     this.interrupt();
     this.level = 0;
-    this.reason = "Measuring live playback";
   }
 
   frame(now: number, backend: string, loading: boolean, gpuMs?: number) {
@@ -37,7 +37,7 @@ export class LiveQuality {
       this.backend = backend;
     }
     if (loading) {
-      this.interrupt();
+      this.interrupt("Waiting for streamed models");
       return;
     }
     const elapsed = now - (this.last ?? now);
@@ -60,23 +60,31 @@ export class LiveQuality {
             Math.floor(this.gpuSamples.length / 2)
           ]
         : undefined;
+    const gpuCount = this.gpuSamples.length;
     this.gpuSamples.length = 0;
     const smooth = this.fast >= 27 && (median === undefined || median < 18);
     this.goodWindows = smooth ? this.goodWindows + 1 : 0;
-    const lower =
-      this.slow >= 24 &&
-      (median === undefined || median > 22) &&
-      this.level < scales.length - 1;
+    const slow = this.slow >= 24;
+    const headroom = median !== undefined && median <= 22;
+    const lower = slow && !headroom && this.level < scales.length - 1;
     const raise = this.goodWindows >= 3 && this.level > 0;
+    let decision = "Holding resolution";
+    if (lower) decision = "Sustained slow playback";
+    else if (raise) decision = "Sustained smooth playback";
+    else if (slow)
+      decision = headroom ? "GPU has headroom" : "Minimum resolution";
+    else if (smooth && this.level > 0)
+      decision = `Recovery window ${this.goodWindows} of 3`;
+    const timing =
+      median === undefined
+        ? `using frame intervals only (${gpuCount}/5 GPU samples)`
+        : `median GPU time ${median.toFixed(1)} ms over ${gpuCount} samples`;
+    this.reason = `${decision}. ${backend} · ${this.slow}/30 over 40 ms, ${this.fast}/30 under 22 ms, ${timing}`;
     this.samples = this.slow = this.fast = 0;
     if (lower || raise) {
       this.level += lower ? 1 : -1;
-      this.reason = lower
-        ? "Sustained slow playback"
-        : "Sustained smooth playback";
-      if (median !== undefined)
-        this.reason += ` (median GPU time ${median.toFixed(1)} ms)`;
-      this.interrupt();
+      this.interrupt(this.reason);
+      this.last = now;
     }
   }
 }
