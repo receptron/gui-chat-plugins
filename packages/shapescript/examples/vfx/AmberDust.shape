@@ -1,0 +1,27 @@
+// A sunward rim on a drifting volume of dust. Y points up.
+export define AmberDust particles glow {
+ count 38000
+ life 6
+ seed 391
+ area 3.5 1.6 1.35
+ scale .009 .045
+ brightness .18 .92
+ color 1 .53 .11
+ color .85 .16 .06
+ color .95 .82 .37
+ curlFlow .34 3 1.7
+ bakedShadow -.8 1 .3 1.6
+}
+background .006 .002 .012
+camera {
+ position 2 1.3 6.5
+ target 0 0 0
+ fov .16
+}
+postprocess {
+ tone aces
+ bloom .6
+ threshold .6
+ radius .55
+}
+particles AmberDust {}

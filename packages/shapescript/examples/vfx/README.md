@@ -20,6 +20,10 @@ Each file contains one self-contained export and a small showcase. Paste the exp
 | [CherryDrift](CherryDrift.shape)     | ![Petal shower](CherryDrift.png)           | 440 tumbling confetti flakes approximate petals.                                                                   |
 | [MagicCircle](MagicCircle.shape)     | ![Gold sigil](MagicCircle.png)             | Five layers of 6,000 points. Keep the full count.                                                                  |
 | [ImpactBloom](ImpactBloom.shape)     | ![Collision](ImpactBloom.png)              | Collision-triggered sparks with a point light, bright core and smoke.                                              |
+| [ShadowPearl](ShadowPearl.shape)     | ![Comparison](ShadowPearl.png)             | 27,000 points per sphere. Only the right one has directional attenuation.                                          |
+| [AmberDust](AmberDust.shape)         | ![Dust](AmberDust.png)                     | 38,000 points. Baked upper rim with mild curl.                                                                     |
+| [FrostRift](FrostRift.shape)         | ![Ice](FrostRift.png)                      | Ice seams on an XZ slab. Frequency, width, seconds and emission.                                                   |
+| [MagmaPulse](MagmaPulse.shape)       | ![Lava](MagmaPulse.png)                    | Glowing veins on rock. Frequency, width, seconds and emission.                                                     |
 | [OrbitMorph](OrbitMorph.shape)       | ![Helix](OrbitMorph.png)                   | 12,000 points fold into a torus over two seconds and return.                                                       |
 | [CurlStream](CurlStream.shape)       | ![Flow](CurlStream.png)                    | 16,000 points. Adjust amplitude, frequency and speed on curlFlow.                                                  |
 | [ReefLight](ReefLight.shape)         | ![Pool floor](ReefLight.png)               | Simulated light pattern on upward faces. Frequency, width, seconds and emission.                                   |
@@ -31,6 +35,8 @@ Each file contains one self-contained export and a small showcase. Paste the exp
 ## Published parts
 
 ```shapescript
+import "snakajima/frost-rift@1.0" as Frost
+import "snakajima/magma-pulse@1.0" as Magma
 import "snakajima/reef-light@1.0" as Caustics
 import "snakajima/pulse-lattice@1.0" as Scan
 import "snakajima/ember-dissolve@1.0" as Burn

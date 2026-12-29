@@ -171,6 +171,12 @@ const groups: Record<string, Entry[]> = {
       "particles glow {\n life 4\n area 2 2 2\n morph (.5-.5*cos(time*pi*.5)) sin(i) cos(i) 0\n}",
     ],
     [
+      "bakedShadow",
+      "8.98+ glow bursts only. Direction toward light and strength 0..64. Tint attenuation from initial sample positions travels with particles. No rate, trails or dynamic relighting.",
+      "自己遮蔽 粒子 陰影 light attenuation",
+      "particles glow {\n count 9000\n emitter sphere\n radius 1\n bakedShadow -1 1 .4 1.2\n}",
+    ],
+    [
       "curlFlow",
       "8.97+ seeded analytic curl for glow and trail. Amplitude 0..100, positive frequency up to 1000, speed -100..100.",
       "渦 粒子 煙 乱流 curl field",

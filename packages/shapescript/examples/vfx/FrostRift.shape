@@ -1,0 +1,47 @@
+// Luminous seams beneath fractured ice. params: frequency, seam width, cycle seconds, glow.
+export define FrostRift material {
+ color .009 .067 .135
+ params 2.4 .043 4 1.6
+ glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+  float t = 6.2831853*time/max(.001,params.z);
+  vec3 q = p*params.x;
+  vec3 a = vec3(q.x+.41*q.z,q.z-.39*q.x,q.x+.9*q.z)+.64*q.y;
+  vec3 b = sin(q.zxy*1.9+sin(q.yzx*3.1));
+  vec3 c = sin(8.4*a+.75*b+.65*sin(q.yzx*16.5));
+  vec3 u = abs(fract(a*.46+.14*abs(b)+.009*c)-.5)*2.0;
+  float d = min(min(u.x,u.y),u.z)/max(.001,params.y);
+  float seam = 1.0/(1.0+d*d);
+  float pulse = .5+.5*cos(t+q.x+.68*q.z+.4*b.z);
+  float chill = .17+.46*pulse+.89*pow(pulse,8.0);
+  vec3 shine = vec3(.25,.91,1.0)*chill*(seam+1.0/(3.0+d));
+  vec3 plate = base*(.63+.3*b.z+.12*c.x+.9*u.z*u.x);
+  return Surface(plate,.001*c.z-.018*seam,params.w*shine,.42+.12*b.x,.18,1.0);
+ }"
+}
+background .009 .032 .061
+light { color .64 .8 1 .88 }
+light {
+ orientation 0 -.05 .32
+ color .82 .91 1 1.7
+}
+camera {
+ position 0 3.6 4
+ target 0 0 0
+ fov .17
+}
+postprocess {
+ tone aces
+ bloom .43
+ threshold .65
+ radius .53
+ samples 4
+}
+animate {
+ key 0 position 0 0 0
+ key 4 position 0 0 0
+ cube {
+  position 0 -.12 0
+  size 16 .24 20
+  material FrostRift
+ }
+}

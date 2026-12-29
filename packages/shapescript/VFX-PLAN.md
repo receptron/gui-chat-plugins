@@ -2,6 +2,15 @@
 
 Reference [12 demos](https://x.com/nagi_aiwatch/status/2137854143179989061). Use original ShapeScript and engine code. Check attribution and licenses per upstream before importing code. Keep simulation, baking and rendering on the client. MCP stores and validates source and metadata.
 
+## Status in 8.98.0 development
+
+Eighteen public presets with MagmaPulse and FrostRift. Directional particle
+attenuation uses a bounded projection of initial burst samples. Dynamic
+self-shadowing after deformation remains open. Repeated WebGPU views can
+reuse compute output. Six interleaved runs per version on Metal at 640 × 360
+with 100k points gave 12.48 → 12.27 ms (OrbitMorph) and 13.23 → 13.41 ms
+(CurlStream). No consistent improvement for advancing frames.
+
 ## Status in 8.97.0 development
 
 Sixteen public presets with ReefLight and PulseLattice. Expression-based
