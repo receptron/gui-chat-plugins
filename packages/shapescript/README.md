@@ -6471,6 +6471,8 @@ size. This increases shaded pixel count by 4× or 16× respectively. The
 internal frame may contain at most 16 MiPixels with no axis over 8192.
 At 1280 × 720 both modes fit. At 1920 × 1080 use 2×. Defaults are unchanged.
 
+From 8.99, [colored vertex caches](scripts/experimental/fluid/README.md) animate per-vertex color and motion together.
+
 Replay a sampled cloth mesh with [vertex caches](docs/physika.md#vertex-replay-878).
 Use `render scene.shape --vertex-cache fabric.json -o replay.html` to save a
 self-contained interactive WebGL preview. A full `--physics` take can also

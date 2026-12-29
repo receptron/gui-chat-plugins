@@ -23,7 +23,7 @@ function fields(
   );
 }
 
-function readFrames(input: unknown) {
+function readFrames(input: unknown, colored: boolean) {
   check(
     Array.isArray(input) && input.length >= 2 && input.length <= 18001,
     "expected 2 to 18001 frames",
@@ -31,7 +31,7 @@ function readFrames(input: unknown) {
   let length = 0,
     previous = 0;
   return input.map((frame: unknown, i) => {
-    fields(frame, "positions time");
+    fields(frame, colored ? "colors positions time" : "positions time");
     const { time, positions } = frame;
     check(
       typeof time === "number" &&
@@ -57,7 +57,18 @@ function readFrames(input: unknown) {
       positions.every((v) => typeof v === "number" && Math.abs(v) <= 1000000),
       "invalid vertex coordinates at frame " + i,
     );
-    return { time, positions: new Float32Array(positions) };
+    let colors: Float32Array | undefined;
+    if (colored) {
+      const rgb = frame.colors;
+      check(
+        Array.isArray(rgb) &&
+          rgb.length === length &&
+          rgb.every((v) => typeof v === "number" && v >= 0 && v <= 1),
+        "expected one linear RGB triple in 0..1 per vertex at frame " + i,
+      );
+      colors = new Float32Array(rgb);
+    }
+    return { time, positions: new Float32Array(positions), colors };
   });
 }
 
@@ -71,7 +82,7 @@ export function createVertexCache(text: string) {
   const input: unknown = JSON.parse(text);
   fields(input, "color frames indices name version");
   const { version, name, color, indices } = input;
-  check(version === 1, "expected version 1");
+  check(version === 1 || version === 2, "expected version 1 or 2");
   check(
     typeof name === "string" && name.trim().length && name.length <= 128,
     "expected a nonblank name of at most 128 characters",
@@ -89,7 +100,7 @@ export function createVertexCache(text: string) {
       indices.length <= 600000,
     "expected 1 to 200000 indexed triangles",
   );
-  const frames = readFrames(input.frames);
+  const frames = readFrames(input.frames, version === 2);
   const first = at(frames, 0);
   const count = first.positions.length / 3;
   check(
@@ -114,12 +125,19 @@ export function createVertexCache(text: string) {
     new Float32Array(first.positions.length),
     3,
   ).setUsage(THREE.DynamicDrawUsage);
+  const rgb = first.colors
+    ? new THREE.BufferAttribute(first.colors.slice(), 3).setUsage(
+        THREE.DynamicDrawUsage,
+      )
+    : undefined;
+  if (rgb) geometry.setAttribute("color", rgb);
   geometry.setAttribute("position", position);
   geometry.setAttribute("normal", normal);
   // This opaque mesh changes independently even if two takes have an
   // identical first pose. NoBlending excludes it from static draw batches.
   const material = new THREE.MeshStandardMaterial({
     color: new THREE.Color().fromArray(color),
+    vertexColors: !!rgb,
     side: THREE.DoubleSide,
     blending: THREE.NoBlending,
   });
@@ -141,15 +159,20 @@ export function createVertexCache(text: string) {
     }
     const a = at(frames, lo),
       b = at(frames, hi);
-    if (t === a.time || t === b.time)
-      position.array.set((t === a.time ? a : b).positions);
-    else {
-      const u = (t - a.time) / (b.time - a.time);
-      for (let i = 0; i < position.array.length; i++)
-        position.array[i] =
-          at(a.positions, i) * (1 - u) + at(b.positions, i) * u;
+    const u = (t - a.time) / (b.time - a.time);
+    function interpolate(
+      attribute: THREE.BufferAttribute,
+      from: Float32Array,
+      to: Float32Array,
+    ) {
+      if (u === 0 || u === 1) attribute.array.set(u === 0 ? from : to);
+      else
+        for (let i = 0; i < from.length; i++)
+          attribute.array[i] = at(from, i) * (1 - u) + at(to, i) * u;
+      attribute.needsUpdate = true;
     }
-    position.needsUpdate = true;
+    interpolate(position, a.positions, b.positions);
+    if (rgb && a.colors && b.colors) interpolate(rgb, a.colors, b.colors);
     geometry.computeVertexNormals();
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();

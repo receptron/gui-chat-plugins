@@ -1,0 +1,51 @@
+// Run with --vertex-cache relief.json.gz. Front is +Z.
+background .002 .004 .012
+camera {
+ position 0 -.42 9.6
+ target 0 0 0
+ fov .165
+}
+light { color .72 .85 1 .65 }
+light {
+ orientation 0 .14 -.17
+ color 1 .87 .67 2
+}
+light {
+ position -1.6 1.5 2
+ color .43 .8 1 3
+ falloff 2 6
+}
+detail 64
+color .025 .045 .08
+metallicity .45
+roughness .3
+cube {
+ position 0 0 -.11
+ size 8.18 4.68 .2
+}
+for side in (-1 1) {
+ for i in 0 to 38 {
+  cube {
+   position (i-19)*.2 2.29*side .008
+   size .009 (.019+.029*(1-min(1 (i%5)))) .01
+   glow .18 .34 .4
+  }
+ }
+}
+cylinder {
+ orientation 0 0 .5
+ position 0 0 .185
+ size 1.28 .39 1.28
+}
+cylinder {
+ orientation 0 0 .5
+ position 0 0 .389
+ size 1.16 .014 1.16
+ glow .22 .51 .55
+}
+cylinder {
+ orientation 0 0 .5
+ position 0 0 .401
+ size 1.13 .013 1.13
+ color .008 .021 .045
+}

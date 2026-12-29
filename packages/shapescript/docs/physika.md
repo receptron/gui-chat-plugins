@@ -147,6 +147,17 @@ to evaluate paths outside the requested interval, including whole-trajectory
 diagnostics. Auto-framing and shadow bounds may change because they use only
 the retained poses. Internal sparse tracks cannot be uploaded or reused as a full take.
 
+## Colored vertex replay (8.99+)
+
+Version 2 uses the version 1 top-level fields. Set `version` to 2 and
+include a flat `colors` array in **every** frame alongside `positions`
+and `time`. Supply one linear RGB triple per vertex in the same order,
+each channel in [0,1]. RGB and positions interpolate together. The
+top-level color multiplies the vertex colors, so use [1,1,1] for neutral
+tint. Lighting still applies. The existing byte and sample limits include
+the color payload within the same file. The
+[fluid demo](../scripts/experimental/fluid/README.md) generates a full example.
+
 ## Vertex replay (8.78+)
 
 Use one fixed triangle mesh with a position for each vertex at each sample.

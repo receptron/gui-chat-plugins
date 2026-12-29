@@ -187,6 +187,11 @@
       "sha256": "ed6a99e4b2d3144ac1f827352a6a6c598d163ebf27593a9d4b6ed45c18cbf98a",
       "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
     },
+    "vfx/PhaseGhost": {
+      "times": [0, 1.3333, 2.6667, 4],
+      "sha256": "e9c5a041f31dfe11829b750030cc966466ada439a7bbbcc7c1e3c208261a5af2",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
     "vfx/PlasmaRing": {
       "times": [0, 1.3333, 2.6667, 4],
       "sha256": "5912977f03c4cb81ad73c91865a071f655d85dbf84ee32996d33d751856b5600",
@@ -230,6 +235,11 @@
     "vfx/Starfall": {
       "times": [0, 0.6667, 1.3333, 2],
       "sha256": "1e7d70ddeaf642a0d5e373d93930677ced54342555deb32867e2b8208147269b",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
+    "vfx/TideLace": {
+      "times": [0, 2, 4, 6],
+      "sha256": "7a84bcc0506955f5e0875b7eafc5f3496ad836ba7e2a586af3bd1ce86cf49115",
       "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
     },
     "vfx/WaterSplash": {

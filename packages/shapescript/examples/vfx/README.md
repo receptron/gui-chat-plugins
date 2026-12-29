@@ -24,6 +24,8 @@ Each file contains one self-contained export and a small showcase. Paste the exp
 | [AmberDust](AmberDust.shape)         | ![Dust](AmberDust.png)                     | 38,000 points. Baked upper rim with mild curl.                                                                     |
 | [FrostRift](FrostRift.shape)         | ![Ice](FrostRift.png)                      | Ice seams on an XZ slab. Frequency, width, seconds and emission.                                                   |
 | [MagmaPulse](MagmaPulse.shape)       | ![Lava](MagmaPulse.png)                    | Glowing veins on rock. Frequency, width, seconds and emission.                                                     |
+| [TideLace](TideLace.shape)           | ![Foam](TideLace.png)                      | XZ beach. Tide amplitude, foam width, seconds and shore Z.                                                         |
+| [PhaseGhost](PhaseGhost.shape)       | ![Hologram](PhaseGhost.png)                | Lines per unit, glitch strength, seconds and emission.                                                             |
 | [OrbitMorph](OrbitMorph.shape)       | ![Helix](OrbitMorph.png)                   | 12,000 points fold into a torus over two seconds and return.                                                       |
 | [CurlStream](CurlStream.shape)       | ![Flow](CurlStream.png)                    | 16,000 points. Adjust amplitude, frequency and speed on curlFlow.                                                  |
 | [ReefLight](ReefLight.shape)         | ![Pool floor](ReefLight.png)               | Simulated light pattern on upward faces. Frequency, width, seconds and emission.                                   |
@@ -37,6 +39,8 @@ Each file contains one self-contained export and a small showcase. Paste the exp
 ```shapescript
 import "snakajima/frost-rift@1.0" as Frost
 import "snakajima/magma-pulse@1.0" as Magma
+import "snakajima/tide-lace@1.0" as Shore
+import "snakajima/phase-ghost@1.0" as Ghost
 import "snakajima/reef-light@1.0" as Caustics
 import "snakajima/pulse-lattice@1.0" as Scan
 import "snakajima/ember-dissolve@1.0" as Burn
