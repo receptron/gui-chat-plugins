@@ -12,7 +12,7 @@ Keep one editable .shape file in the workspace. Prefer the `mulmo3d` CLI whereve
 Choose one presentation tool for the destination, even when both are listed.
 
 - MulmoTerminal Canvas: use the local mulmoterminal_render tool `presentShapeScript` with `title` and either `script` (source) or `path` (existing file). Keep local work local. If unavailable, report the missing render tool and provide the .shape file. Never fall back to remote upload automatically.
-- ChatGPT View: use the Mulmo3D MCP tool `present_shapescript`. Remote draft and upload IDs belong to that service.
+- ChatGPT View: use the Mulmo3D MCP tool `present_shapescript` and its private link when available. Remote draft and upload IDs belong to that service.
 
 ## Get the CLI
 
