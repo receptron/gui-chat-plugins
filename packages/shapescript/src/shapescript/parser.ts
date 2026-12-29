@@ -9057,14 +9057,23 @@ export class Parser {
         const instance = this.parseParticleLines();
         const seen = new Set<string>();
         for (const line of instance) {
-          if (!["position", "delay"].includes(line.name) || seen.has(line.name))
+          if (
+            !["position", "delay", "start", "duration"].includes(line.name) ||
+            seen.has(line.name)
+          )
             throw new ParseError(
-              "Use position and delay at most once in an effect",
+              "Use position, delay, start and duration at most once in an effect",
               line.line,
               1,
             );
           seen.add(line.name);
         }
+        if (seen.has("start") && !seen.has("duration"))
+          throw new ParseError(
+            "An effect start needs a duration",
+            token.line,
+            token.column,
+          );
         for (const emitter of definition.emitters ?? [])
           nodes.push({ ...emitter, instance });
         for (const child of definition.fixtures ?? [])

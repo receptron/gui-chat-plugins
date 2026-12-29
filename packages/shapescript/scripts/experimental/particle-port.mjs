@@ -519,6 +519,7 @@ export function portParticles(scene, { draftOf, renderer }) {
     block.kernel ? [block.kernel] : [],
   );
   const update = () => {
+    for (const { points, mesh } of ported) mesh.visible = points.visible;
     for (const { shared } of ported)
       for (const each of shared)
         if (each.source.version !== each.version) {

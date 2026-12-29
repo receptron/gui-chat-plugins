@@ -22,6 +22,10 @@ for (const name of [
   "Fireflies",
   "EnergyTornado",
   "Starfall",
+  "ChimneySmoke",
+  "MagicCircle",
+  "CherryDrift",
+  "ImpactBloom",
   "EmberBeacon",
   "WaterSplash",
   "LightningBolt",
@@ -38,9 +42,13 @@ for (const name of [
           name,
           name === "EnergyShield"
             ? "material"
-            : ["Starfall", "Whirlpool", "EmberBeacon"].includes(name)
+            : ["Starfall", "Whirlpool", "EmberBeacon", "ImpactBloom"].includes(
+                  name,
+                )
               ? "effect"
-              : "particles",
+              : name === "ChimneySmoke"
+                ? "volume"
+                : "particles",
         ],
       ],
     );

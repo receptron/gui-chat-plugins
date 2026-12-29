@@ -570,7 +570,7 @@ import {
   type YomiPlan,
 } from "./yomiPlan";
 import { Atmosphere } from "./sky";
-import type { VolumeSpec } from "./types";
+import type { VolumeSpec, EffectWindow } from "./types";
 import { volumeSpec } from "./volume";
 import { Survey, surveyMesh } from "./survey";
 import { terrainSurface } from "./terrain";
@@ -839,6 +839,7 @@ export interface ScriptShadowMap {
  *  Lights that are not ambient take the place of a viewer's default lights;
  *  ambient ones are added to whichever lights there are. */
 export interface ScriptLight {
+  window?: EffectWindow;
   kind: "ambient" | "directional" | "point" | "spot" | "area";
   area?: [number, number];
   /** `color`, as written (red, green, blue: 0 to 1). White without one. */
@@ -2887,7 +2888,20 @@ export class Converter {
               },
             }
           : node;
-        return this.onSupport(shape.properties, () => this.convertShape(shape));
+        const object = this.onSupport(shape.properties, () =>
+          this.convertShape(shape),
+        );
+        const window =
+          node.effectInstance &&
+          this.effectSettings(node.effectInstance).window;
+        if (object && window)
+          this.naturalEffects.push({
+            end: window.end,
+            seek(time) {
+              object.visible = time >= window.start && time < window.end;
+            },
+          });
+        return object;
       }
       case "csg":
         return this.convertCSG(node);
@@ -3101,7 +3115,10 @@ export class Converter {
         if (node.effectInstance) {
           const before = this.lights.length;
           this.handleLight(node);
-          if (this.lights.length === before || !this.lights[before]?.range)
+          const light = this.lights[before];
+          const window = this.effectSettings(node.effectInstance).window;
+          if (light && window) light.window = window;
+          if (!light?.range)
             throw Error(
               "Effect light needs a finite range and an available light slot",
             );
@@ -3155,6 +3172,10 @@ export class Converter {
               this.fieldNumbers(...args),
             );
             if (node.kind === "clouds") this.atmosphere ??= new Atmosphere();
+            const window =
+              node.effectInstance &&
+              this.effectSettings(node.effectInstance).window;
+            if (window) spec.window = window;
             this.volumes.push(spec);
           } catch (error) {
             throw Error(
@@ -5862,13 +5883,15 @@ export class Converter {
 
   private readonly compoundSettings = new WeakMap<
     NonNullable<ParticlesNode["instance"]>,
-    { offset: number[]; delay: number }
+    { offset: number[]; delay: number; window?: EffectWindow }
   >();
 
   private effectSettings(instance: ParticlesLine[]) {
     let settings = this.compoundSettings.get(instance);
     if (!settings) {
       settings = { offset: [0, 0, 0], delay: 0 };
+      let start = 0,
+        duration: number | undefined;
       for (const line of instance) {
         const values = line.values.flatMap((v) =>
           this.evaluator.evaluate(v),
@@ -5884,7 +5907,16 @@ export class Converter {
         )
           throw Error("invalid effect " + line.name + " at line " + line.line);
         if (shift) settings.offset = values;
+        else if (line.name === "start") start = values[0] ?? 0;
+        else if (line.name === "duration") duration = values[0];
         else settings.delay = values[0] ?? 0;
+      }
+      if (duration !== undefined) {
+        if (duration <= 0 || start + duration > 100000)
+          throw Error(
+            "Effect duration must be positive and end by 100000 seconds",
+          );
+        settings.window = { start, end: start + duration };
       }
       this.compoundSettings.set(instance, settings);
     }
@@ -5895,7 +5927,7 @@ export class Converter {
         throw Error("translated position exceeds 10000");
       return result;
     };
-    return { delay: settings.delay, translate };
+    return { delay: settings.delay, translate, window: settings.window };
   }
 
   private effectPosition(
@@ -6144,6 +6176,7 @@ export class Converter {
     let delay = 0;
     if (node.instance) {
       const settings = this.effectSettings(node.instance);
+      if (settings.window) draft.window = settings.window;
       delay = settings.delay;
       const translate = settings.translate;
       draft.position = draft.position.map(
@@ -6208,10 +6241,14 @@ export class Converter {
           throw new Error(
             `${where}: the model's particles come to ${total} (\`count\` a \`burst\`), and the most is ${MAX_PARTICLES} — fewer, or fewer bursts`,
           );
-        const late = seconds.filter(
-          (time) => duration > 0 && time > duration + 1e-9,
+        const late = seconds.filter((time) =>
+          draft.window
+            ? time >= draft.window.end - draft.window.start
+            : duration > 0 && time > duration + 1e-9,
         );
-        if (late.length > 0)
+        if (late.length && draft.window)
+          this.warn(where + ": a burst is outside the effect duration");
+        else if (late.length > 0)
           this.warn(
             `${where}: its burst at ${readable(late[0] ?? 0)} s is after the motion ends at ${readable(duration)} s, and is never seen`,
           );
@@ -13920,7 +13957,14 @@ export class Converter {
     const titlesEnd = Math.max(
       this.imprintEnd,
       ...this.contactJobs.map((job) => job.duration),
-      this.volumes.reduce((end, v) => Math.max(end, v.duration), 0),
+      this.volumes.reduce(
+        (end, v) => Math.max(end, v.window?.end ?? v.duration),
+        0,
+      ),
+      this.particleDrafts.reduce(
+        (end, p) => Math.max(end, p.draft.window?.end ?? 0),
+        0,
+      ),
       ...this.overlays.map(overlayEnd),
       ...this.swarms.map(({ info }) => info.duration),
     );

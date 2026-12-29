@@ -51,6 +51,7 @@ import {
 
 // Reuse the seeded CPU scaffold and noise atlas. March in world units,
 // stopping at the opaque depth reconstructed with WebGPU's [0,1] NDC.
+import { volumeClock } from "../../src/display/volumeTime.ts";
 import { densityWGSL } from "./wgsl-shade.mjs";
 import { densityInfo } from "../../src/shapescript/glsl.ts";
 import { volumeNoise } from "./volume-noise.mjs";
@@ -113,7 +114,7 @@ fn marchCloud(uv:vec2f, sceneDepth:${depthType}, inv:mat4x4f, eye:mat4x4f, clip:
  var idx=0;
  ${each(
    (v) => `
- let hit@=boxInterval(origin-centre@,ray,extent@,nearDist,far);
+ let hit@=select(vec2f(0.),boxInterval(origin-centre@,ray,extent@,nearDist,far),t@>=0.);
  edges[idx]=hit@.x; edges[idx+1]=hit@.y; idx+=2;
  let mu@=dot(ray,sun@);
  let phase@=min(7.,.23*(1.-g@*g@)/pow(max(.001,1.+g@*g@-2.*g@*mu@),1.5));
@@ -122,7 +123,7 @@ fn marchCloud(uv:vec2f, sceneDepth:${depthType}, inv:mat4x4f, eye:mat4x4f, clip:
    v.glsl
      ? ""
      : `
- if(detail@.z==0. && depth<1. && sun@.y>0.){
+ if(t@>=0. && detail@.z==0. && depth<1. && sun@.y>0.){
   let point=origin+ray*far-centre@;
   let h=boxInterval(point,sun@,extent@,0.,1.e9);
   if(h.y>h.x){
@@ -352,7 +353,7 @@ export function portVolumes(renderer, scene, specs, gap, notice = gap) {
       field.dispose();
     }
     const form = texture3D(maps?.field ?? field),
-      clock = uniform(0);
+      clock = uniform(volumeClock(v, 0));
     layers.push({
       clock,
       field: maps?.field ?? field,
@@ -432,6 +433,13 @@ export function portVolumes(renderer, scene, specs, gap, notice = gap) {
     mesh.position.divideScalar(batch.length);
     mesh.frustumCulled = false;
     mesh.renderOrder = 999;
+    if (batch.some(({ v }) => v.window)) {
+      const sync = () => {
+        mesh.visible = batch.some(({ clock }) => clock.value >= 0);
+      };
+      sync();
+      updates.push(sync);
+    }
     scene.add(mesh);
     meshes.push(mesh);
   }
@@ -447,9 +455,8 @@ export function portVolumes(renderer, scene, specs, gap, notice = gap) {
       else entry.value.set(0, 0, 0, 0);
     },
     seek(time, camera) {
+      for (const { clock, v } of layers) clock.value = volumeClock(v, time);
       for (const update of updates) update(scene, camera);
-      for (const { clock, v } of layers)
-        clock.value = Math.min(time, v.duration);
     },
     dispose() {
       for (const mesh of meshes) {

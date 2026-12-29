@@ -1912,7 +1912,13 @@ export type CloudForm =
   | "stratocumulus"
   | "supercell"
   | "sea";
+/** Scene seconds, start inclusive and end exclusive. */
+export interface EffectWindow {
+  start: number;
+  end: number;
+}
 export interface VolumeSpec {
+  window?: EffectWindow;
   type: CloudForm | "fog" | "smoke" | "steam";
   quality: "low" | "medium" | "high" | "cinematic";
   position: Vector3;

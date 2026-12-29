@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.95.0
+
+Time a compound effect with start and duration, including the result of
+impactTime. See [ImpactBloom](examples/vfx/ImpactBloom.shape). Add three
+public presets and a standalone [WebGPU flow experiment](scripts/experimental/fluid/README.md).
+
 ## 8.94.0
 
 Place simple geometry, finite-range point lights and volumes alongside

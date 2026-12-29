@@ -36,6 +36,7 @@ type V3 = [number, number, number];
 
 /** A `particles` block, its numbers read. Times are seconds. */
 export interface ParticlesDraft extends GlowOptions {
+  window?: import("./types").EffectWindow;
   kind: ParticleKind;
   line?: number;
   seed: number;
@@ -70,6 +71,7 @@ export interface ParticlesDraft extends GlowOptions {
 
 /** What a block came to, for the report and the tools. */
 export interface ScriptParticles {
+  window?: import("./types").EffectWindow;
   kind: ParticleKind;
   line?: number;
   count: number;
@@ -446,20 +448,32 @@ export function setParticles(
     object,
     end: Math.max(
       0,
-      ...drafts.map(({ bursts, life }) => (bursts.at(-1) ?? 0) + life),
+      ...drafts.map(
+        ({ bursts, life, window }) =>
+          window?.end ?? (bursts.at(-1) ?? 0) + life,
+      ),
     ),
     info: drafts.map((draft, index) => ({
       kind: draft.kind,
       ...(draft.line === undefined ? {} : { line: draft.line }),
       count: draft.count,
-      bursts: draft.bursts,
+      bursts: draft.window
+        ? draft.bursts.map((t) => t + (draft.window?.start ?? 0))
+        : draft.bursts,
+      ...(draft.window ? { window: draft.window } : {}),
       seed: draft.seed,
       life: draft.life,
       instances: blocks[index]?.count ?? 0,
       ...(draft.rate ? { rate: draft.rate } : {}),
     })),
     seek(time, duration) {
-      for (const block of blocks) block.seek(time, duration);
+      blocks.forEach((block, index) => {
+        const window = drafts[index]?.window;
+        if (!window) return block.seek(time, duration);
+        block.mesh.visible = time >= window.start && time < window.end;
+        if (block.mesh.visible)
+          block.seek(time - window.start, window.end - window.start);
+      });
     },
   };
   FIELDS.set(model, field);

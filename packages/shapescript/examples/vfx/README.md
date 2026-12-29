@@ -16,10 +16,17 @@ Each file contains one self-contained export and a small showcase. Paste the exp
 | [LightningBolt](LightningBolt.shape) | ![Lightning](LightningBolt.png)            | 7,200 particles. Each 0.34 s pulse starts at burst. Position anchors the foot.                                     |
 | [WaterSplash](WaterSplash.shape)     | ![Water crown](WaterSplash.png)            | 7,200 particles. Align a separate water stamp with the burst at 0.18 s.                                            |
 | [EmberBeacon](EmberBeacon.shape)     | ![Signal lights](EmberBeacon.png)          | Each instance has four primitives, one point light, smoke and 520 sparks.                                          |
+| [ChimneySmoke](ChimneySmoke.shape)   | ![Smoke](ChimneySmoke.png)                 | Local density function. Place the centre two units above the outlet.                                               |
+| [CherryDrift](CherryDrift.shape)     | ![Petal shower](CherryDrift.png)           | 440 tumbling confetti flakes approximate petals.                                                                   |
+| [MagicCircle](MagicCircle.shape)     | ![Gold sigil](MagicCircle.png)             | Five layers of 6,000 points. Keep the full count.                                                                  |
+| [ImpactBloom](ImpactBloom.shape)     | ![Collision](ImpactBloom.png)              | Collision-triggered sparks with a point light, bright core and smoke.                                              |
 
 ## Published parts
 
 ```shapescript
+import "snakajima/chimney-smoke@1.0" as Plume
+import "snakajima/cherry-drift@1.0" as Petals
+import "snakajima/magic-circle@1.0" as Sigil
 import "snakajima/lightning-bolt@1.0" as LightningBolt
 import "snakajima/camp-fire@1.0" as CampFire
 import "snakajima/water-splash@1.0" as WaterSplash
@@ -55,6 +62,25 @@ bursts only. Each component header and field uses the same definition budget.
 Explicit lights count toward the scene light limit. Set the host lighting
 explicitly to avoid relying on the default lights. Geometry can affect camera
 framing, so supply a camera when composing a shot.
+
+### Timed instances (8.95)
+
+```shapescript
+effect ImpactBloom {
+ position -.12 0 0
+ start impactTime("orb" "wall")
+ duration 1.2
+}
+```
+
+Declare physics before this call. A missing impact raises an error.
+Position sets the contact site independently of the trigger. A numeric start
+also works. Duration alone starts at zero. The active interval includes its
+start and excludes its end. Particle and volume clocks start at zero there.
+Delay offsets bursts inside this interval. The floor stays in world coordinates.
+An effect can extend the timeline past the last motion key. Its geometry
+stays allocated while hidden. The authored light still occupies one light slot.
+Without duration, omit start and use the original whole-scene behaviour.
 
 ## Place and customize
 

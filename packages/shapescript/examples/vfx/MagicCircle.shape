@@ -1,0 +1,27 @@
+// Five layers of 6000 points. XY sigil, +Z face. Keep the count fixed.
+export define MagicCircle particles glow {
+ count 30000
+ life 8
+ seed 376
+ scale .016 .026
+ area .002 .002 .002
+ brightness .41 1.12
+ color 1 .48 .05
+ color .95 .28 .024
+ color 1 .79 .37
+ motion position (1-min(1 abs(floor(i/6000)-0)))*(.47+.06*floor(i/1500)+.83*floor(i/3000))*cos(i*pi/750)+(1-min(1 abs(floor(i/6000)-1)))*(.99/cos(((i%1500)/1500*6%1-.5)*pi/3))*cos(i*pi/750+floor(i/1500)*pi/12+time*pi/4)+(1-min(1 abs(floor(i/6000)-2)))*(1.57+.068*cos(i*pi/125)+.023*cos(i*pi/25))*cos(floor(i/250)*pi/12+.042*sin(i*pi/125)-.015*sin(i*pi/25)+time*pi/8)+(1-min(1 abs(floor(i/6000)-3)))*(.42+(.48+.032*sin(time*pi))*cos(i*pi/250))*cos(i*pi/3000-time*pi/4)+(1-min(1 abs(floor(i/6000)-4)))*(1.275+.09*cos(i*pi/50))*cos(floor(i/100)*pi/30+.028*sin(i*pi/50)+time*pi/4) (1-min(1 abs(floor(i/6000)-0)))*(.47+.06*floor(i/1500)+.83*floor(i/3000))*sin(i*pi/750)+(1-min(1 abs(floor(i/6000)-1)))*(.99/cos(((i%1500)/1500*6%1-.5)*pi/3))*sin(i*pi/750+floor(i/1500)*pi/12+time*pi/4)+(1-min(1 abs(floor(i/6000)-2)))*(1.57+.068*cos(i*pi/125)+.023*cos(i*pi/25))*sin(floor(i/250)*pi/12+.042*sin(i*pi/125)-.015*sin(i*pi/25)+time*pi/8)+(1-min(1 abs(floor(i/6000)-3)))*(.42+(.48+.032*sin(time*pi))*cos(i*pi/250))*sin(i*pi/3000-time*pi/4)+(1-min(1 abs(floor(i/6000)-4)))*(1.275+.09*cos(i*pi/50))*sin(floor(i/100)*pi/30+.028*sin(i*pi/50)+time*pi/4) 0
+}
+background .007 .003 .018
+camera {
+ position 0 0 7.5
+ target 0 0 0
+ fov .156
+}
+postprocess {
+ tone aces
+ bloom .62
+ threshold .56
+ radius .46
+ samples 4
+}
+particles MagicCircle {}
