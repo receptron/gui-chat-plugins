@@ -598,6 +598,38 @@ describe("a material's shader with the passes", () => {
 });
 
 describe("render with --evidence", () => {
+  it("exports a portable visibility report without additional renders", async () => {
+    const calls: Call[] = [];
+    const args = [
+      "render",
+      "scene.shape",
+      "--times",
+      "1,0,1",
+      "--evidence",
+      "--preview",
+      "review.html",
+      "-o",
+      "shots",
+    ];
+    const result = await cli(args, { frames: fakeFrames(calls) });
+    assert.equal(result.code, 0, result.err);
+    assert.equal(calls.length, 6);
+    const html = read("review.html");
+    assert.match(html, /data:image\/png;base64/);
+    assert.match(html, /"repeat":true/);
+    assert.equal(html.split('"image":').length, 4);
+    const again = await cli([...args.slice(0, -1), "other"], {
+      frames: fakeFrames(calls),
+    });
+    assert.notEqual(again.code, 0);
+    assert.equal(calls.length, 6);
+    assert.equal(read("review.html"), html);
+    assert.throws(
+      () => parseArgs(args.filter((s) => s !== "--evidence")),
+      /needs --evidence/,
+    );
+  });
+
   it("pairs each image and inspection at the requested time, including reverse seeks", async () => {
     const calls: Call[] = [];
     const result = await cli(

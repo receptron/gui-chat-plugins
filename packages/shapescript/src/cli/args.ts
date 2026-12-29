@@ -292,6 +292,7 @@ Options:
   -o, --output <path>  Where to write. An existing file is never overwritten.
   --meter              benchmark only. Measure brightness without overlays. Includes profiling.
   --profile            benchmark only. Capture browser CPU phases and GPU time when available.
+  --preview FILE.html  With render --evidence, inspect object bounds and occlusion offline.
   --evidence           Save matching frame.json beside each WebGL colour PNG with camera, object IDs, bounds and visibility.
                        With --times, compare visibility changes and PNG equality at repeated times.
   --supersample 2|4    Draw render/movie at 2× or 4× per axis then reduce to output size (16 MiPixel limit).
@@ -404,7 +405,7 @@ const VALUED: Record<string, readonly Command[]> = {
   current: ["bake-physics"],
   vortex: ["bake-physics"],
   "ball-density": ["bake-physics"],
-  preview: ["bake-physics", "benchmark"],
+  preview: ["bake-physics", "benchmark", "render"],
   "vertex-cache": [
     "check",
     "render",
@@ -824,6 +825,8 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
   if (preview !== undefined) {
     if (!/\.html$/i.test(preview))
       throw new UsageError("--preview needs an .html file");
+    if (command === "render" && !options.evidence)
+      throw new UsageError("render --preview needs --evidence");
     options.preview = preview;
     if (command === "benchmark") options.profile = true;
   }

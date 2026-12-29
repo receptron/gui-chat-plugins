@@ -128,3 +128,40 @@ it("counts shader submissions on their own frame and restores the original calls
   recorder.dispose();
   assert.equal(gl.compileShader, compile);
 });
+
+it("ranks warm phases, links repeated times by sample and excludes missing GPU measurements", () => {
+  const report = profileReport(
+    "scene",
+    10,
+    10,
+    {
+      startupMs: 0,
+      firstFrameMs: 0,
+      frameMs: 0,
+      slowestFrameMs: 0,
+      frames: [],
+      closeMs: 0,
+    },
+    [100, 0, 6, 0, 6].map((volume, i) => ({
+      requestedTime: 3,
+      gpuMs: [99, null, 1, 3, null][i] ?? null,
+      cpuMs: {
+        pose: 0,
+        scene: 1,
+        shadows: 0,
+        secondaryViews: 0,
+        volume,
+        finish: 0,
+        readbackAndPng: 0,
+      },
+    })),
+  );
+  assert.match(report, /GPU median 2.00 ms · 2\/4 measured/);
+  assert.match(
+    report,
+    /Volumes<\/th><td>75.0%<\/td><td>3.00 ms<\/td><td>6.00 ms<\/td><td><a href="#sample-2">#2 · 3 s/,
+  );
+  assert.match(report, /<details id="sample-2"/);
+  assert.ok(report.indexOf("Volumes") < report.indexOf("Scene"));
+  assert.doesNotMatch(report, /NaN|Infinity/);
+});

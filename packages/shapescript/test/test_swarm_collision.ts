@@ -59,3 +59,52 @@ it("supports bounded static swarm colliders and rejects invalid or blocked spawn
   ])
     assert.throws(() => run(line), /collider|free place/);
 });
+
+it("sweeps a moving sphere past a resting member and restores it at the saved time", () => {
+  const moving: SwarmOptions = {
+    ...options,
+    behavior: { ...options.behavior, accelerate: () => [0, 0, 0] },
+    colliders: [[-0.5, 0, 0, 0.01, 0, 60, 0, 0]],
+  };
+  const s = createSwarm(moving);
+  const first = s.sample(1 / 60);
+  assert.ok(Math.abs(Number(first.position[0]) - 0.51) < 1e-7);
+  assert.equal(first.velocity[0], 60);
+  assert.equal(first.distance[0], first.position[0]);
+  const later = s.sample(2.5);
+  const saved = s.save();
+  assert.deepEqual(createSwarm(moving, saved).sample(2.5), later);
+  assert.deepEqual(s.sample(1 / 60), first);
+  assert.deepEqual(s.sample(2.5), later);
+  assert.throws(
+    () =>
+      createSwarm(
+        { ...moving, colliders: [[-0.5, 0, 0, 0.01, 0, 59, 0, 0]] },
+        saved,
+      ),
+    /checkpoint/,
+  );
+  assert.throws(
+    () =>
+      createSwarm({
+        ...moving,
+        colliders: [
+          [-0.5, 0, 0, 0.01, 0, 60, 0, 0],
+          [0.25, 0, 0, 0.01, 0],
+        ],
+      }).sample(1 / 60),
+    /conflicting/,
+  );
+});
+
+it("supports constant local velocities and validates their components and speed", () => {
+  const run = (tail: string) =>
+    sceneOf(
+      "define Dart { cube {} }\nswarm Flight {\n model Dart\n collider 5 0 0 1 1 " +
+        tail +
+        "\n}",
+    );
+  run("-1 0 0");
+  for (const tail of ["1", "1 0", "1 0 0 0", "2 1 0"])
+    assert.throws(() => run(tail), /collider/);
+});

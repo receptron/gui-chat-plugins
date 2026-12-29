@@ -1,3 +1,4 @@
+import { evidencePage } from "./evidencePage";
 import { tileDiff } from "./tileDiff";
 import { readVertexCache, vertexPack } from "./vertexPack";
 import { createVertexCache } from "./vertexCache";
@@ -668,6 +669,23 @@ async function render(
     return { png, note: depth ? `\tdepth ${depth[0]}..${depth[1]}` : "" };
   };
   const compareEvidence = frameEvidence();
+  const preview = options.preview ? evidencePage() : undefined;
+  if (options.preview) {
+    const target = path.resolve(deps.cwd, options.preview);
+    if (target === out) throw new CliError("Choose a separate --preview file");
+    await refuseExisting(target, options.preview);
+  }
+  const finish = async () => {
+    if (preview && options.preview) {
+      await writeNew(
+        path.resolve(deps.cwd, options.preview),
+        options.preview,
+        preview.html(),
+      );
+      deps.stdout(options.preview + "\n");
+    }
+    return 0;
+  };
   const sidecar = (file: string) => file.slice(0, -4) + ".json";
   const preflight = async (file: string, label: string) => {
     await refuseExisting(file, label);
@@ -695,6 +713,7 @@ async function render(
         ...compareEvidence(inspection, time, image, pngSha256),
         ...inspection,
       };
+      preview?.add(record, png);
       await writeNew(
         sidecar(file),
         sidecar(label),
@@ -712,7 +731,7 @@ async function render(
       ({ note } = frame);
     });
     deps.stdout(`${shown}${note}\n`);
-    return 0;
+    return finish();
   }
   const { times } = options;
   const files = times.map(
@@ -736,7 +755,7 @@ async function render(
       deps.stdout(`${path.join(shown, file)}\t${times[index]}${note}\n`);
     }
   });
-  return 0;
+  return finish();
 }
 
 function viewsOf(views: FrameViews | undefined): FrameViews {

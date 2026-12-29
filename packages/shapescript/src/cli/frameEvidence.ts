@@ -1,6 +1,6 @@
 import type { Inspection, InspectedObject } from "./passData";
 
-function state(obj: InspectedObject) {
+export function visibilityState(obj: InspectedObject) {
   if (obj.visible) return "visible";
   if (!obj.drawables) return "no-drawables";
   if (obj.outsideFrustum) return "outside-frustum";
@@ -34,8 +34,8 @@ export function frameEvidence() {
         old.name !== obj.name
       )
         continue;
-      const from = state(old),
-        to = state(obj);
+      const from = visibilityState(old),
+        to = visibilityState(obj);
       if (from !== to)
         changes.push({
           id: obj.id,

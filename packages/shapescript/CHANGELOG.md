@@ -1,5 +1,12 @@
 # Changelog
 
+## 8.86.0
+
+Track visible pixels and foreground obstructions in a standalone
+[render report](docs/tiles.md). Benchmark reports rank CPU phases after
+warmup and link to their slowest frames. [Swarm obstacles](docs/swarm-steering.md)
+can move at a constant velocity.
+
 ## 8.85.0
 
 Embed a precomputed [impostor atlas](docs/nursery.md) in a reusable model

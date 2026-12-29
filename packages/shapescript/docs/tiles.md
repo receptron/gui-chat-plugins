@@ -219,3 +219,20 @@ be a parent whose named children own the pixels. Zero pixels with insufficient
 evidence are marked inconclusive. At a repeated time, `repeat.identicalPng`
 compares PNG bytes to the first request at that time, even after a rewind.
 No extra frames are drawn for the comparison.
+
+## Inspect visibility offline
+
+```sh
+mulmo3d render street.shape --times 0,0.5,1,0 --evidence --preview visibility.html -o shots
+```
+
+Open the HTML offline and choose a named object. Step through the frames in
+request order to compare its visible pixel count. A green outline encloses
+visible pixels. When the object is fully occluded, an orange point identifies
+a sampled foreground object if the probe found one. Returning to a requested
+time shows whether the original PNG bytes matched. The overlays live in the
+page and leave the PNGs and JSON unchanged.
+
+The optional report embeds up to 64 MiB of encoded images and object data.
+Use smaller frames or omit `--preview` for long runs. It uses the existing
+WebGL inspection passes and adds no renders.

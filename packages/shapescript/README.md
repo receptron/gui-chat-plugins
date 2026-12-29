@@ -6395,6 +6395,10 @@ mulmo3d benchmark scene.shape --times 0,1,2 --preview timing.html
 ```
 
 Profiling is opt-in. The HTML option enables profiling and writes a self-contained report.
+After the first draw, the report ranks phases by their share of total CPU wall time.
+Compare each median with its peak and follow the peak link to the first sample with
+that cost. Sample numbers distinguish repeated times. The GPU median uses only
+successful measurements. The report shows how many samples contributed to it.
 Expand a frame to see the CPU wall times inside Chromium. The first frame includes shader
 setup during drawing. The other frames use a shared bar scale. In JSON, `drawing.profile`
 holds the first frame and up to 64 samples. Scene submission excludes nested shadow draws

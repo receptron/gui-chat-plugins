@@ -7633,11 +7633,14 @@ export class Parser {
       if (known === "collider") {
         const args: Expression[] = [];
         this.withValueList(true, () => {
-          while (onLine(token) && args.length < 5 && this.startsValue())
+          while (onLine(token) && args.length < 8 && this.startsValue())
             args.push(this.parseExpression());
         });
-        if (args.length !== 5 || onLine(token))
-          throw refuse("collider expects x y z radius bounce", token);
+        if ((args.length !== 5 && args.length !== 8) || onLine(token))
+          throw refuse(
+            "collider expects x y z radius bounce [vx vy vz]",
+            token,
+          );
         const list = (node.colliders ??= []);
         if (list.length >= 8)
           throw refuse("At most 8 collider lines per swarm", token);

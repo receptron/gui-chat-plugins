@@ -55,8 +55,26 @@ retains tangential motion and reverses the inward normal component multiplied
 by bounce (0 to slide, 1 for full rebound). Travel after contact resumes on
 the next step. Tail phase uses distance actually travelled. Changing the
 colliders invalidates previous checkpoints. Members still use flocking
-forces for mutual spacing. Solid contacts between members and moving
-obstacles are outside this mode.
+forces for mutual spacing. Solid contacts between members are outside this mode.
+
+### Moving boundaries
+
+From 8.86, append all three velocity components in local metres per second.
+For example, replace the collider above with the following line to start at
+X = 3 and travel toward the origin at 0.5 m/s.
+
+```shapescript
+collider 3 0 0 1.1 .2 -.5 0 0
+```
+
+The velocity magnitude must fit the swarm speed limit (2 m/s in ShapeScript).
+The sphere's centre follows its initial position plus velocity times simulation
+time. Match the motion of any visible model and steering target separately.
+Contact and bounce use the member's velocity relative to the obstacle. After
+the first impact the member travels with the sphere for the rest of the step,
+then resumes with the resulting velocity capped at the speed limit. If a
+second obstacle blocks that path the simulation reports conflicting contacts.
+Adjust the sphere paths or clearance to avoid squeezing members.
 
 ## Track another swarm
 
