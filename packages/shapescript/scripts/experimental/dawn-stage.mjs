@@ -1,3 +1,4 @@
+import { prepareProbes } from "./probe-port.mjs";
 import { prepareSnow } from "./snow-port.mjs";
 import { prepareTurf } from "./turf-port.mjs";
 import { prepareNoise } from "./noise-port.mjs";
@@ -167,6 +168,9 @@ export async function openStage({
     const supported = [
       "tone",
       "exposure",
+      "ao",
+      "bounce",
+      "reach",
       "bloom",
       "threshold",
       "radius",
@@ -280,6 +284,7 @@ export async function openStage({
         if (one.isNodeMaterial) continue;
         try {
           if (
+            prepareProbes(one) ||
             prepareSurvey(object, one, gap) ||
             prepareTurf(object, one, gap) ||
             prepareWind(object, one, notice) ||

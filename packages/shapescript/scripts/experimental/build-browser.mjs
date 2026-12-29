@@ -3,7 +3,7 @@ import { build } from "esbuild";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { createHash } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { dawnPlugins } from "./dawn-plugin.mjs";
 const root = resolve(import.meta.dirname, "../..");
 if (!process.argv[2]) throw Error("Supply a static asset directory");
@@ -32,5 +32,6 @@ const name =
   "view-" +
   createHash("sha256").update(data).digest("hex").slice(0, 16) +
   ".mjs";
+mkdirSync(process.argv[2], { recursive: true });
 writeFileSync(resolve(process.argv[2], name), data);
 console.log(name);

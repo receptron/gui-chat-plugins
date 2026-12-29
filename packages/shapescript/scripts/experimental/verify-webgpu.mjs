@@ -12,6 +12,10 @@ const root = resolve(directory);
 mkdirSync(root);
 const cases = {
   coast33: [],
+  ao: [],
+  probes: [],
+  anisotropy: [],
+  gust: [],
   wind: [],
   stripes: [],
   surface: [],
@@ -104,7 +108,16 @@ for (const [name, flags] of Object.entries(cases)) {
         throw Error("height shading diverges from WebGL (MAE > 1)");
       if (!entry.seeks) throw Error("0 → 1 → 0 differs");
       if (
-        ["wind", "stripes", "surface", "cloud", "focus"].includes(name) &&
+        [
+          "gust",
+          "ao",
+          "anisotropy",
+          "wind",
+          "stripes",
+          "surface",
+          "cloud",
+          "focus",
+        ].includes(name) &&
         !entry.moves
       )
         throw Error("unexpected still image");

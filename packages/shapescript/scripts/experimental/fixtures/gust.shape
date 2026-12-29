@@ -1,0 +1,113 @@
+// Three kinds of vegetation share a six-second front travelling along +X.
+background .56 .77 .94
+camera {
+ position 4 4 9
+ target 0 1 0
+ fov .26
+}
+light { color 1 1 1 .72 }
+light {
+ orientation 0 .15 .32
+ color 1 .91 .75 2
+}
+export define Rice material {
+ color .24 .31 .08
+ scatter {
+  density 45
+  seed 42
+  group {
+   cone {
+    color .39 .54 .08
+    position 0 .36 0
+    size .095 .72 .095
+   }
+   sphere {
+    color .91 .71 .21
+    position 0 .7 0
+    size .055 .19 .055
+   }
+  }
+ }
+}
+export define Bamboo material {
+ color .08 .14 .03
+ scatter {
+  density 3
+  seed 12
+  group {
+   cylinder {
+    color .18 .32 .04
+    position 0 1.6 0
+    size .08 3.2 .08
+   }
+    sphere {
+     color .23 .44 .065
+     position 0 2.0 0
+     orientation 0 0.0 .11
+     size .77 .12 .23
+    }
+    sphere {
+     color .23 .44 .065
+     position 0 2.3 0
+     orientation 0 0.67 .11
+     size .77 .12 .23
+    }
+    sphere {
+     color .23 .44 .065
+     position 0 2.6 0
+     orientation 0 1.34 .11
+     size .77 .12 .23
+    }
+    sphere {
+     color .23 .44 .065
+     position 0 2.9 0
+     orientation 0 2.0100000000000002 .11
+     size .77 .12 .23
+    }
+    sphere {
+     color .23 .44 .065
+     position 0 3.2 0
+     orientation 0 2.68 .11
+     size .77 .12 .23
+    }
+  }
+ }
+}
+tree {
+ position -3 0 -1.5
+ type birch
+ height 3
+ wind 1
+ gust 1
+ period 6
+ duration 6
+}
+grass {
+ position -3 0 -1.5
+ size 2 3
+ count 1500
+ wind .9
+ gust 1
+ period 6
+ duration 6
+}
+cube {
+ position 0 -.05 1.5
+ size 8 .1 3
+ material Rice
+ wind {
+  amplitude .28
+  gust 1
+  period 6
+ }
+}
+cube {
+ position 1 -.05 -1.5
+ size 6 .1 3
+ material Bamboo
+ wind {
+  amplitude .55
+  gust 1
+  period 6
+ }
+}

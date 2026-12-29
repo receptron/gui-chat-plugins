@@ -68,3 +68,14 @@ it("snapshots Surface inputs and computed channels before the cached program run
   assert.deepEqual(first.return, [0.5, 0.5, 0, 5, 4, 3, 2, 0.5, 0.5, 0.5]);
   assert.deepEqual(trace.return, [0, 1, 0, 5, 4, 3, 2, 1, 1, 1]);
 });
+
+it("uses a head-on view for baking, with independent grazing probes", () => {
+  const shader =
+    "vec3 shade(vec3 p,vec3 n,vec3 base,vec4 params,float time,vec3 viewDir){return base*abs(dot(n,viewDir));}";
+  const args = [shader, [], [0, 1, 0], [1, 0.5, 0], [], 0] as const;
+  assert.deepEqual(
+    evaluateShade(...args, [], undefined, 0, [1, 0, 0]).color,
+    [0, 0, 0],
+  );
+  assert.deepEqual(evaluateShade(...args).color, [1, 0.5, 0]);
+});

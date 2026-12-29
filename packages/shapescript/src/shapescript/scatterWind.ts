@@ -6,6 +6,7 @@ export type ScatterWind = {
   period: number;
   wavelength: number;
   stiffness: number;
+  gust?: number;
   /** Validated vertex program from the ShapeScript GLSL checker. */
   deform?: string;
   params?: [number, number, number, number];
@@ -50,14 +51,28 @@ mat4 groveWorld = modelMatrix;
 vec3 groveRoot = (groveWorld * vec4(groveOrigin, 1.0)).xyz;
 `;
 
-const bend = `
+// Analytical equivalent of vegetation.ts's sampled root field. Evaluate
+// only on opted-in programs, including their depth and distance passes.
+const gustWave = `
+  vec3 side = vec3(-groveDirection.z, 0., groveDirection.x);
+  float z = dot(groveRoot, side);
+  float phase = grovePhase * 6.28318530718 + .52 * sin(.91 * z)
+      + .28 * sin(1.7 * z + .55 * dot(groveRoot, groveDirection));
+  float front = pow(max(0., .5 + .5 * cos(phase)), 5.);
+  float speed = .88 * (.14 + .92 * front + .07 * sin(4. * phase + 2. * z));
+  vec3 flow = normalize(groveDirection + side * (.35 * sin(2. * phase + z))) * speed;
+  sway = mix(sway, flow, groveGust);
+`;
+
+const bend = (gust: boolean) => `
 float grovePhase = fract(groveTime / groveBend.y) - dot(groveRoot, groveDirection) / groveBend.z;
 float groveH = clamp(dot(groveHeight, vec4(position, 1.0)), 0.0, 1.0);
 vec3 groveOffset = vec3(0.0);
 if (groveH > 0.0 && determinant(mat3(groveWorld)) != 0.0) {
-  float wave = sin(6.28318530718 * grovePhase);
-  groveOffset = inverse(mat3(groveWorld)) * groveDirection
-              * (groveBend.x * wave * pow(groveH, groveBend.w));
+  vec3 sway = groveDirection * sin(6.28318530718 * grovePhase);
+  ${gust ? gustWave : ""}
+  groveOffset = inverse(mat3(groveWorld)) * sway
+              * (groveBend.x * pow(groveH, groveBend.w));
 }
 `;
 
@@ -147,7 +162,8 @@ function wrap(
   const filter =
     screenLod && lit && original instanceof THREE.MeshStandardMaterial;
   const material = original.clone();
-  const key = original.customProgramCacheKey();
+  const gust = !!uniforms.groveGust;
+  const key = original.customProgramCacheKey() + (gust ? ":gust-1" : "");
   material.customProgramCacheKey = () =>
     key + (filter ? ":scatter-canopy-1:" : ":scatter-wind-2:") + (deform ?? "");
   material.onBeforeCompile = (shader, renderer) => {
@@ -155,13 +171,16 @@ function wrap(
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader =
       header +
+      (gust ? "uniform float groveGust;\n" : "") +
       (deform
         ? "uniform vec4 groveParams;\n" + deform + "\n" + boundedOffset
         : "") +
       shader.vertexShader
         .replace(
           "void main() {",
-          "void main() {\n" + placement + (deform ? deformVertex(lit) : bend),
+          "void main() {\n" +
+            placement +
+            (deform ? deformVertex(lit) : bend(gust)),
         )
         .replace(
           "#include <begin_vertex>",
@@ -212,6 +231,7 @@ export function createScatterWind(
 ) {
   const height = new THREE.Box3().setFromObject(source).max.y;
   const common = {
+    ...(wind.gust ? { groveGust: { value: wind.gust } } : {}),
     groveDirection: { value: new THREE.Vector3(...wind.direction).normalize() },
     groveBend: {
       value: new THREE.Vector4(

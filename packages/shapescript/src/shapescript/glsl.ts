@@ -114,6 +114,7 @@ export type GlslMode = 3 | 4 | 5;
 /** What `glslInfo` answers of a validated function. */
 export interface GlslInfo {
   stock?: true;
+  viewDir?: true;
   /** `glslMode`'s answer. */
   mode: GlslMode;
   surface?: true;
@@ -476,6 +477,10 @@ function read(
       ", float seed".split(" ").forEach(expect);
       names.set("seed", [1, "seed", 3, 0]);
       arity = 6;
+    } else if (!entry && gives === "vec3" && peek() === ",") {
+      tokenize(", vec3 viewDir").forEach(expect);
+      names.set("viewDir", [3, "viewDir", 3, 0]);
+      arity = 6;
     } else if (surface && peek() === "," && tokens[at + 1] === "vec4") {
       tokenize(", vec4 stock").forEach(expect);
       names.set("stock", [4, "stock", 3, 0]);
@@ -494,9 +499,11 @@ function read(
   if (density && !extendedDensity) arity = 3;
   const inputs = names.size;
   const usesStock = names.has("stock");
+  const viewDir = names.has("viewDir");
   const head =
     (extendedDensity ? ", vec3 uvw, vec3 size" : "") +
     (names.has("params") ? ", vec4 params, float time" : "") +
+    (viewDir ? ", vec3 viewDir" : "") +
     (names.has("stock") ? ", vec4 stock" : "") +
     (names.has("layer") ? ", float layer" : "") +
     (names.has("seed") ? ", float seed" : "");
@@ -564,6 +571,7 @@ function read(
       // five arguments `base` too.
       const held = (8 << N) | (arity === 5 ? 8 << BASE : 0);
       info = {
+        ...(viewDir ? { viewDir: true as const } : {}),
         mode: size === 3 ? 3 : bits & held ? 5 : 4,
         arity,
         time: any(bits, TIME),

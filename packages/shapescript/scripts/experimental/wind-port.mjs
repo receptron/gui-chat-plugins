@@ -1,5 +1,7 @@
 import {
   attribute,
+  mix,
+  mat3,
   modelWorldMatrix,
   modelWorldMatrixInverse,
   normalLocal,
@@ -22,6 +24,28 @@ const bounded = wgslFn(`fn boundedWind(d:vec3f, limit:f32)->vec3f {
  return unit*min(peak,limit/length(unit));
 }`);
 
+// Same root field as scatterWind.ts (including shadow and depth draws).
+const gustWave = wgslFn(`fn gustWave(root:vec3f, dir:vec3f, cycles:f32)->vec3f {
+  let side = vec3f(-dir.z, 0., dir.x);
+  let z = dot(root, side);
+  let phase = cycles * 6.28318530718 + .52 * sin(.91 * z)
+      + .28 * sin(1.7 * z + .55 * dot(root, dir));
+  let front = pow(max(0., .5 + .5 * cos(phase)), 5.);
+  let speed = .88 * (.14 + .92 * front + .07 * sin(4. * phase + 2. * z));
+  return normalize(dir + side * (.35 * sin(2. * phase + z))) * speed;
+}`);
+
+// Rank-one bend Jacobian from scatterWind.ts, after instancing. The
+// gradient is a covector: unlike a normal its length must be preserved.
+const gustNormal =
+  wgslFn(`fn gustNormal(n:vec3f, d:vec3f, g:vec3f, h:f32, k:f32)->vec3f {
+  if (h <= 0.) { return n; }
+  let slope = d * (k / h);
+  let bent = n * (1. + dot(slope, g)) - g * dot(slope, n);
+  if (dot(bent, bent) > 0.) { return normalize(bent); }
+  return n;
+}`);
+
 // Three applies its instance transform before evaluating positionNode.
 // Recover the root via the identical transform and apply offsets in world units.
 export function prepareWind(object, material, gap) {
@@ -42,10 +66,17 @@ export function prepareWind(object, material, gap) {
   const params = uniform(u.groveParams.value);
   const seed = uniform(u.groveSeed.value);
   const height = uniform(u.groveHeight.value);
+  const gust = u.groveGust && uniform(u.groveGust.value);
+  // Three's node cache shares the first material's uniforms along with
+  // the graph. Keep bend, height and origin distinct across prototypes.
+  material.customProgramCacheKey = () => key + ":wgsl-" + material.id;
   material.positionNode = Fn((builder) => {
     const mesh = builder.object;
-    const localRoot = mesh.isInstancedMesh
-      ? referenceAttribute("instanceMatrix", "mat4").mul(vec4(origin, 1))
+    const instance = mesh.isInstancedMesh
+      ? referenceAttribute("instanceMatrix", "mat4")
+      : null;
+    const localRoot = instance
+      ? instance.mul(vec4(origin, 1))
       : vec4(origin, 1);
     const root = modelWorldMatrix.mul(localRoot).xyz;
     let delta;
@@ -66,13 +97,26 @@ export function prepareWind(object, material, gap) {
         .div(bend.y)
         .fract()
         .sub(root.dot(direction).div(bend.z));
-      delta = direction
-        .mul(bend.x)
-        .mul(phase.mul(Math.PI * 2).sin())
-        .mul(h.pow(bend.w));
+      const sway = direction.mul(phase.mul(Math.PI * 2).sin());
+      const flow = gust
+        ? mix(sway, gustWave(root, direction, phase), gust)
+        : sway;
+      delta = flow.mul(bend.x).mul(h.pow(bend.w));
+      if (mesh.geometry.hasAttribute("normal")) {
+        const gradient = instance
+          ? mat3(instance).inverse().transpose().mul(height.xyz)
+          : height.xyz;
+        const offset = modelWorldMatrixInverse.mul(vec4(delta, 0)).xyz;
+        normalLocal.assign(
+          gustNormal(normalLocal, offset, gradient, h, bend.w),
+        );
+      }
     }
     return positionLocal.add(modelWorldMatrixInverse.mul(vec4(delta, 0)).xyz);
   })();
-  gap("scatter wind: original lighting normals and unfiltered canopy");
+  if (deform || u.groveUp)
+    gap(
+      "scatter wind: custom deformation normals or canopy filtering approximated",
+    );
   return true;
 }

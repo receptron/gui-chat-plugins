@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.67.0
+
+Use shared gusts across trees, grass and scatter materials. Add local view direction for colour shaders and WebGPU support for screen-space indirect lighting and baked probe grids.
+
 ## 8.66.0
 
 Add an opt-in Node WebGPU preview for local PNG and movie rendering. Preview validated height and Surface shaders, overlays, wind, survey ground, external PNGs, volumes, bloom and focus. The optional Dawn adapter can use software Vulkan. WebGL remains the default.

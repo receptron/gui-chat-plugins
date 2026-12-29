@@ -44,3 +44,13 @@ test("capture ordered materials and prepare the whole stack on a single mesh", (
   assert.equal(stage.prepare(masked), true);
   assert.equal(masked.opacityNode, undefined);
 });
+
+test("view-dependent colour in an overlay receives a direction instead of a layer number", () => {
+  const material = new MeshStandardMaterial();
+  const source =
+    "vec3 shade(vec3 p,vec3 n,vec3 base,vec4 params,float time,vec3 viewDir){return base*abs(dot(n,viewDir));}";
+  applyGlslOverlay(material, undefined, { source });
+  assert.equal(colourShaders().prepare(material), true);
+  assert.ok(material.colorNode.isNode);
+  assert.equal(material.normalNode, undefined);
+});

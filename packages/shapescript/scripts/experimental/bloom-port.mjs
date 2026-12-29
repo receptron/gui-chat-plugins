@@ -1,3 +1,4 @@
+import { indirectPasses } from "./indirect-port.mjs";
 import { focusAt, grainFrameAt } from "../../src/display/postprocess";
 // The lens pass in src/display/postprocess.ts, in linear HDR. Three's
 // output pass applies tone mapping and sRGB once, after the last quad.
@@ -37,12 +38,14 @@ import {
 } from "three/tsl";
 
 export function portBloom(renderer, width, height, options) {
+  const indirect = options?.ao || options?.bounce;
   const grade =
     options &&
     (options.contrast !== undefined || options.saturation !== undefined);
   if (
     !options ||
     !(
+      indirect ||
       options.aperture ||
       options.bloom > 0 ||
       options.vignette > 0 ||
@@ -76,9 +79,16 @@ export function portBloom(renderer, width, height, options) {
   let imageSource = hdr;
   const focus = uniform(1);
   const inverse = uniform(new Matrix4());
-  if (options.aperture) {
+  if (options.aperture || indirect) {
     // Match viewportDepthTexture used by the volume pass (depth24plus).
     hdr.depthTexture = new DepthTexture(width, height, UnsignedIntType);
+  }
+  if (indirect) {
+    imageSource = indirectPasses(hdr, inverse, options, (fragment) =>
+      pass(target(width, height), fragment, null),
+    );
+  }
+  if (options.aperture) {
     const radius = Math.ceil(options.aperture);
     // Both passes match the depth-aware lens kernel of postprocess.ts.
     // Vertical filtering reads the closest contributing horizontal sample
@@ -140,7 +150,7 @@ export function portBloom(renderer, width, height, options) {
     const first = new NodeMaterial();
     first.depthTest = false;
     first.depthWrite = false;
-    first.colorNode = lens(hdr, hdr.depthTexture, true);
+    first.colorNode = lens(imageSource, hdr.depthTexture, true);
     first.outputNode = outputStruct(filtered, spread);
     passes.push({ dest: mid, material: first });
     imageSource = pass(
@@ -261,8 +271,9 @@ export function portBloom(renderer, width, height, options) {
         renderer.render(scene, camera);
         if (options.aperture) {
           focus.value = focusAt(options, camera, time);
-          inverse.value.copy(camera.projectionMatrixInverse);
         }
+        if (hdr.depthTexture)
+          inverse.value.copy(camera.projectionMatrixInverse);
         renderer.toneMapping = NoToneMapping;
         renderer.outputColorSpace = LinearSRGBColorSpace;
         for (const { dest, material } of passes) {

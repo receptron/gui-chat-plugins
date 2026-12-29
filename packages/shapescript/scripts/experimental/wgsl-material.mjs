@@ -9,6 +9,9 @@ import {
   faceDirection,
   float,
   modelScale,
+  modelViewMatrix,
+  positionViewDirection,
+  varying,
   positionLocal,
   normalLocal,
   uniform,
@@ -51,7 +54,16 @@ function compileLayer({ shade, info, params, stock, mask }, index, clock) {
   if (info.arity >= 5)
     args.push(uniform(new Vector4(...(params ?? [0, 0, 0, 0]))), clock);
   if (info.stock) args.push(uniform(new Vector4(...(stock ?? [0, 0, 0, 0]))));
-  else if (info.arity === 6) args.push(float(0));
+  else if (info.viewDir) {
+    const axis = (i) => varying(modelViewMatrix[i].xyz.normalize());
+    args.push(
+      vec3(
+        positionViewDirection.dot(axis(0)),
+        positionViewDirection.dot(axis(1)),
+        positionViewDirection.dot(axis(2)),
+      ).normalize(),
+    );
+  } else if (info.arity === 6) args.push(float(0));
   return { info, mask, run: (p, n, rgb) => fn(p, n, rgb, ...args).toVar() };
 }
 

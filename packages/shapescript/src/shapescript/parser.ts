@@ -2007,7 +2007,8 @@ export class Parser {
         );
       if (layers && properties.shells) {
         if (
-          info?.arity !== 6 ||
+          !info?.surface ||
+          info.arity !== 6 ||
           !properties.thickness ||
           (mode && mode.value !== "cutout")
         )
@@ -2453,10 +2454,11 @@ export class Parser {
           key !== "amplitude" &&
           key !== "period" &&
           key !== "wavelength" &&
+          key !== "gust" &&
           key !== "stiffness")
       )
         throw new ParseError(
-          "wind takes direction, amplitude, period, wavelength and stiffness",
+          "wind takes direction, amplitude, period, wavelength, stiffness and gust",
           field.line,
           field.column,
         );

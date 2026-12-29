@@ -62,6 +62,7 @@ function compile(source: string) {
     base = input("base", 3),
     params = input("params", 4),
     time = input("time", 1);
+  const viewDir = input("viewDir", 3);
   const layer = input("layer", 1);
   const stock = input("stock", 4);
   function vector(length: number, calc: (i: number) => number) {
@@ -162,7 +163,9 @@ function compile(source: string) {
     block: Vec,
     trace?: Record<string, Vec>,
     depth = 0,
+    eye: Vec = normal,
   ) => {
+    copy(viewDir, eye);
     copy(stock, block);
     copy(p, pos);
     copy(n, normal);
@@ -204,6 +207,8 @@ export function evaluateShade(
   stock: Vec = [],
   trace?: Record<string, Vec>,
   layer = 0,
+  // Camera-free probes and texture bakes sample along the surface normal.
+  viewDir: Vec = n,
 ) {
   let program = programs.get(source);
   if (!program) {
@@ -212,5 +217,5 @@ export function evaluateShade(
       programs.delete(programs.keys().next().value ?? "");
     programs.set(source, program);
   }
-  return program(p, n, base, params, time, stock, trace, layer);
+  return program(p, n, base, params, time, stock, trace, layer, viewDir);
 }

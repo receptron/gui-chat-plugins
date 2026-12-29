@@ -393,6 +393,14 @@ Direction must be nonzero. The wave travels along the normalized direction.
 The offset grows as the positive fraction of prototype height raised to
 stiffness. Put roots at local Y=0 and use intermediate vertices for bending.
 
+Set `gust 1` inside the wind block for narrow travelling fronts with lateral
+sway. The blend ranges from 0 (original wind, default) to 1. For matching
+`tree` and untyped `grass`, set `wind .8`, `gust 1`, `period 6` and
+`duration 6` on separate lines directly in each block. Set `period 6` on
+the scatter wind too. Use the same wavelength (default 15) and +X direction.
+Each plant samples at its world root. Tree and grass retain their original
+non-looping motion in partial blends. See `scripts/experimental/fixtures/gust.shape`.
+
 For other motions put one `vertex` block inside an exported material or
 directly on a primitive, indexed mesh or parametric surface. A shape's
 `vertex` or `wind` replaces the material's deformation. On a scattering
@@ -752,7 +760,7 @@ sphere {
 }
 ```
 
-**GLSL values and time (設定値, 動く模様).** With CLI 8.29.0 or later, the function may take two more arguments, always both and in this order: `vec4 params`, four numbers set by a `params` line, and `float time`, the scene's time in seconds. Use them to make one shader adjustable where it is used, and to make a surface move (ripples, a shimmer, a pulse) without moving any shape:
+**GLSL values and time (設定値, 動く模様).** From 8.29.0 add both `vec4 params, float time` in this order for adjustable patterns and scene time in seconds. Colour-only `vec3 shade` can add a sixth `vec3 viewDir` (unit vector to the camera in `n`'s frame) for grazing tint via `1.0-abs(dot(n,viewDir))`. Avoid displacement with this input. For brushed highlights use `finish` with separate `anisotropy .8` and `angle .5` lines (half-turns).
 
 ```
 export define RippleWater shader {
@@ -788,7 +796,7 @@ animate {
 }
 ```
 
-Use four numbers (default all zero) after `params` in a shader or after `material Name` on a shape. In 8.64+ a shader may instead declare `params {` with four named defaults, one per line in xyzw order (e.g. wavelength, amplitude, period, phase). Then override any subset after `material Name` in a shape or variant, e.g. `params { wavelength .14 }`. `check` refuses, at the line, a `params` with no five-argument function to take it, a count other than four, and a four-argument head. `params.w` is an input and the returned `w` is still the height: neither is an opacity.
+Use `params` with four numbers (default zero) in a shader or after `material Name`. In 8.64+ declare four named defaults in `params {` one per line in xyzw order. Override any subset after `material Name` in a shape or variant, e.g. `params { wavelength .14 }`. `check` rejects stray params, wrong counts and four-argument heads. `params.w` is an input. Output `w` is height. Neither controls opacity.
 
 `time` alone gives the scene no length: without an `animate` (or other motion) the scene stays at time 0 and `check` warns. Give it one, as the `animate` above does with two equal keys, and choose periods that divide the length so that it loops. To see it move, `render --times 0,1.5,3` and compare the frames, or `storyboard`: a still shows one moment. Light it for the slope: a low light opposite the camera and a low `roughness` make the highlights travel. `p` is each shape's own, so a wave does not continue from one shape into its neighbour. An error at a valid five-argument line means a CLI before 8.29.0: update it.
 

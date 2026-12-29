@@ -38,6 +38,29 @@ const GLSL_VARYINGS = `
 varying vec3 vGlslPosition;
 varying vec3 vGlslNormal;
 `;
+// Project the eye ray onto unit model axes, stripping nonuniform scale.
+// Interpolate the unnormalised vector so perspective is correct across faces.
+function addViewDir(shader: THREE.WebGLProgramParametersWithUniforms) {
+  const varying = "varying vec3 vMulmoEye;\n";
+  shader.vertexShader =
+    varying +
+    shader.vertexShader.replace(
+      "#include <project_vertex>",
+      `#include <project_vertex>
+mat3 eyeFrame = mat3(modelViewMatrix);
+#ifdef USE_INSTANCING
+  eyeFrame = eyeFrame * mat3(instanceMatrix);
+#endif
+#ifdef USE_BATCHING
+  eyeFrame = eyeFrame * mat3(batchingMatrix);
+#endif
+vec3 eyeRay = isOrthographic ? vec3(0.,0.,1.) : -mvPosition.xyz;
+vMulmoEye = eyeRay * mat3(normalize(eyeFrame[0]), normalize(eyeFrame[1]), normalize(eyeFrame[2]));
+`,
+    );
+  shader.fragmentShader = varying + shader.fragmentShader;
+}
+
 const GLSL_VERTEX = `
 vec3 glslFrame = max(
   vec3(
@@ -263,7 +286,7 @@ export function applyGlsl(
   imprint?: Imprint,
 ): void {
   const shade = validateGlsl(source, true);
-  const { mode, arity, surface, coverage, stock } = glslInfo(shade);
+  const { mode, arity, surface, coverage, stock, viewDir } = glslInfo(shade);
   const stockUniform = stock
     ? {
         glslStock: {
@@ -285,7 +308,15 @@ export function applyGlsl(
   if (coverage && !cutout && !mask) blendSurface(material);
   const more =
     (arity >= 5 ? ", glslParams, glslTime" : "") +
-    (stock ? ", glslStock" : arity === 6 ? (shell ? ", vShell" : ", 0.0") : "");
+    (viewDir
+      ? ", normalize(vMulmoEye)"
+      : stock
+        ? ", glslStock"
+        : arity === 6
+          ? shell
+            ? ", vShell"
+            : ", 0.0"
+          : "");
   const uniforms =
     (arity >= 5 ? GLSL_UNIFORMS : "") +
     (stock ? "\nuniform vec4 glslStock;\n" : "");
@@ -346,6 +377,7 @@ export function applyGlsl(
         "#include <color_fragment>",
         `#include <color_fragment>${colour}`,
       );
+    if (viewDir) addViewDir(shader);
     if (surface)
       shader.fragmentShader = surfaceFragment(
         shader.fragmentShader,
@@ -534,6 +566,7 @@ export function applyGlslOverlay(
   stacks?.set(material, { base: under, overlays: stack });
   drawn.add(material);
   const all = under ? [under, ...stack] : stack;
+  const viewDir = all.some((l) => l.info.viewDir);
   const height = all.some((l) => l.info.mode > 3);
   const surface = all.some((l) => l.info.surface);
   const sampled =
@@ -561,7 +594,7 @@ export function applyGlslOverlay(
       };
     }
     defs.push(layer.shade.replace(/^(vec[34]|Surface) shade\(/, `$1 ${name}(`));
-    const expr = `${name}(p, n, ${base}${arity >= 5 ? ", " + param + ", glslTime" : ""}${layer.info.stock ? ", " + param + "Stock" : arity === 6 ? ", 0.0" : ""})`;
+    const expr = `${name}(p, n, ${base}${arity >= 5 ? ", " + param + ", glslTime" : ""}${layer.info.viewDir ? ", normalize(vMulmoEye)" : layer.info.stock ? ", " + param + "Stock" : arity === 6 ? ", 0.0" : ""})`;
     return mode === 3 ? `vec4(${expr}, 0.0)` : expr;
   }
   if (all.some((l) => l.info.arity >= 5)) defs.push("uniform float glslTime;");
@@ -616,7 +649,9 @@ export function applyGlslOverlay(
   body.push(`return ${type}(${rgb}, ${h}${surface ? ", " + [glow, rough, metal, alpha].join(", ") : ""});
 }`);
   const kernel = [...defs, ...body].join("\n");
-  if (height)
+  if (viewDir && material.userData.reliefLimit)
+    throw Error("viewDir layers cannot use vertex displacement");
+  if (height && !viewDir)
     heights.set(material, {
       kernel,
       uniforms,
@@ -654,6 +689,7 @@ export function applyGlslOverlay(
         "#include <color_fragment>",
         `#include <color_fragment>${colour}`,
       );
+    if (viewDir) addViewDir(shader);
     if (surface) shader.fragmentShader = surfaceFragment(shader.fragmentShader);
     if (height)
       shader.fragmentShader = shader.fragmentShader.replace(
