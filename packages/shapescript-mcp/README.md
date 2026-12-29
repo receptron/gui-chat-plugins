@@ -2064,3 +2064,10 @@ and [surface responses](../shapescript/MATERIAL-EVENTS.md). Publish the shader
 definition with its defaults. The consuming scene supplies cut offsets and timed
 events. The client handles relief refinement. [Fitting and baking](../shapescript/MATERIAL-CLI.md)
 run in the local CLI.
+
+### Live playback resolution
+
+The 3D View starts at Full. Select 75% or 50% to reduce each drawing-buffer dimension
+during playback. Auto measures frame intervals locally after warmup. It steps down
+after 24 of 30 intervals exceed 40 ms and recovers after three windows with at least
+27 of 30 below 22 ms. Pausing restores full resolution. Recording uses its requested size.

@@ -1,3 +1,4 @@
+import { LiveQuality } from "./liveQuality";
 import { physicsOptions } from "../modelAsset";
 import { gpuSwitch, previewUrl } from "./gpu";
 import { streamParts, type StreamView } from "./stream";
@@ -100,6 +101,7 @@ export const refusedByEngine = (cause: unknown): boolean =>
   typeof cause === "object" && cause !== null && refusals.has(cause);
 
 export interface Stage {
+  readonly liveResolution: HTMLSelectElement;
   /** Builds the script and puts it up in place of what was there, seen from
    *  `view` where a host named one (the same picture as another viewer's from
    *  there), else from the script's own `camera` where it has one, and fitted
@@ -178,7 +180,31 @@ export function makeStage(holder: HTMLElement): Stage {
   // names no background.
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setClearColor(0x000000, 0);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  const fullRatio = () => Math.min(window.devicePixelRatio, 2);
+  renderer.setPixelRatio(fullRatio());
+  const quality = new LiveQuality();
+  const liveResolution = document.createElement("select");
+  liveResolution.setAttribute("aria-label", "Live playback resolution");
+  const automatic = new Option("Auto", "auto");
+  liveResolution.append(
+    new Option("Full", "1"),
+    automatic,
+    new Option("75%", ".75"),
+    new Option("50%", ".5"),
+  );
+  liveResolution.title =
+    "Live playback resolution. Paused frames and recordings keep full quality.";
+  liveResolution.onchange = () => {
+    quality.reset();
+    automatic.textContent = "Auto";
+    liveResolution.title =
+      "Live playback resolution. Paused frames and recordings keep full quality.";
+    redraw();
+  };
+  const applyScale = (scale: number) => {
+    const ratio = scale * fullRatio();
+    if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
+  };
   holder.append(renderer.domElement);
 
   const scene = new THREE.Scene();
@@ -226,7 +252,13 @@ export function makeStage(holder: HTMLElement): Stage {
   };
   const renderScene = (previousTime?: number) => {
     detail?.(camera.position);
-    setLodViewport(camera, renderer.domElement.height);
+    // Preserve the same LOD decisions when only the drawing buffer changes.
+    setLodViewport(
+      camera,
+      held
+        ? renderer.domElement.height
+        : Math.floor(logicalHeight * fullRatio()) || renderer.domElement.height,
+    );
     streamed?.update(camera, playback?.playing ? playback.time : undefined);
     if (fx && shutter && playback) {
       const time = playback.time;
@@ -307,11 +339,24 @@ export function makeStage(holder: HTMLElement): Stage {
       firstDraw = false;
       // True while the damped turn is still moving; its `change` asks again.
       controls.update();
-      if (
-        held ||
-        !gpu?.draw(playback?.time ?? 0, camera, modeName, previousTime)
-      )
-        renderScene(previousTime);
+      const live = !held && playback?.playing && !document.hidden;
+      const auto = liveResolution.value === "auto";
+      if (!held)
+        applyScale(
+          live ? (auto ? quality.scale : Number(liveResolution.value)) : 1,
+        );
+      const usingGPU =
+        !held && gpu?.draw(playback?.time ?? 0, camera, modeName, previousTime);
+      if (!usingGPU) renderScene(previousTime);
+      if (auto && live) {
+        quality.frame(now, usingGPU ? "WebGPU" : "WebGL", !!streamed?.loading);
+        const label = "Auto " + quality.scale * 100 + "%";
+        if (automatic.textContent !== label) {
+          automatic.textContent = label;
+          liveResolution.title =
+            quality.reason + ". Automatic live playback resolution.";
+        }
+      } else if (auto) quality.interrupt();
       // A frame in which no time passed (the first of a playback): the next.
       if (playback?.playing) redraw();
     });
@@ -322,7 +367,9 @@ export function makeStage(holder: HTMLElement): Stage {
   const view = createViewerCamera(camera, controls);
   /** While held for a recording: the drawing buffer asked for. */
   let held: { width: number; height: number } | undefined;
+  let logicalHeight = 0;
   const size = (): void => {
+    quality.interrupt();
     if (held) {
       renderer.setPixelRatio(1);
       renderer.setSize(held.width, held.height, false);
@@ -333,6 +380,7 @@ export function makeStage(holder: HTMLElement): Stage {
     const width = holder.clientWidth;
     const height = holder.clientHeight;
     if (width === 0 || height === 0) return;
+    logicalHeight = height;
     renderer.setSize(width, height, false);
     view.resize(width, height);
     redraw();
@@ -345,6 +393,7 @@ export function makeStage(holder: HTMLElement): Stage {
   redraw();
 
   return {
+    liveResolution,
     fonts(value) {
       fonts = value;
     },
@@ -554,6 +603,8 @@ export function makeStage(holder: HTMLElement): Stage {
           ? { reducedMotion: prefersReducedMotion(window) }
           : { time, playing: false },
       );
+      quality.reset();
+      automatic.textContent = "Auto";
       firstDraw = true;
       playback?.listen(redraw);
       // The shadow goes where the model does, from where it opens.

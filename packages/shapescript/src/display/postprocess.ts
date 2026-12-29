@@ -631,6 +631,7 @@ export function createPostprocess(
   renderer: THREE.WebGLRenderer,
   options: Postprocess,
   volumes?: readonly VolumeSpec[],
+  mark?: (phase: "volume" | "finish") => void,
 ) {
   if (
     !renderer.extensions.has("EXT_color_buffer_float") &&
@@ -863,7 +864,9 @@ export function createPostprocess(
             standing = at;
             moving?.pose(at);
           }
+          if (volume) mark?.("volume");
           volume?.updateLights?.(scene, camera);
+          if (volume) mark?.("finish");
           if (volume)
             mirrorVolumes.set(
               scene,
@@ -872,8 +875,10 @@ export function createPostprocess(
             );
           renderer.setRenderTarget(hdr);
           renderer.render(scene, camera);
+          if (volume) mark?.("volume");
           const sample =
             volume?.render(hdr, camera, at, false, previousTime) ?? hdr;
+          if (volume) mark?.("finish");
           if (!shutter || times.length === 1) {
             image = sample;
             break;

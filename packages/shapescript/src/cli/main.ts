@@ -1,3 +1,5 @@
+import { profileReport } from "./profileReport";
+import { physicsCacheCommand } from "./physicsCacheCommand";
 import { createHash } from "node:crypto";
 import { physicsPreview } from "./physicsPreview";
 import { runWorld } from "./world";
@@ -124,6 +126,7 @@ import { makeSheet } from "./sheet";
  *  stand-in that draws pictures only hands none. */
 export type WithFrames = (
   options: {
+    profile?: boolean;
     evidence?: boolean;
     freezeEffects?: boolean;
     script: string;
@@ -383,6 +386,7 @@ const frameOptions = (
   script: scene.script,
   width: options.width * (options.supersample ?? 1),
   height: options.height * (options.supersample ?? 1),
+  ...(options.profile ? { profile: true } : {}),
   ...(options.evidence ? { evidence: true } : {}),
   ...(options.supersample ? { supersample: options.supersample } : {}),
   ...(scene.fonts ? { fonts: scene.fonts } : {}),
@@ -802,6 +806,9 @@ async function benchmark(
   scene: Scene,
   deps: CliDeps,
 ): Promise<number> {
+  const shown = options.preview;
+  const out = shown && path.resolve(deps.cwd, shown);
+  if (out && shown) await refuseExisting(out, shown);
   let result;
   try {
     result = await benchmarkScript({
@@ -817,6 +824,23 @@ async function benchmark(
       `${JSON.stringify({ file: options.file, ...error.failed }, null, 2)}\n`,
     );
     return 1;
+  }
+  if (out && shown && result.render) {
+    const rows = result.drawing?.profile;
+    if (!rows?.length) throw new CliError("No frame measurements available");
+    await writeNew(
+      out,
+      shown,
+      new TextEncoder().encode(
+        profileReport(
+          options.file,
+          result.width,
+          result.height,
+          result.render,
+          rows,
+        ),
+      ),
+    );
   }
   deps.stdout(
     options.json
@@ -1485,6 +1509,13 @@ export async function run(
   try {
     const [word] = argv;
     if (!argv.includes("--help") && !argv.includes("-h")) {
+      if (word === "physics-pack" || word === "physics-sample") {
+        deps.stdout(
+          JSON.stringify(await physicsCacheCommand(argv, deps.cwd), null, 2) +
+            "\n",
+        );
+        return 0;
+      }
       if (word === "volume-slice") {
         const { runVolumeSlice } = await import("./volumeSlice");
         await runVolumeSlice(argv.slice(1), deps.cwd, deps.stdout);

@@ -782,6 +782,7 @@ function transport(
   both();
   unheard = playback.listen(both);
   row.append(play, time, clock);
+  if (stage) row.append(stage.liveResolution);
   if (hasModelSound(jingle, dialogue)) {
     const button = el("button", "sound");
     button.type = "button";

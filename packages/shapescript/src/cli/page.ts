@@ -1,3 +1,4 @@
+import { createFrameProfile, type FrameProfile } from "./frameProfile";
 // The script of the page `mulmo3d render` and `mulmo3d movie` draw in
 // (`./frames`). Bundled by itself for a browser, with the engine and three
 // inside it, and carried in the command's one file as a string
@@ -85,6 +86,7 @@ export interface PageJob {
   supersample?: 2;
   physicsBake?: string;
   impostorPieces?: number;
+  profile?: boolean;
   evidence?: boolean;
   freezeEffects?: boolean;
   script: string;
@@ -159,6 +161,7 @@ export interface FrameDraws {
 
 /** How the model is drawn: what `createModelDisplay` made of it. */
 export interface PageDrawStats {
+  profile?: FrameProfile[];
   /** The model's drawn objects, as the script made them: what it would
    *  cost in draw calls with nothing instanced. */
   drawables: number;
@@ -468,6 +471,9 @@ function makeStage(
   let lastFrame: FrameDraws | undefined;
   const detail = surveyLOD(model);
   scene.add(display.object);
+  const profiler = job.profile
+    ? createFrameProfile(renderer, scene, camera)
+    : undefined;
   const full = info.postprocess
     ? createPostprocess(
         renderer,
@@ -475,6 +481,7 @@ function makeStage(
           ? { ...info.postprocess, grain: 0, motionBlur: 0 }
           : info.postprocess,
         info.volumes,
+        profiler?.mark,
       )
     : undefined;
   lighting.setScript(info.lights ?? null);
@@ -632,6 +639,7 @@ function makeStage(
     fx: typeof full | null = full,
     readback = true,
   ): string => {
+    profiler?.paint();
     renderer.info.reset();
     setLodViewport(camera, renderer.domElement.height);
     if (fx && fx === full && shutter)
@@ -657,6 +665,7 @@ function makeStage(
       triangles: renderer.info.render.triangles,
     };
     if (!readback) return "";
+    profiler?.readback();
     // (Read in the task it was drawn in.)
     paper.fillStyle = PAPER;
     paper.fillRect(0, 0, flat.width, flat.height);
@@ -735,7 +744,14 @@ function makeStage(
     present: (asked) => {
       paint(pose(asked), true, full, false);
     },
-    frame: (asked) => paint(pose(asked), true),
+    frame: (asked) => {
+      profiler?.begin(asked);
+      try {
+        return paint(pose(asked), true);
+      } finally {
+        profiler?.end();
+      }
+    },
     async pass(asked, pass, range) {
       const time = pose(asked);
       if (pass === "lighting") {
@@ -790,8 +806,13 @@ function makeStage(
         };
       return seen;
     },
-    draws: () => ({ ...drawStats, ...(lastFrame ? { frame: lastFrame } : {}) }),
+    draws: () => ({
+      ...drawStats,
+      ...(profiler ? { profile: profiler.results() } : {}),
+      ...(lastFrame ? { frame: lastFrame } : {}),
+    }),
     dispose() {
+      profiler?.dispose();
       passes.dispose();
       for (const ink of inks) ink.dispose();
       neutral?.dispose();

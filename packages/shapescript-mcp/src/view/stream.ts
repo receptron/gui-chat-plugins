@@ -135,8 +135,12 @@ export function streamParts(
     },
   );
   let last = "";
+  let loading = true;
   return {
     root: stream.root,
+    get loading() {
+      return loading;
+    },
     waitForVisible: () => stream.waitForVisible(),
     dispose: () => stream.dispose(),
     update(camera: PerspectiveCamera, time?: number) {
@@ -160,6 +164,7 @@ export function streamParts(
       stream.update(camera, future);
       const { loaded, visiblePending, errors, omitted, bytes, budget } =
         stream.stats();
+      loading = visiblePending > 0;
       const summary =
         loaded +
         " / " +

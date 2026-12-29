@@ -1,0 +1,106 @@
+import { it } from "node:test";
+import assert from "node:assert/strict";
+import { Scene, PerspectiveCamera, type WebGLRenderer } from "three";
+import { createFrameProfile, phases } from "../src/cli/frameProfile";
+import { parseArgs } from "../src/cli/args";
+import { profileReport } from "../src/cli/profileReport";
+function setup(supported = true) {
+  const state = { ready: false, disjoint: false, deleted: 0 };
+  const gl = {
+    getExtension: () =>
+      supported ? { TIME_ELAPSED_EXT: 1, GPU_DISJOINT_EXT: 2 } : null,
+    createQuery: () => ({}),
+    getQuery: () => null,
+    beginQuery() {},
+    endQuery() {},
+    getParameter: () => state.disjoint,
+    QUERY_RESULT_AVAILABLE: 3,
+    getQueryParameter: (_: unknown, k: number) =>
+      k === 3 ? state.ready : 2345000,
+    deleteQuery() {
+      state.deleted++;
+    },
+  };
+  const scene = new Scene(),
+    camera = new PerspectiveCamera();
+  const render = () => {};
+  const renderer = {
+    getContext: () => gl,
+    render,
+    shadowMap: { enabled: true, render },
+  } as unknown as WebGLRenderer;
+  const recorder = createFrameProfile(renderer, scene, camera);
+  function draw() {
+    recorder.begin(1);
+    recorder.paint();
+    renderer.render(scene, camera);
+    renderer.render(scene, camera.clone());
+    recorder.mark("volume");
+    recorder.readback();
+    recorder.end();
+  }
+  return { state, recorder, renderer, render, draw };
+}
+it("polls without blocking and drops disjoint queries", () => {
+  const { state, recorder, draw, renderer, render } = setup();
+  draw();
+  assert.equal(recorder.results()[0]?.gpuMs, null);
+  state.ready = true;
+  assert.equal(recorder.results()[0]?.gpuMs, 2.345);
+  draw();
+  state.disjoint = true;
+  assert.equal(recorder.results()[1]?.gpuMs, null);
+  state.disjoint = false;
+  draw();
+  recorder.dispose();
+  assert.equal(state.deleted, 3);
+  assert.equal(renderer.render, render);
+  assert.equal(renderer.shadowMap.render, render);
+});
+it("limits history and releases pending queries", () => {
+  const { state, recorder, draw } = setup();
+  for (let i = 0; i < 70; i++) draw();
+  assert.equal(recorder.results().length, 65);
+  assert.equal(state.deleted, 5);
+  recorder.dispose();
+  assert.equal(state.deleted, 70);
+});
+it("keeps CPU measurements without a GPU timer and escapes HTML filenames", () => {
+  const { recorder, draw } = setup(false);
+  draw();
+  const rows = recorder.results();
+  assert.deepEqual(Object.keys(rows[0]?.cpuMs ?? {}), phases);
+  const report = profileReport(
+    "<script>.shape",
+    16,
+    16,
+    {
+      startupMs: 1,
+      firstFrameMs: 2,
+      frameMs: 3,
+      slowestFrameMs: 3,
+      frames: [],
+      closeMs: 4,
+    },
+    rows,
+  );
+  assert.match(report, /&lt;script&gt;/);
+  assert.doesNotMatch(report, /<script>|NaN|Infinity/);
+  assert.match(report, /unmeasured/);
+  recorder.dispose();
+});
+it("profiling is opt-in and benchmark only", () => {
+  const args = ["benchmark", "a.shape"];
+  function profile(argv: string[]) {
+    const result = parseArgs(argv);
+    assert.ok(result !== "help");
+    return result.profile;
+  }
+  assert.equal(profile(args), undefined);
+  assert.equal(profile([...args, "--profile"]), true);
+  assert.equal(profile([...args, "--preview", "out.html"]), true);
+  assert.throws(() => parseArgs([...args, "--preview", "x.png"]));
+  assert.throws(() =>
+    parseArgs(["render", "a.shape", "--profile", "-o", "x.png"]),
+  );
+});

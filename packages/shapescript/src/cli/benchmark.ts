@@ -278,6 +278,7 @@ async function timeFrames(
 }
 
 export interface BenchmarkOptions {
+  profile?: boolean;
   script: string;
   fonts?: FontFaces;
   texture?: PageJob["texture"];
@@ -343,6 +344,7 @@ export async function benchmarkScript(
         script,
         width,
         height,
+        ...(options.profile ? { profile: true } : {}),
         ...(fonts ? { fonts } : {}),
         ...(texture ? { texture } : {}),
         ...(terrain ? { terrain } : {}),
@@ -454,6 +456,16 @@ export function describeBenchmark(
         ]
       : [`frames: not measured: ${result.renderError}`]),
     ...(result.drawing ? describeDrawing(result.drawing) : []),
+    ...(result.drawing?.profile?.map((row, i) =>
+      [
+        i ? row.requestedTime + " s" : "first",
+        ...Object.entries(row.cpuMs).map(
+          ([k, v]) => k + " " + v.toFixed(2) + " ms",
+        ),
+        "GPU " +
+          (row.gpuMs === null ? "unmeasured" : row.gpuMs.toFixed(2) + " ms"),
+      ].join(" · "),
+    ) ?? []),
     `memory: about ${megabytes(memory.estimatedBytes)} of geometry; this process grew by ${megabytes(memory.measuredBuildBytes)} building it and held ${megabytes(memory.peakRssBytes)} at most (the browser's is not measured)`,
     ...(bottleneck
       ? [
