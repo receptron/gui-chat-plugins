@@ -1194,6 +1194,7 @@ describe("the view", () => {
     assert.equal(VIEW_URI, "ui://shapescript/view-0.18.0-r70.html");
     assert.deepEqual(EARLIER_VIEW_URIS, [
       "ui://shapescript/view-0.18.0-r69.html",
+      "ui://shapescript/view-0.18.0-r68.html",
       "ui://shapescript/view-0.18.0-r67.html",
       "ui://shapescript/view-0.18.0-r66.html",
       "ui://shapescript/view-0.18.0-r65.html",
