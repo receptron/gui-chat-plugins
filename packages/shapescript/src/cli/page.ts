@@ -1,3 +1,4 @@
+import { attachVertexCache, replayReach } from "./vertexReplay";
 import { createMeter } from "./frameMeter";
 import { createFrameProfile, type FrameProfile } from "./frameProfile";
 // The script of the page `mulmo3d render` and `mulmo3d movie` draw in
@@ -88,6 +89,7 @@ const PAPER = "#e6e9ed";
 /** What the page is asked to put up. */
 export interface PageJob {
   supersample?: 2;
+  vertexCache?: string;
   physicsWindow?: boolean;
   physicsBake?: string;
   impostorPieces?: number;
@@ -406,6 +408,7 @@ function makeStage(
     ...(pictures ? { textures: pictures } : {}),
     ...(survey ? { models: new Map([["terrain.zip", survey]]) } : {}),
   });
+  const animatedBounds = attachVertexCache(model, job.vertexCache);
   if (impostors) {
     try {
       applyImpostorBundle(model, impostors);
@@ -474,7 +477,7 @@ function makeStage(
   // everywhere its playback takes it, which the ground, the shadow and the
   // camera are fitted to in place of its box.
   const motion = motionReach(model);
-  const reach = motion?.room ?? null;
+  const reach = replayReach(model, motion?.room, animatedBounds);
   const display = createModelDisplay(model);
   const drawStats = drawStatsOf(display);
   // A frame is several renders (shadow maps, a `postprocess`'s passes, the

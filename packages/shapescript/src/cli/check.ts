@@ -1,3 +1,4 @@
+import { createVertexCache } from "./vertexCache";
 // `mulmo3d check`: a script built once in Node, with the engine's own parser
 // and converter, and what it came to as data: the mistake and where it is, or
 // the model's counts, an estimate of its geometry's memory beside what the
@@ -45,6 +46,15 @@ export interface CheckFailed {
 }
 
 export interface CheckPassed {
+  vertexCache?: {
+    name: string;
+    frames: number;
+    duration: number;
+    vertices: number;
+    triangles: number;
+    positionBytes: number;
+    bounds: number[][];
+  };
   ok: true;
   /** The length of the model's motion in seconds: 0 for one that is still. */
   duration: number;
@@ -208,6 +218,7 @@ export function checkScript(
   textures?: TextureAssets,
   terrain?: Survey,
   authoring = true,
+  vertexCache?: string,
 ): CheckResult {
   const before = heldBytes();
   let model: THREE.Group;
@@ -218,7 +229,36 @@ export function checkScript(
     throw error;
   }
   try {
-    return reportScene(model, before);
+    if (vertexCache === undefined) return reportScene(model, before);
+    let take;
+    try {
+      take = createVertexCache(vertexCache);
+    } catch (error) {
+      return {
+        ok: false,
+        error: diagnosticOf(error, "EVALUATION_ERROR", ""),
+        related: [],
+      };
+    }
+    model.add(take.mesh);
+    const report = reportScene(model, before);
+    report.duration = Math.max(report.duration, take.duration);
+    const vertices = take.mesh.geometry.getAttribute("position").count;
+    if (report.counts.vertices !== undefined)
+      report.counts.vertices += vertices;
+    if (report.counts.drawnVertices !== undefined)
+      report.counts.drawnVertices += vertices;
+    if (report.counts.objects !== undefined) report.counts.objects++;
+    report.vertexCache = {
+      name: take.mesh.name,
+      frames: take.frameCount,
+      duration: take.duration,
+      vertices,
+      triangles: (take.mesh.geometry.index?.count ?? 0) / 3,
+      positionBytes: vertices * 3 * 4 * take.frameCount,
+      bounds: [take.bounds.min.toArray(), take.bounds.max.toArray()],
+    };
+    return report;
   } finally {
     disposeObject3D(model);
   }
@@ -304,6 +344,11 @@ export function describeCheck(file: string, passed: CheckPassed): string {
     `size ${size}; ${counts.meshes} meshes, ${counts.paths} paths, ${counts.triangles} triangles`,
     `duration ${Number(passed.duration.toFixed(3))} s${passed.sound ? ", with sound" : ""}; about ${megabytes(passed.memory.estimatedBytes)} of geometry in ${counts.geometries} ${counts.geometries === 1 ? "geometry" : "geometries"}`,
     `memory: this process grew by ${megabytes(passed.memory.measuredBuildBytes)} building it (measured on this run: not a peak)`,
+    ...(passed.vertexCache
+      ? [
+          `vertex cache ${JSON.stringify(passed.vertexCache.name)} · ${passed.vertexCache.frames} samples · ${passed.vertexCache.vertices} vertices · ${passed.vertexCache.positionBytes} position bytes`,
+        ]
+      : []),
     ...passed.warnings.map((each) => `warning: ${each}`),
     ...passed.notRendered.map((each) => `not rendered: ${each}`),
     ...passed.motionWarnings.map(

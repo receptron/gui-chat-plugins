@@ -364,6 +364,10 @@ or gap above 150 ms invalidates history. Motion blur, stills and CLI movie
 frames do not accumulate history. For supersampling, render at twice the
 width and height and downsample the result.
 
+## Vertex replay (8.78+)
+
+For baked cloth use `render scene.shape --vertex-cache take.json -o replay.html`. JSON has version 1, name, linear RGB color, fixed triangle indices and frames of {time, positions} (seconds from 0, flat XYZ). Check with `check --vertex-cache take.json --json`. Local only. MCP presentation omits this mesh.
+
 ## Wind and vertex deformation (8.49.0+)
 
 Add `wind` directly on the shape carrying a scattering material, even when

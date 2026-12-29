@@ -520,6 +520,12 @@ export class TileStream {
       }
     }
   }
+  /** Borrowed for synchronous inspection only. Includes displayed fallbacks. */
+  displayedRoots(): Map<string, THREE.Object3D> {
+    return new Map(
+      Array.from(this.loaded, ([level, object]) => [level.tile.id, object]),
+    );
+  }
   /** Read-only snapshot of the last selection. No loads or camera updates.
    * Report residency independently of selection (a fallback can be visible
    * during a failed or incomplete upgrade). */

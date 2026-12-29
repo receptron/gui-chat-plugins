@@ -326,7 +326,7 @@ class Pose implements ModelAnimation {
      *  of each, which are of the pose they were measured in. */
     private readonly skins: readonly THREE.SkinnedMesh[] = [],
     /** What moves with the tracks and is not a group of the model. */
-    private readonly effects: readonly PoseEffect[] = [],
+    readonly effects: readonly PoseEffect[] = [],
     minimumDuration = 0,
   ) {
     let duration = 0;
@@ -425,6 +425,18 @@ export function setAnimation(
   const pose = new Pose(tracks, skinsOf(model), effects, minimumDuration);
   pose.seek(0);
   POSES.set(model, pose);
+}
+
+/** Append a local replay channel before the display takes ownership. Keep
+ * the converter's tracks, particle effects and any camera-only duration. */
+export function appendPoseEffect(model: THREE.Object3D, effect: PoseEffect) {
+  const old = POSES.get(model);
+  setAnimation(
+    model,
+    old?.tracks ?? [],
+    [...(old?.effects ?? []), effect],
+    Math.max(old?.duration ?? 0, effect.end),
+  );
 }
 
 /** Stand one track at time 0 on its own: the converter's, while the model is

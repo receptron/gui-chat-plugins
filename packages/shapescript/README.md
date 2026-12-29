@@ -6416,6 +6416,11 @@ CPU work to readback and leaves the scene's exposure unchanged. With `--preview`
 the HTML pairs adjacent frames with their measured change. Only HTML embeds
 the JPEG thumbnails. JSON and text output contain measurements alone.
 
+Replay a sampled cloth mesh with [vertex caches](docs/physika.md#vertex-replay-878).
+Use `render scene.shape --vertex-cache fabric.json -o replay.html` to save a
+self-contained interactive WebGL preview. A full `--physics` take can also
+be replayed this way.
+
 For local random access to baked motion, see [physics caches](docs/physika.md#random-access-to-local-poses-874).
 
 `benchmark` also says where a scene's objects go when it is drawn, from the page it already

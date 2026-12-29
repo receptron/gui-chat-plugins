@@ -1,0 +1,66 @@
+// Sirocco. Supply the fixed-topology silk from fabric.mjs with --vertex-cache.
+background .095 .118 .136
+camera {
+ position 1.55 1.72 5.85
+ target .12 1.24 .14
+ fov .154
+}
+light { color .78 .86 1 .52 }
+light {
+ position -3.6 4.6 2.4
+ target 0 1.23 0
+ spread .28
+ penumbra .72
+ color 1 .86 .67 3.4
+ shadow {
+  size 2048
+ }
+}
+light {
+ position 2 3.5 -1.25
+ target 0 1.5 0
+ spread .32
+ penumbra .65
+ color 1 .75 .55 1.7
+}
+roughness .84
+color .115 .145 .17
+cube {
+ position 0 -.04 0
+ size 24 .08 24
+}
+cube {
+ position 0 5 -2
+ size 24 10 .1
+}
+color .12 .101 .085
+metallicity .7
+roughness .34
+for x in (-1.88 1.88) {
+ cylinder {
+  position x 1.2 0
+  size .038 2.4 .038
+ }
+ cylinder {
+  position x .031 0
+  size .39 .062 .39
+ }
+}
+color .58 .33 .12
+cylinder {
+ position 0 2.36 0
+ orientation .5 0 0
+ size .048 3.91 .048
+}
+for x in (-1.88 1.88) {
+ sphere {
+  position x 2.36 0
+  size .093
+ }
+}
+for i in 0 to 11 {
+ cube {
+  position (i - 5.5) * .296 2.324 0
+  size .03 .101 .026
+ }
+}

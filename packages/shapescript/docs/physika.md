@@ -141,3 +141,57 @@ extra build can cost more than reading the whole file for a short take.
 Only loaded chunks are verified. Run without the flag to check every chunk or
 to evaluate paths outside the requested interval, including whole-trajectory
 diagnostics. Internal sparse tracks cannot be uploaded or reused as a full take.
+
+## Vertex replay (8.78+)
+
+Use one fixed triangle mesh with a position for each vertex at each sample.
+For example, from the ShapeScript package directory, with the built CLI on PATH:
+
+```sh
+node demos/physics/fabric.mjs fabric.json
+mulmo3d check demos/physics/fabric.shape --vertex-cache fabric.json --json
+mulmo3d render demos/physics/fabric.shape --vertex-cache fabric.json -o fabric.html
+mulmo3d render demos/physics/fabric.shape --vertex-cache fabric.json --time 1.137 -o fabric.png
+```
+
+The generator runs a pinned cloth simulation locally. The scene supplies its
+stand, camera and lighting. Neither the generator nor the check needs a GPU.
+The offline HTML viewer uses WebGL and embeds the full take. It also accepts a
+full rigid `--physics` take. HTML replay is visual only, with no terrain,
+impostor atlas, supersampling, passes, evidence or partial physics windows.
+PNG and movie rendering support WebGL and WebGPU. Inspect, storyboard and
+analyze-motion use WebGL. The CLI reads the external cache locally and does
+not publish it with the scene.
+
+A minimal take looks like this.
+
+```json
+{
+  "version": 1,
+  "name": "Sail",
+  "color": [0.7, 0.24, 0.08],
+  "indices": [0, 1, 2],
+  "frames": [
+    { "time": 0, "positions": [-1, 0, 0, 1, 0, 0, 0, 1, 0] },
+    { "time": 1, "positions": [-1, 0, 0, 1, 0, 0, 0, 1, 0.5] }
+  ]
+}
+```
+
+Use linear RGB in [0,1], zero-based triangle indices, a nonblank name up to
+128 UTF-16 units and world XYZ positions with Y up. Maintain the same vertex
+ordering throughout. Times in seconds start at zero and increase strictly.
+The renderer interpolates positions linearly, updates normals and bounds,
+and holds the final pose if the scene runs longer. The longer duration wins.
+There is no per-frame topology, UV stream, tear detection or fluid meshing.
+Exporters must preserve vertex identity even when the number of vertices
+happens to stay constant.
+
+The limits are 20 MiB of JSON, 2–18,001 frames, 300 seconds, 3–100,000
+vertices, 200,000 triangles and 1,000,000 vertex samples across all frames.
+Coordinates have absolute value at most 1,000,000. The entire take is read
+up front. `check --json` reports sampled position storage and motion bounds
+under `vertexCache`. Script resource accounting remains separate.
+
+Run `node scripts/experimental/verify-fabric.mjs dist/mulmo3d.mjs NEW_DIRECTORY`
+to exercise both backends, subject inspection and the offline viewer.

@@ -151,7 +151,11 @@ export async function openStage({
   const lighting = createViewerLighting(scene, renderer);
 
   const motion = motionReach(model);
-  const reach = motion?.room ?? null;
+  const reach = built.animatedBounds
+    ? (motion?.room ?? new THREE.Box3().setFromObject(model)).union(
+        built.animatedBounds,
+      )
+    : (motion?.room ?? null);
   const display = createModelDisplay(model);
   const detail = surveyLOD(model);
   // Borrow the live tile list, without reparenting or owning its resources.

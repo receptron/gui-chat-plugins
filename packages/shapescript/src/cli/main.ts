@@ -1,3 +1,4 @@
+import { createVertexCache, MAX_VERTEX_CACHE_BYTES } from "./vertexCache";
 import { unpackPhysics } from "./physicsChunks";
 import { profileReport } from "./profileReport";
 import { physicsCacheCommand } from "./physicsCacheCommand";
@@ -139,6 +140,7 @@ export type WithFrames = (
     texture?: PageJob["texture"];
     /** The survey a `terrain` block draws: a part's, or `--terrain`'s. */
     terrain?: Survey;
+    vertexCache?: string;
     physicsWindow?: boolean;
     physicsBake?: string;
     impostors?: Uint8Array;
@@ -232,6 +234,8 @@ async function writeNew(
 }
 
 interface Scene {
+  vertexDuration?: number;
+  vertexCache?: string;
   physicsWindow?: boolean;
   physicsBake?: string;
   impostors?: Uint8Array;
@@ -351,6 +355,18 @@ async function readScene(
   if (linked?.terrain) scene.terrain = linked.terrain.survey;
   else if (options.terrain !== undefined)
     scene.terrain = await readTerrain(options.terrain, deps);
+  if (options.vertexCache !== undefined) {
+    const file = path.resolve(cwd, options.vertexCache);
+    const info = await stat(file);
+    if (!info.isFile() || info.size > MAX_VERTEX_CACHE_BYTES)
+      throw new CliError("Invalid or oversized --vertex-cache file");
+    scene.vertexCache = await readFile(file, "utf8");
+    if (options.command !== "check") {
+      const cache = createVertexCache(scene.vertexCache);
+      scene.vertexDuration = cache.duration;
+      cache.dispose();
+    }
+  }
   if (options.physics !== undefined && !options.physicsWindow) {
     const file = path.resolve(cwd, options.physics);
     const info = await stat(file);
@@ -400,6 +416,9 @@ const frameOptions = (
   ...(scene.fonts ? { fonts: scene.fonts } : {}),
   ...(scene.texture ? { texture: scene.texture } : {}),
   ...(scene.terrain ? { terrain: scene.terrain } : {}),
+  ...(scene.vertexCache !== undefined
+    ? { vertexCache: scene.vertexCache }
+    : {}),
   ...(scene.physicsWindow ? { physicsWindow: true } : {}),
   ...(scene.physicsBake !== undefined
     ? { physicsBake: scene.physicsBake }
@@ -424,6 +443,7 @@ async function check(
     scene.textures,
     scene.terrain,
     !options.legacy,
+    scene.vertexCache,
   );
   if (result.ok && options.bundleGeometry) {
     const bytes = new TextEncoder().encode(scene.source);
@@ -459,7 +479,7 @@ async function check(
 
 function replayInfo(scene: Scene) {
   const text = scene.physicsBake;
-  return sceneOf(
+  const result = sceneOf(
     scene.script,
     scene.fonts,
     scene.textures,
@@ -472,6 +492,8 @@ function replayInfo(scene: Scene) {
             text,
           ),
   );
+  result.duration = Math.max(result.duration, scene.vertexDuration ?? 0);
+  return result;
 }
 
 async function bakePhysics(
@@ -574,6 +596,29 @@ async function render(
   const out = path.resolve(deps.cwd, shown);
   // A script that does not build says where, before a browser is started.
   replayInfo(scene);
+  if (options.replayHtml) {
+    if (scene.terrain) throw new CliError("Replay HTML cannot embed terrain");
+    await refuseExisting(out, shown);
+    const html = physicsPreview(
+      {
+        script: scene.script,
+        width: options.width,
+        height: options.height,
+        ...(scene.physicsBake !== undefined
+          ? { physicsBake: scene.physicsBake }
+          : {}),
+        ...(scene.vertexCache !== undefined
+          ? { vertexCache: scene.vertexCache }
+          : {}),
+        ...(scene.fonts ? { fonts: scene.fonts } : {}),
+        ...(scene.texture ? { texture: scene.texture } : {}),
+      },
+      credits(scene),
+    );
+    await writeNew(out, shown, new TextEncoder().encode(html));
+    deps.stdout(shown + "\n");
+    return 0;
+  }
   const { pass, depthRange } = options;
   /** The frame at `time`, as the pass asked for if one was, with what there
    *  is to say of it beside its file. */
@@ -881,7 +926,7 @@ function motionOf(scene: Scene): { cuts: number[]; duration: number } {
   );
   return {
     cuts: stageCutTimes(info.camera ? { camera: info.camera } : {}),
-    duration,
+    duration: Math.max(duration, scene.vertexDuration ?? 0),
   };
 }
 
