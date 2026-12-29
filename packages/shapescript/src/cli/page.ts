@@ -87,7 +87,7 @@ export interface PageJob {
   supersample?: 2;
   physicsBake?: string;
   impostorPieces?: number;
-  meter?: boolean;
+  meter?: boolean | "preview";
   profile?: boolean;
   evidence?: boolean;
   freezeEffects?: boolean;
@@ -620,7 +620,9 @@ function makeStage(
   const flat = document.createElement("canvas");
   flat.width = job.width / (job.supersample ?? 1);
   flat.height = job.height / (job.supersample ?? 1);
-  const meter = job.meter ? createMeter(flat) : undefined;
+  const meter = job.meter
+    ? createMeter(flat, job.meter === "preview")
+    : undefined;
   const paper = flat.getContext("2d");
   if (!paper) throw new Error("this browser gives no 2D canvas");
 

@@ -5,6 +5,7 @@ const linear = Array.from({ length: 256 }, (_, i) => {
   return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
 });
 export interface LightReading {
+  thumbnail?: string;
   mean: number;
   nearBlack: number;
   nearWhite: number;
@@ -46,7 +47,21 @@ export function meterRGB(
         : Math.log2(Math.max(0.0001, mean) / Math.max(0.0001, previous)),
   };
 }
-export function createMeter(source: HTMLCanvasElement) {
+function snapshotter(source: HTMLCanvasElement) {
+  const thumb = document.createElement("canvas");
+  const scale = Math.min(1, 256 / Math.max(source.width, source.height));
+  thumb.width = Math.max(1, Math.round(scale * source.width));
+  thumb.height = Math.max(1, Math.round(scale * source.height));
+  const context = thumb.getContext("2d");
+  if (!context) throw Error("Cannot create meter thumbnails");
+  return () => {
+    context.drawImage(source, 0, 0, thumb.width, thumb.height);
+    return thumb.toDataURL("image/jpeg", 0.8);
+  };
+}
+
+export function createMeter(source: HTMLCanvasElement, preview = false) {
+  const snapshot = preview ? snapshotter(source) : undefined;
   const grid = document.createElement("canvas");
   grid.width = Math.min(256, source.width);
   grid.height = Math.min(256, source.height);
@@ -63,7 +78,10 @@ export function createMeter(source: HTMLCanvasElement) {
       ctx.getImageData(0, 0, grid.width, grid.height).data,
       previous,
     );
-    if (!warmup) previous = reading.mean;
+    if (!warmup) {
+      previous = reading.mean;
+      if (snapshot) reading.thumbnail = snapshot();
+    }
     warmup = false;
     return reading;
   };

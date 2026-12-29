@@ -278,7 +278,7 @@ async function timeFrames(
 }
 
 export interface BenchmarkOptions {
-  meter?: boolean;
+  meter?: boolean | "preview";
   profile?: boolean;
   script: string;
   fonts?: FontFaces;
@@ -345,7 +345,7 @@ export async function benchmarkScript(
         script,
         width,
         height,
-        ...(options.meter ? { meter: true } : {}),
+        ...(options.meter ? { meter: options.meter } : {}),
         ...(options.profile ? { profile: true } : {}),
         ...(fonts ? { fonts } : {}),
         ...(texture ? { texture } : {}),

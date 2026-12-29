@@ -5,7 +5,11 @@ import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "../src/cli/main";
-import { packPhysics, samplePhysics } from "../src/cli/physicsChunks";
+import {
+  packPhysics,
+  samplePhysics,
+  unpackPhysics,
+} from "../src/cli/physicsChunks";
 import { encodePhysicsBake } from "../src/shapescript/physicsBake";
 
 it("samples independent pose chunks, including seams, reversals and a short endpoint", async (t) => {
@@ -17,6 +21,7 @@ it("samples independent pose chunks, including seams, reversals and a short endp
   await writeFile(source, text);
   const meta = await packPhysics(source, file, 1);
   assert.equal(meta.chunks, 3);
+  assert.equal(await unpackPhysics(file), text);
   await assert.rejects(packPhysics(source, file, 1), /EEXIST/);
   for (const time of [1, 2.25, 0.875, 2.125, 0, 1]) {
     const result = await samplePhysics(file, time);
@@ -36,10 +41,11 @@ it("samples independent pose chunks, including seams, reversals and a short endp
   const padded = Buffer.concat([bytes, Buffer.alloc(65536)]);
   const lastEntry = 52 + 2 * 36;
   padded.writeUInt32LE(padded.length, lastEntry);
+  const directoryEnd = lastEntry + 40 + padded.readUInt32LE(lastEntry + 36);
   createHash("sha256")
-    .update(padded.subarray(0, lastEntry + 36))
+    .update(padded.subarray(0, directoryEnd))
     .digest()
-    .copy(padded, lastEntry + 36);
+    .copy(padded, directoryEnd);
   await writeFile(file, padded);
   await assert.rejects(samplePhysics(file, 2), /damaged/);
   const flip = (n: number) => {
@@ -48,6 +54,7 @@ it("samples independent pose chunks, including seams, reversals and a short endp
   flip(bytes.length - 1);
   await writeFile(file, bytes);
   await samplePhysics(file, 0);
+  await assert.rejects(unpackPhysics(file), /damaged/);
   await assert.rejects(samplePhysics(file, 2), /damaged/);
   flip(20);
   await writeFile(file, bytes);

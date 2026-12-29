@@ -170,3 +170,55 @@ it("exports solver inputs, samples both built-in solvers and checks joints", asy
   assert.equal(await bake("bad", "--engine", "physika"), 1);
   assert.match(errors, /joints/);
 });
+
+it("replays compressed poses and refuses mismatched scenes before drawing", async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), "m3p-replay-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const path = join(cwd, "a.shape");
+  await writeFile(path, script);
+  let error = "",
+    draws = 0;
+  const cli = (...args: string[]) =>
+    run(args, {
+      cwd,
+      stdout: () => {},
+      stderr: (s) => {
+        error += s;
+      },
+      frames: async (job, use) => {
+        assert.equal(
+          job.physicsBake,
+          await readFile(join(cwd, "a.physics"), "utf8"),
+        );
+        draws++;
+        await use(async () => new Uint8Array([1]));
+      },
+    });
+  assert.equal(
+    await cli(
+      "bake-physics",
+      "a.shape",
+      "--engine",
+      "builtin",
+      "-o",
+      "a.physics",
+    ),
+    0,
+    error,
+  );
+  assert.equal(await cli("physics-pack", "a.physics", "-o", "a.m3p"), 0, error);
+  const render = [
+    "render",
+    "a.shape",
+    "--physics",
+    "a.m3p",
+    "--time",
+    "1.2",
+    "-o",
+  ];
+  assert.equal(await cli(...render, "good.png"), 0, error);
+  await writeFile(path, script.replace("radius .2", "radius .3"));
+  assert.equal(await cli(...render, "bad.png"), 1);
+  assert.match(error, /scene does not match/);
+  assert.equal(draws, 1);
+});

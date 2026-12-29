@@ -6412,7 +6412,9 @@ and the fraction with any channel at 255. Saturated colors can reach 255 too.
 The first measured frame has no reference. Changes use the previous requested
 sample in the order supplied, with a luminance floor of 0.0001. A difference
 of one stop or more is highlighted even across intentional cuts. Metering adds
-CPU work to readback and leaves the scene's exposure unchanged.
+CPU work to readback and leaves the scene's exposure unchanged. With `--preview`,
+the HTML pairs adjacent frames with their measured change. Only HTML embeds
+the JPEG thumbnails. JSON and text output contain measurements alone.
 
 For local random access to baked motion, see [physics caches](docs/physika.md#random-access-to-local-poses-874).
 
