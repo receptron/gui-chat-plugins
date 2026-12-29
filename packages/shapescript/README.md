@@ -5043,6 +5043,7 @@ postprocess {
 }
 ```
 
+- `painterly .85` (0 to 1, default 0, 8.101+) mixes in [canvas strokes](examples/vfx/BrushHarbor.shape). The pattern stays fixed in screen space while the camera moves. Both renderers take five extra samples per pixel when enabled.
 - `vignette 0.4` (0 to 1, default 0) darkens the scene light toward the corners,
   before tone mapping.
 - `contrast 1.2` (0 to 2, default 1) steepens or flattens the tone-mapped picture
@@ -5369,6 +5370,14 @@ Use `position x y z`, `size width height` (depth for water), `color r g b`,
 `duration 8` supplies a timeline when no tracks set one (up to 300 seconds).
 These are procedural viewer effects. They do not collide with bodies or
 export as animated vertex caches.
+
+On a root `cloth` in 8.101+, `tear 1 3.6 .81` opens a seeded seam from the
+free right edge towards the pinned left edge. Supply start and end in scene
+seconds within duration, then the fraction of width in (0, 1]. Change `seed`
+to vary the seam. Wind speed changes flutter independently of tear timing.
+See [TornBanner](examples/vfx/TornBanner.shape). The split is authored and
+has no tension solver. For a material that burns holes on a sheet facing
++Z, see [AshSilk](examples/vfx/AshSilk.shape).
 
 **Trailing cloth.** A `cloth { … }` inside an `attach "bone" { … }` of a `rig` or a `skeleton`
 is another thing: a strip pinned at that bone by one end (a scarf, a ribbon, a pennant) that
@@ -6472,6 +6481,30 @@ internal frame may contain at most 16 MiPixels with no axis over 8192.
 At 1280 × 720 both modes fit. At 1920 × 1080 use 2×. Defaults are unchanged.
 
 From 8.99, [colored vertex caches](scripts/experimental/fluid/README.md) animate per-vertex color and motion together.
+
+**Local debris experiment (8.101+).** From `packages/shapescript`, run
+`node scripts/experimental/debris.mjs > blocks.shape` to generate animation
+tracks. [ReverseRuin](examples/vfx/ReverseRuin.shape) adds lighting and a
+stage to the default tracks. Pass a JSON settings path as the first argument
+to adjust the simulation, for example
+
+```json
+{
+  "mode": "reverse",
+  "rows": 4,
+  "columns": 6,
+  "size": [0.79, 0.59, 0.42],
+  "seed": 712,
+  "impulse": 4,
+  "fps": 20,
+  "seconds": 3
+}
+```
+
+Choose `forward`, `reverse`, or `mirror` (default, twice the duration).
+The local solver handles up to 128 boxes, 12 seconds at up to 60 fps,
+and 12,000 sampled intervals including mirrored playback. The output uses
+standard keys. No physics service or external simulation file is needed.
 
 Replay a sampled cloth mesh with [vertex caches](docs/physika.md#vertex-replay-878).
 Use `render scene.shape --vertex-cache fabric.json -o replay.html` to save a

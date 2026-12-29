@@ -1,0 +1,97 @@
+// A lateen sail crosses the reflected path of the setting sun.
+camera {
+ position 0 2.25 10
+ target 0 1.35 -2
+ fov .206
+}
+postprocess {
+ tone aces
+ exposure .78
+ painterly .96
+ bloom .14
+ saturation 1.24
+}
+sky {
+ horizon 1 .46 .26
+ mid .34 .19 .46
+ midHeight .24
+ zenith .025 .08 .26
+ sun -.18 .062 -1
+}
+light { color .44 .39 .57 1.4 }
+light {
+ orientation 0 .943 .072
+ color 1 .57 .24 1.1
+}
+surface {
+ size 100 100
+ amplitude .095
+ color .025 .12 .21
+ reflection .25
+ roughness .37
+ duration 6
+}
+sphere {
+ position -6 4 -23
+ size 2.85
+ glow 7 2.2 .44
+}
+detail 8
+for i in 0 to 24 {
+ define h 1.5+1.6*cos(i*.5)+1.5*sin(i*.86)
+ sphere {
+  position i*2-24 -.4 -18
+  size 7 3+h 6
+  color .15 .096 .22
+ }
+}
+for i in 0 to 14 {
+ define h .7+.4*sin(i*4)
+ group {
+  position 3+i*.74 0 -7+.3*cos(i)
+  cube {
+   position 0 h/2 0
+   size .79 h 1
+   color .35 .165 .123
+  }
+  cone {
+   position 0 h+.18 0
+   size 1.18 .48 1.32
+   color .072 .055 .11
+   detail 4
+  }
+  for j in (-.2 .2) {
+   cube {
+    position j h*.55 .51
+    size .11 .23 .02
+    glow 2 .65 .09
+   }
+  }
+ }
+}
+animate {
+ duration 6
+ steps 180
+ motion position -3+time*.83 .145+.046*sin(time*3.3) 1
+ motion orientation 0 .04 .019*sin(time*3)
+ color .029 .013 .041
+ sphere { size 3.08 .38 .76 }
+ cylinder {
+  position 0 1.49 0
+  size .043 3.12 .043
+ }
+ mesh {
+  polygon {
+   color .94 .25 .035
+   point -1.21 .49 0
+   point -.08 .5 0
+   point -.08 2.97 0
+  }
+  polygon {
+   color 1 .79 .5
+   point .08 .52 0
+   point 1.28 .57 0
+   point .08 2.67 0
+  }
+ }
+}

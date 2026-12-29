@@ -219,6 +219,12 @@ const groups: Record<string, Entry[]> = {
       'animate {\nname "comet"\nkey 0 position -1 0 0\nkey 2 position 1 0 0\nsphere { size .1 }\n}\nparticles trail { follow "comet" }',
     ],
     [
+      "tear",
+      "Mulmo3D 8.101.0+. Root cloth only. Start and finish in scene seconds within duration, then fraction of width in (0,1]. Seed varies the split from the free right edge.",
+      "布 裂け目 破れ tearing seam",
+      "cloth {\n size 3 2\n tear 1 3.6 .81\n duration 6\n seed 42\n}",
+    ],
+    [
       "cloth",
       "Waving flag at the root; inside a rig's or skeleton's attach, a scarf or ribbon that trails its bone",
       "旗 布 flag fabric 布地 スカーフ マフラー リボン マント たなびく 吹き流し scarf ribbon cape pennant trailing",
@@ -286,6 +292,12 @@ const groups: Record<string, Entry[]> = {
       "Cast shadows from a light",
       "影 shadows 日陰",
       "light {\norientation 0 .2 .25\nshadow true\n}\nsphere\ncube {\nposition 0 -.55 0\nsize 4 .1 4\n}",
+    ],
+    [
+      "painterly",
+      "Mulmo3D 8.101.0+. Mix in stable screen-space brush strokes from 0 (off) to 1. Five extra samples per pixel when enabled.",
+      "絵画 油絵 筆致 painting brush stroke",
+      "postprocess { painterly .85 }\nsky {}\nsphere {}",
     ],
     [
       "postprocess",

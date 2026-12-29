@@ -1,6 +1,6 @@
 # Reusable visual effects
 
-Except for the standalone UnderGlass scene, each file contains one self-contained export and a small showcase. Paste the export into your scene, then use its name as below. When working with a published version, import the exact reference returned by the catalog and use its alias. The public examples below are CC BY 4.0 by snakajima.
+UnderGlass, BrushHarbor, ReverseRuin and TornBanner are standalone scenes. Each other file contains one self-contained export and a small showcase. Paste the export into your scene, then use its name as below. When working with a published version, import the exact reference returned by the catalog and use its alias. The public examples below are CC BY 4.0 by snakajima.
 
 | Source                               | Preview                                    | Controls and cost per use                                                                                          |
 | ------------------------------------ | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
@@ -26,6 +26,10 @@ Except for the standalone UnderGlass scene, each file contains one self-containe
 | [MagmaPulse](MagmaPulse.shape)       | ![Lava](MagmaPulse.png)                    | Glowing veins on rock. Frequency, width, seconds and emission.                                                     |
 | [TideLace](TideLace.shape)           | ![Foam](TideLace.png)                      | XZ beach. Tide amplitude, foam width, seconds and shore Z.                                                         |
 | [PhaseGhost](PhaseGhost.shape)       | ![Hologram](PhaseGhost.png)                | Lines per unit, glitch strength, seconds and emission.                                                             |
+| [BrushHarbor](BrushHarbor.shape)     | ![Painted harbor](BrushHarbor.png)         | Compare painterly .96 with zero at the same time. Five extra samples per pixel.                                    |
+| [ReverseRuin](ReverseRuin.shape)     | ![Flying masonry](ReverseRuin.png)         | 24 boxes. Three seconds of local simulation play forward and backward.                                             |
+| [TornBanner](TornBanner.shape)       | ![Torn cloth](TornBanner.png)              | One cloth. The tear opens from 1 to 3.6 seconds across 81% of the width.                                           |
+| [AshSilk](AshSilk.shape)             | ![Burning silk](AshSilk.png)               | One cutout shader. Params set XY ignition center, speed and start time. Sparks belong to the showcase.             |
 | [RollingSurf](RollingSurf.shape)     | ![Swells](RollingSurf.png)                 | Directional wave trains. Adjust wavelength, heading and strength with breakers.                                    |
 | [UnderGlass](UnderGlass.shape)       | ![Submerged camera](UnderGlass.png)        | A six-second view of a parasol through a refracting surface.                                                       |
 | [NorthernVeil](NorthernVeil.shape)   | ![Aurora](NorthernVeil.png)                | Volume params control folds, sheet width, period in seconds and lower edge.                                        |
@@ -43,6 +47,7 @@ Except for the standalone UnderGlass scene, each file contains one self-containe
 ```shapescript
 import "snakajima/frost-rift@1.0" as Frost
 import "snakajima/magma-pulse@1.0" as Magma
+import "snakajima/ash-silk@1.0" as Silk
 import "snakajima/northern-veil@1.0" as Veil
 import "snakajima/wind-ribbons@1.0" as Ribbons
 import "snakajima/tide-lace@1.0" as Shore

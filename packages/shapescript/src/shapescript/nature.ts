@@ -1,3 +1,4 @@
+import { clothSeam } from "./clothSeam";
 import { contactField, type ContactJob } from "./contactField";
 import { turf } from "./turf";
 import { vegetation } from "./vegetation";
@@ -89,12 +90,14 @@ export function nature(
     const count =
       name === "position" ||
       name === "color" ||
+      (kind === "cloth" && name === "tear") ||
       (water && name === "breakers") ||
       (optical && (name === "orientation" || name === "absorption"))
         ? 3
         : name === "size"
           ? 2
-          : (water && ["seed", "rain", "foam"].includes(name)) ||
+          : (kind === "cloth" && name === "seed") ||
+              (water && ["seed", "rain", "foam"].includes(name)) ||
               (optical && Object.hasOwn(surfaceControls, name)) ||
               ["duration", "speed", "opacity", "amplitude"].includes(name)
             ? 1
@@ -191,6 +194,20 @@ export function nature(
     if (optics.drops * optics.radius ** 2 * optics.lifetime > 1)
       throw Error("surface drops × radius² × lifetime must be at most 1");
   }
+  const tear = values.get("tear") as Triple | undefined;
+  if (
+    tear &&
+    !(
+      tear[0] >= 0 &&
+      tear[0] < tear[1] &&
+      tear[1] <= end &&
+      tear[2] > 0 &&
+      tear[2] <= 1
+    )
+  )
+    throw Error(
+      "cloth tear needs 0 <= start < finish <= duration and a depth fraction in (0, 1]",
+    );
   const tint = new THREE.Color(...color);
   const { object, update } = plume
     ? smoke(width, height, tint, opacity, amplitude)
@@ -209,7 +226,7 @@ export function nature(
           speed,
           breakers,
         )
-      : sheet(width, height, tint, opacity, amplitude);
+      : sheet(width, height, tint, opacity, amplitude, tear, seed);
   if (simulation)
     jobs.push({ ...simulation.field, object, width, depth: height });
   object.position.set(...position);
@@ -228,7 +245,7 @@ export function nature(
   const effect: PoseEffect = {
     end,
     seek(time) {
-      update(simulation ? Math.min(time, end) : time * speed);
+      update(simulation ? Math.min(time, end) : time * speed, time);
     },
   };
   effect.seek(0, end);
@@ -241,8 +258,11 @@ function sheet(
   color: THREE.Color,
   opacity: number,
   a: number,
+  tear: Triple | undefined,
+  seed: number,
 ) {
   const geometry = new THREE.PlaneGeometry(w, h, 64, 48);
+  const seam = tear ? clothSeam(geometry, seed) : undefined;
 
   const p = geometry.getAttribute("position");
   const base = p.clone();
@@ -257,7 +277,10 @@ function sheet(
     }),
   );
   const tau = Math.PI * 2;
-  function update(t: number) {
+  function update(t: number, seconds = t) {
+    const front = tear
+      ? 1 - tear[2] * THREE.MathUtils.smoothstep(seconds, tear[0], tear[1])
+      : 1;
     for (let i = 0; i < p.count; i++) {
       const x = base.getX(i),
         u = x / w + 0.5;
@@ -268,9 +291,25 @@ function sheet(
         i,
         base.getY(i) + a * u * (0.22 * Math.sin(phase + 0.7) - 0.35 * u),
       );
+      if (seam) {
+        const loosen = Math.max(
+          0,
+          (i % (geometry.parameters.widthSegments + 1)) /
+            geometry.parameters.widthSegments -
+            front,
+        );
+        const side = seam.side(i);
+        const flap = phase * 1.6 + side * 1.3;
+        p.setY(
+          i,
+          p.getY(i) + side * h * loosen * (0.18 + 0.06 * Math.sin(flap)),
+        );
+        p.setZ(i, p.getZ(i) + loosen * a * 0.86 * Math.cos(flap));
+      }
     }
     p.needsUpdate = true;
     geometry.computeVertexNormals();
+    seam?.smooth(front);
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
   }

@@ -160,7 +160,7 @@ assert.ok(luma(mean(plain, ...CORNER)) > 60, "the background is drawn");
 // Defaults, zeros and the neutral look are the block without them.
 const defaults = await draw(
   "defaults",
-  " grain 0\n vignette 0\n contrast 1\n saturation 1\n look neutral",
+  " painterly 0\n grain 0\n vignette 0\n contrast 1\n saturation 1\n look neutral",
 );
 assert.equal(
   defaults.base64,
@@ -208,6 +208,15 @@ const hard = await draw("contrast-1.5", " contrast 1.5");
 const soft = await draw("contrast-0.6", " contrast 0.6");
 assert.ok(spread(hard) > spread(plain) * 1.1, "contrast above 1 widens");
 assert.ok(spread(soft) < spread(plain) * 0.9, "contrast below 1 narrows");
+
+// Sampling a static canvas must give identical bristles at distant times.
+const brushed = await draw("brush", " painterly .9");
+assert.ok(
+  difference(brushed, plain).count > 0.5 * WIDTH * HEIGHT,
+  "paint is visible",
+);
+const brushLater = await draw("brush-later", " painterly .9", 2.125);
+assert.equal(brushed.base64, brushLater.base64, "brush drifted over time");
 
 // Grain: seen, small, centred on the picture, and a function of time alone.
 const grain = await draw("grain", " grain 0.5");

@@ -2,6 +2,15 @@
 
 Reference [12 demos](https://x.com/nagi_aiwatch/status/2137854143179989061). Use original ShapeScript and engine code. Check attribution and licenses per upstream before importing code. Keep simulation, baking and rendering on the client. MCP stores and validates source and metadata.
 
+## Status in 8.101.0 development
+
+Item 5 now has four independent [studies](examples/vfx/README.md).
+BrushHarbor fixes strokes to the canvas. ReverseRuin replays one local box
+simulation in both directions. TornBanner splits a seeded seam on the
+timeline. AshSilk is the 23rd public part and uses a radial cutout mask.
+Arbitrary fracture, stress propagation, advected brush strokes and coupling
+a burn front to cloth topology remain open.
+
 ## Status in 8.100.0 development
 
 22 public presets including NorthernVeil and WindRibbons. RollingSurf and
