@@ -97,6 +97,11 @@
       "sha256": "4e714b8f34fc8fc85bee02efca42989fe9320c0bd001e4950fd249e75b4972c8",
       "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
     },
+    "rules/harbor": {
+      "times": [0, 2.8333, 5.6667, 8.5],
+      "sha256": "2c5cd16af27e518aecb7427a1df9f8b244897eaa72e22d1182fb12e6ef90d1f2",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
     "sky/sakura-dusk": {
       "times": [0],
       "sha256": "47667d72d04a06b1529fbf125dd2dcbc8bd6a8978d54db2c8a5e4b2c62120718",

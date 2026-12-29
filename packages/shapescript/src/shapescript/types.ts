@@ -1189,6 +1189,8 @@ export interface AnimateNode extends AnimateLines {
 /** What an `animate` and a `bone` both take: how the block moves, where it
  *  stands, and what it carries. */
 export interface AnimateLines {
+  /** Seconds to hold the first pose before playing a referenced motion. */
+  motionDelay?: Expression;
   /** 1-based line of the block's keyword; absent in a tree not parsed from
    *  source. */
   line?: number;

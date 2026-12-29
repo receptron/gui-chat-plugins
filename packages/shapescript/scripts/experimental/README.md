@@ -157,3 +157,10 @@ outweigh the arithmetic savings for small or simple effects. Compare both
 paths on your target adapter before choosing. The verification script checks
 exact PNG equality on the same device, including a repeated time. Other
 drivers may round arithmetic differently across shader stages.
+
+For frame costs, run `node scripts/experimental/verify-webgpu-profile.mjs dist/mulmo3d.mjs new-profile`.
+It uses 50,000 particles at 640 × 360, first warming up and then seeking
+forward and backward. It writes JSON for the four combinations of compute
+and profiling plus an HTML report for each profiled run. Compare the
+unprofiled medians to choose a path on your adapter. Repeat on your own
+scene before changing defaults. A missing GPU timestamp is not a zero cost.

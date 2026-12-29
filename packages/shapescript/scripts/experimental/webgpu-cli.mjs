@@ -56,8 +56,18 @@ export async function withWebGPU(job, use, warn) {
         added.push(name);
       }
     }
+    const profile = !!job.onWebGPUProfile;
     const particleCompute = process.env.MULMO3D_PARTICLE_COMPUTE === "1";
-    stage = await openStage({ built, width, height, device, particleCompute });
+    stage = await openStage({
+      built,
+      width,
+      height,
+      device,
+      particleCompute,
+      profile,
+    });
+
+    if (profile) stage.timing?.track(true);
     if (particleCompute && stage.particles?.blocks)
       warn(
         "WebGPU particle compute: " +
@@ -71,22 +81,48 @@ export async function withWebGPU(job, use, warn) {
         "WebGPU preview: check water reflections against --backend webgl when running software Vulkan under CPU emulation.\n",
       );
     await use(async (time) => {
-      const { pixels } = await stage.frame(time);
+      const frame = await stage.frame(time);
+      const { pixels } = frame;
       if (failure) throw failure;
       for (const gap of stage.gaps())
         if (!reported.has(gap)) {
           warn("WebGPU preview limitation: " + gap + "\n");
           reported.add(gap);
         }
-      if (!supersample) return encodeRgbaPng(pixels, width, height);
-      const half = halfSize(pixels, width, height);
-      return supersample === 4
-        ? encodeRgbaPng(
-            halfSize(half, width / 2, height / 2),
-            width / 4,
-            height / 4,
-          )
-        : encodeRgbaPng(half, width / 2, height / 2);
+      if (supersample) {
+        const half = halfSize(pixels, width, height);
+        return supersample === 4
+          ? encodeRgbaPng(
+              halfSize(half, width / 2, height / 2),
+              width / 4,
+              height / 4,
+            )
+          : encodeRgbaPng(half, width / 2, height / 2);
+      }
+      const start = profile ? performance.now() : 0;
+      const png = encodeRgbaPng(pixels, width, height);
+      if (profile) {
+        const encoded = performance.now();
+        const gpu = await stage.timing?.passes().catch(() => undefined);
+        const measured = (ms) => (Number.isFinite(ms) && ms > 0 ? ms : null);
+        job.onWebGPUProfile({
+          time,
+          cpuMs: {
+            pose: frame.pose,
+            submit: frame.draw,
+            readback: frame.readback,
+            composite: frame.composite,
+            png: encoded - start,
+            query: performance.now() - encoded,
+          },
+          gpuMs: {
+            render: measured(gpu?.render),
+            compute: measured(gpu?.compute),
+          },
+          computeBlocks: stage.particles?.computeBlocks ?? 0,
+        });
+      }
+      return png;
     });
   } finally {
     try {

@@ -6405,6 +6405,10 @@ export class Parser {
           if (rule.steps) node.steps = rule.steps;
           if (rule.duration) node.duration = rule.duration;
           if (rule.ease) node.ease = rule.ease;
+          if (this.isWord(this.current(), "delay")) {
+            this.advance();
+            node.motionDelay = this.parseExpression();
+          }
           applied = true;
           this.expectEndOfStatement();
         } else if (this.isWord(token, "key")) {

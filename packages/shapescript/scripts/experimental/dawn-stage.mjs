@@ -81,6 +81,7 @@ export async function openStage({
   canvas,
   windShelter = false,
   particleCompute = false,
+  profile = false,
   streamRoot,
   updateTitles,
 }) {
@@ -430,14 +431,14 @@ export async function openStage({
 
   return {
     // The browser View opts into timing only around selected live frames.
-    // Offline Dawn renders never request or resolve timestamp queries.
+    // The CLI collects timings only on explicit request.
     timing:
-      canvas && device.features.has("timestamp-query")
+      (canvas || profile) && device.features.has("timestamp-query")
         ? {
             track(enabled) {
               renderer.backend.trackTimestamp = enabled;
             },
-            async resolve() {
+            async passes() {
               const backend = renderer.backend;
               const pending = ["render", "compute"].filter(
                 (type) =>
@@ -446,7 +447,13 @@ export async function openStage({
               const durations = await Promise.all(
                 pending.map((type) => renderer.resolveTimestampsAsync(type)),
               );
-              return durations.reduce((sum, ms) => sum + ms, 0);
+              return Object.fromEntries(
+                pending.map((type, i) => [type, durations[i]]),
+              );
+            },
+            async resolve() {
+              const passes = await this.passes();
+              return Object.values(passes).reduce((sum, ms) => sum + ms, 0);
             },
           }
         : undefined,
@@ -550,6 +557,7 @@ export async function openStage({
         throw new Error(
           `WebGPU failed to read a complete ${width}x${height} RGBA frame`,
         );
+      const received = profile ? performance.now() : 0;
       // Over the paper, as the page puts its canvas (premultiplied).
       if (!scene.background)
         for (let at = 0; at < pixels.length; at += 4) {
@@ -570,6 +578,9 @@ export async function openStage({
         pose: posed - began,
         draw: drawn - posed,
         read: read - drawn,
+        ...(profile
+          ? { readback: received - drawn, composite: read - received }
+          : {}),
       };
     },
     dispose() {

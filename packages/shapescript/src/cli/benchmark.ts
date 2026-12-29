@@ -144,6 +144,8 @@ export function drawingOf(stats: PageDrawStats): Drawing {
 }
 
 export interface BenchmarkResult {
+  backend?: "webgl" | "webgpu";
+  webgpu?: import("./gpuProfile").GpuSample[];
   /** False where no frame could be drawn: the build was timed, the frames
    *  asked for were not, and the rest is a partial result. */
   ok: boolean;
@@ -221,9 +223,9 @@ export function bottleneckOf(
   }`;
   const advice: Record<BottleneckPhase, () => string> = {
     build: () =>
-      `Building the model takes ${ms} ms in Node (read ${build.parseMs}, made ${build.buildMs}, measured ${build.reportMs}), and the page builds it again. Make less of it (${model}): fewer CSG operations, lower detail, one shape repeated rather than many alike.`,
+      `Building the model takes ${ms} ms in Node (read ${build.parseMs}, made ${build.buildMs}, measured ${build.reportMs}), and the renderer builds it again. Make less of it (${model}): fewer CSG operations, lower detail, one shape repeated rather than many alike.`,
     startup: () =>
-      `Starting the browser and building the model in its page takes ${ms} ms, once a command${
+      `Starting the renderer and building the model takes ${ms} ms, once a command${
         build.totalMs * 2 >= costs.startup
           ? `; about ${build.totalMs} ms of it is the model's own build, so a lighter model (${model}) shortens it`
           : ", and little of it is the model"
@@ -286,6 +288,7 @@ async function timeFrames(
 }
 
 export interface BenchmarkOptions {
+  backend?: "webgl" | "webgpu";
   meter?: boolean | "preview";
   profile?: boolean;
   script: string;
@@ -344,6 +347,7 @@ export async function benchmarkScript(
     disposeObject3D(model);
   }
 
+  const webgpu: import("./gpuProfile").GpuSample[] = [];
   let render: RenderTimings | null = null;
   let drawing: Drawing | undefined;
   let renderError: string | undefined;
@@ -356,6 +360,12 @@ export async function benchmarkScript(
         height,
         ...(options.meter ? { meter: options.meter } : {}),
         ...(options.profile ? { profile: true } : {}),
+        ...(options.profile && options.backend === "webgpu"
+          ? {
+              onWebGPUProfile: (sample: import("./gpuProfile").GpuSample) =>
+                webgpu.push(sample),
+            }
+          : {}),
         ...(fonts ? { fonts } : {}),
         ...(texture ? { texture } : {}),
         ...(terrain ? { terrain } : {}),
@@ -389,6 +399,8 @@ export async function benchmarkScript(
   };
   return {
     ok: render !== null,
+    ...(options.backend ? { backend: options.backend } : {}),
+    ...(render && webgpu.length ? { webgpu } : {}),
     ...measured,
     render,
     memory: {
@@ -468,15 +480,30 @@ export function describeBenchmark(
     `build (Node): ${build.totalMs} ms: read ${build.parseMs}, made ${build.buildMs}, measured ${build.reportMs}`,
     ...(render
       ? [
-          `startup (browser, page and the model built in it): ${render.startupMs} ms`,
+          `startup (renderer and model): ${render.startupMs} ms`,
           `first frame: ${render.firstFrameMs} ms`,
           `frame after it: ${render.frameMs} ms (median of ${render.frames.length}, slowest ${render.slowestFrameMs} ms)`,
           ...render.frames.map(
             (each) => `  ${seconds(each.time)} s\t${each.ms} ms`,
           ),
-          `browser closed: ${render.closeMs} ms`,
+          `renderer closed: ${render.closeMs} ms`,
         ]
       : [`frames: not measured: ${result.renderError}`]),
+    ...(result.webgpu?.map((r, i) =>
+      [
+        i ? r.time + " s" : "first",
+        ...Object.entries(r.cpuMs).map(
+          ([key, v]) => key + " " + v.toFixed(2) + " ms",
+        ),
+        ...Object.entries(r.gpuMs).map(
+          ([key, v]) =>
+            "GPU " +
+            key +
+            " " +
+            (v === null ? "unmeasured" : v.toFixed(3) + " ms"),
+        ),
+      ].join(" · "),
+    ) ?? []),
     ...(result.drawing ? describeDrawing(result.drawing) : []),
     ...(result.drawing?.meterTrend
       ? [describeTrend(result.drawing.meterTrend)]

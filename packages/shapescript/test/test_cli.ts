@@ -861,6 +861,53 @@ describe("mulmo3d benchmark", () => {
     return { frames, now: () => clock };
   };
 
+  it("profiles WebGPU warmup and out-of-order seeks without fabricating GPU times", async () => {
+    const { benchmarkScript, describeBenchmark } =
+      await import("../src/cli/benchmark");
+    const { gpuReport } = await import("../src/cli/gpuProfile");
+    const frames: WithFrames = async (job, use) => {
+      await use(async (time) => {
+        job.onWebGPUProfile?.({
+          time,
+          cpuMs: {
+            pose: 1,
+            submit: 2,
+            readback: 3,
+            composite: 4,
+            png: 5,
+            query: 0,
+          },
+          gpuMs: { render: null, compute: null },
+          computeBlocks: 0,
+        });
+        return new Uint8Array();
+      });
+    };
+    const opts = {
+      script: OFF,
+      width: 128,
+      height: 128,
+      times: [1, 0, 1],
+      frames,
+      backend: "webgpu" as const,
+    };
+    assert.equal((await benchmarkScript(opts)).webgpu, undefined);
+    const result = await benchmarkScript({ ...opts, profile: true });
+    assert.deepEqual(
+      result.webgpu?.map((row) => row.time),
+      [1, 1, 0, 1],
+    );
+    assert.match(describeBenchmark("test", result), /GPU compute unmeasured/);
+    const html = gpuReport("<file>", 128, 128, result.webgpu ?? []);
+    assert.match(html, /&lt;file&gt;/);
+    assert.match(html, /First · 1 s/);
+    assert.throws(
+      () =>
+        parseArgs(["benchmark", "a.shape", "--backend", "webgpu", "--meter"]),
+      /requires --backend webgl/,
+    );
+  });
+
   it("times the build, the startup, the first frame and each after it", async () => {
     const { benchmarkScript } = await import("../src/cli/benchmark");
     const drawn: number[] = [];
@@ -1359,12 +1406,13 @@ it("bounds opt-in colour supersampling and preserves requested dimensions", () =
   );
 });
 
-it("selects WebGPU only for supported render and movie requests", () => {
+it("selects WebGPU for render, movie and benchmark", () => {
   const render = ["render", "a.shape", "-o", "a.png"];
   for (const command of [
     "render a.shape -o a.png --backend webgpu --time 2 --supersample 2 --fonts path --terrain a.zip --texture a.png=a.png --geometry a.bin=a.bin",
     "render a.shape -o frames --backend=webgpu --times 0,1",
     "movie a.shape -o a.mp4 --backend webgpu --fps 30",
+    "benchmark a.shape --backend webgpu --profile --json",
   ]) {
     const opt = parseArgs(command.split(" "));
     assert.ok(opt !== "help");
