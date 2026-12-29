@@ -457,7 +457,26 @@ export function vegetation(
   const result = display();
   result.position.fromArray(values.get("position") ?? [0, 0, 0]);
   if (!wind) return { object: result, effect: undefined };
-  const rest = pos.clone();
+  // Expand sin(time + phase) once per vertex. Only the two temporal
+  // frequencies need trigonometry when the playback position changes.
+  const terms = new Float32Array(pos.count * 7);
+  let peak = 0;
+  for (let i = 0, j = 0; i < pos.count; i++, j += 7) {
+    const x = pos.getX(i),
+      z = pos.getZ(i),
+      w = at(weights, i);
+    const a = z - x * 1.7,
+      b = -x * 3.4 - z * 2;
+    terms[j] = x;
+    terms[j + 1] = z;
+    terms[j + 2] = 0.32 * w;
+    terms[j + 3] = 0.48 * w * Math.cos(a);
+    terms[j + 4] = 0.48 * w * Math.sin(a);
+    terms[j + 5] = 0.32 * w * Math.cos(b);
+    terms[j + 6] = 0.32 * w * Math.sin(b);
+    peak = Math.max(peak, Math.abs(w));
+  }
+  weights.length = 0;
   const mirror = previewPose(geometry, "wind");
   let bounds: THREE.Sphere | undefined;
   const effect: PoseEffect = {
@@ -468,9 +487,6 @@ export function vegetation(
           geometry.computeBoundingSphere();
           bounds = geometry.boundingSphere?.clone() ?? new THREE.Sphere();
           // Gust range is 1.6 weights, with a 0.31 lateral component.
-          let peak = 0;
-          for (const weight of weights)
-            peak = Math.max(peak, Math.abs(weight ?? 0));
           bounds.radius += 1.68 * peak;
         }
         for (const level of levels) {
@@ -479,16 +495,19 @@ export function vegetation(
         }
         return;
       }
-      for (let i = 0; i < pos.count; i++) {
-        const x = rest.getX(i),
-          z = rest.getZ(i);
+      const s1 = Math.sin(time * 2.8),
+        c1 = Math.cos(time * 2.8),
+        s2 = Math.sin(time * 4),
+        c2 = Math.cos(time * 4);
+      for (let i = 0, j = 0; i < pos.count; i++, j += 7) {
         const gust =
-          (weights[i] ?? 0) *
-          (0.48 * Math.sin(time * 2.8 - x * 1.7 + z) +
-            0.32 * Math.sin(time * 4 - x * 3.4 - z * 2) +
-            0.32);
-        pos.setX(i, x + gust);
-        pos.setZ(i, z + 0.31 * gust);
+          at(terms, j + 2) +
+          s1 * at(terms, j + 3) +
+          c1 * at(terms, j + 4) +
+          s2 * at(terms, j + 5) +
+          c2 * at(terms, j + 6);
+        pos.setX(i, at(terms, j) + gust);
+        pos.setZ(i, at(terms, j + 1) + 0.31 * gust);
       }
       pos.needsUpdate = true;
       for (const level of levels) {
