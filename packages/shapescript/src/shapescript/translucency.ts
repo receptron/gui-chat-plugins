@@ -1,8 +1,13 @@
+import { instanceSurface, markInstanceSurface } from "./glslMaterial";
 import type { Material } from "three";
 
 // Thin diffuse transmission for backlit petals, leaves and fabric. Use the
 // incident radiance after Three applies the light attenuation and shadow.
 export function applyTranslucency(material: Material, amount: number) {
+  const instanceable =
+    instanceSurface(material) ||
+    (!Object.hasOwn(material, "onBeforeCompile") &&
+      !Object.hasOwn(material, "customProgramCacheKey"));
   const before = material.onBeforeCompile;
   const key = material.customProgramCacheKey();
   material.onBeforeCompile = (shader, renderer) => {
@@ -24,4 +29,5 @@ void RE_Thin(const in IncidentLight light, const in vec3 p,const in vec3 n,const
     );
   };
   material.customProgramCacheKey = () => key + "|thin-light";
+  if (instanceable) markInstanceSurface(material);
 }

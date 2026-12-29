@@ -20,11 +20,17 @@ export async function preview(script, options, canvas, width, height, fail) {
     }
   } else device = await adapter.requestDevice();
   let live = true;
+  let failure;
+  const report = (message) => {
+    if (!live || failure) return;
+    failure = new Error(message);
+    fail(message);
+  };
   device.lost.then((info) => {
-    if (live) fail(info.message || "GPU device lost");
+    report(info.message || "GPU device lost");
   });
   device.addEventListener("uncapturederror", (e) => {
-    if (live) fail(e.error.message);
+    report(e.error.message || "Uncaptured GPU error");
   });
   try {
     const {
@@ -33,6 +39,7 @@ export async function preview(script, options, canvas, width, height, fail) {
       updateTitles,
       terrain,
       windShelter,
+      particleCompute,
       ...assets
     } = options;
     // The lazy module has a separate Survey constructor. Reuse the decoded
@@ -47,11 +54,18 @@ export async function preview(script, options, canvas, width, height, fail) {
       device,
       canvas,
       windShelter: windShelter === true,
+      particleCompute: particleCompute === true,
       streamRoot,
       updateTitles,
     });
     return {
       present: stage.present,
+      // Cold pipelines can still be compiling seconds after present()
+      // submitted the first frame. Keep WebGL visible until it finishes.
+      async ready() {
+        await device.queue.onSubmittedWorkDone();
+        if (failure) throw failure;
+      },
       timing: stage.timing,
       gaps: stage.gaps,
       fallbackReason: stage.fallbackReason,

@@ -2,6 +2,7 @@ import type { PerspectiveCamera } from "three";
 import { LiveWebGpuTimer, type WebGpuTiming } from "./liveWebGpuTimer";
 type Stage = {
   timing?: WebGpuTiming;
+  ready?(): Promise<void>;
   present(
     time: number,
     camera: PerspectiveCamera,
@@ -29,6 +30,36 @@ declare const __GPU_VIEW_URL__: string;
 export const previewUrl =
   typeof __GPU_VIEW_URL__ === "string" ? __GPU_VIEW_URL__ : "";
 
+// A missing API is a property of this browsing context. Do not infer a GPU
+// driver or scene failure until an adapter was actually requested.
+export function gpuUnavailable(
+  blocked: string | undefined,
+  secure: boolean,
+  exposed: boolean,
+  embedded: boolean,
+) {
+  if (blocked) return blocked + " requires WebGL";
+  if (!secure) return "WebGPU needs a secure context. Open the HTTPS page.";
+  if (!exposed)
+    return embedded
+      ? "WebGPU API missing in this view. Open in a browser."
+      : "WebGPU API missing. Try a WebGPU-enabled browser.";
+  return undefined;
+}
+
+export function gpuFailure(
+  phase: "load" | "start" | "draw" | "device",
+  error: unknown,
+) {
+  const detail = error instanceof Error ? error.message : String(error);
+  if (phase === "load") return "WebGPU module failed to load. " + detail;
+  if (phase === "start" && detail === "No WebGPU adapter")
+    return "No WebGPU adapter. Check hardware acceleration.";
+  if (phase === "start") return "WebGPU startup failed. " + detail;
+  if (phase === "device") return "WebGPU device error. " + detail;
+  return "WebGPU draw failed. " + detail;
+}
+
 export function gpuSwitch(
   holder: HTMLElement,
   gl: HTMLCanvasElement,
@@ -50,7 +81,14 @@ export function gpuSwitch(
     generation = 0;
   let timer: LiveWebGpuTimer | undefined;
   let gpuMs: number | undefined;
-  const reset = (why = "") => {
+  let warmup: "cold" | "pending" | "ready" = "cold";
+  const unavailable = gpuUnavailable(
+    blocked,
+    window.isSecureContext,
+    typeof navigator.gpu?.requestAdapter === "function",
+    window.self !== window.top,
+  );
+  const reset = (why = unavailable ?? "") => {
     generation++;
     timer?.reset();
     timer = undefined;
@@ -59,7 +97,7 @@ export function gpuSwitch(
     gl.style.opacity = "";
     const old = active;
     active = undefined;
-    button.disabled = false;
+    button.disabled = !!unavailable;
     button.textContent = why
       ? "WebGL · " + why.slice(0, 65)
       : "WebGL → WebGPU β";
@@ -67,13 +105,8 @@ export function gpuSwitch(
     old?.dispose();
   };
   reset();
-  if (blocked || !("gpu" in navigator)) {
-    button.disabled = true;
-    button.textContent = blocked
-      ? "WebGL · " + blocked + " requires WebGL"
-      : "WebGL · WebGPU unavailable";
-  }
   button.onclick = async () => {
+    if (unavailable) return;
     if (active) {
       reset();
       redraw();
@@ -87,27 +120,29 @@ export function gpuSwitch(
     };
     button.disabled = true;
     button.textContent = "Starting WebGPU…";
+    let phase: "load" | "start" = "load";
     try {
       const mod: Module = await import(/* @vite-ignore */ previewUrl);
       if (token !== generation) return;
+      phase = "start";
       const next = await mod.preview(
         script,
         options,
         canvas,
         gl.width,
         gl.height,
-        fail,
+        (detail) => fail(gpuFailure("device", detail)),
       );
       if (token !== generation) {
         next.dispose();
         return;
       }
+      warmup = next.ready ? "cold" : "ready";
       active = next;
       timer = new LiveWebGpuTimer(next.timing);
-      button.disabled = false;
       redraw();
     } catch (e) {
-      fail(String(e));
+      fail(gpuFailure(phase, e));
     }
   };
   return {
@@ -121,6 +156,7 @@ export function gpuSwitch(
     ) {
       const stage = active;
       if (!stage || !timer) return false;
+      if (warmup === "pending") return false;
       try {
         updateStream();
         gpuMs = timer.draw(measure, () =>
@@ -131,7 +167,26 @@ export function gpuSwitch(
           reset(missing);
           return false;
         }
+        // Submission can precede the first completed GPU frame by seconds.
+        // Keep WebGL visible and redraw even when paused. Ignore stale queues.
+        if (warmup === "cold" && stage.ready) {
+          warmup = "pending";
+          stage.ready().then(
+            () => {
+              if (stage !== active) return;
+              warmup = "ready";
+              redraw();
+            },
+            (error) => {
+              if (stage !== active) return;
+              reset(gpuFailure("draw", error));
+              redraw();
+            },
+          );
+          return false;
+        }
         if (!canvas.isConnected) {
+          button.disabled = false;
           const warnings = stage.gaps();
           button.before(canvas);
           gl.style.opacity = "0";
@@ -141,7 +196,7 @@ export function gpuSwitch(
         }
         return true;
       } catch (e) {
-        reset(String(e));
+        reset(gpuFailure("draw", e));
         return false;
       }
     },

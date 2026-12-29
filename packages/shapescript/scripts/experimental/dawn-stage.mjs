@@ -75,6 +75,7 @@ export async function openStage({
   device,
   canvas,
   windShelter = false,
+  particleCompute = false,
   streamRoot,
   updateTitles,
 }) {
@@ -175,7 +176,13 @@ export async function openStage({
     }[info.postprocess.tone];
     if (tone !== undefined) renderer.toneMapping = tone;
     renderer.toneMappingExposure = info.postprocess.exposure ?? 1;
-    bloom = portBloom(renderer, width, height, info.postprocess);
+    bloom = portBloom(
+      renderer,
+      width,
+      height,
+      info.postprocess,
+      !!updateTitles,
+    );
     if (info.postprocess.fog) {
       scene.fog = new THREE.FogExp2(
         new THREE.Color(...(info.postprocess.fogColor ?? [0.65, 0.75, 0.85])),
@@ -264,7 +271,14 @@ export async function openStage({
   // the first sift. A block it cannot draw as written stays, and is said.
   const particles =
     process.env.PARTICLE_PORT === "1"
-      ? portParticles(scene, { draftOf: glowDraftOf })
+      ? portParticles(scene, {
+          draftOf: glowDraftOf,
+          renderer:
+            particleCompute &&
+            device.limits.maxStorageBuffersPerShaderStage >= 4
+              ? renderer
+              : null,
+        })
       : null;
   for (const what of particles?.unsupported ?? [])
     gap(`particle port: not drawn: ${what}`);
@@ -309,11 +323,14 @@ export async function openStage({
       for (const one of [material].flat()) {
         if (one.isNodeMaterial) continue;
         try {
+          if (prepareWind(object, one, shelter)) {
+            shaders.prepare(one);
+            continue;
+          }
           if (
             prepareProbes(one) ||
             prepareSurvey(object, one, gap) ||
             prepareTurf(object, one, gap) ||
-            prepareWind(object, one, shelter) ||
             projectTexture(one) ||
             shaders.prepare(one) ||
             prepareNoise(one) ||
@@ -431,7 +448,11 @@ export async function openStage({
     samples: renderer.samples,
     /** What PARTICLE_PORT=1 took over: null without it. */
     particles: particles
-      ? { blocks: particles.blocks, particles: particles.particles }
+      ? {
+          blocks: particles.blocks,
+          particles: particles.particles,
+          computeBlocks: particles.computeBlocks,
+        }
       : null,
     fallbackReason: () => missing,
     gaps: () =>
@@ -457,7 +478,7 @@ export async function openStage({
         renderer.setSize(w, h, false);
         if (bloom) {
           bloom.dispose();
-          bloom = portBloom(renderer, w, h, info.postprocess);
+          bloom = portBloom(renderer, w, h, info.postprocess, !!updateTitles);
         }
       }
       if (lightingMode !== mode) {

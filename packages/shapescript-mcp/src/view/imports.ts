@@ -3,6 +3,7 @@ import {
   namespacePartTexture,
   namespacePartTextures,
   partDirectives,
+  parseShapeScript,
 } from "@gui-chat-plugin/shapescript";
 
 export type ImportPlan = {
@@ -57,6 +58,23 @@ export async function expandViewImports(
           kind: string;
         };
         if (typeof block !== "string" || !block) throw Error();
+        // Linked rule blocks retain their keyword. Validate them in isolation
+        // before the caller can supply any local names or overrides.
+        if (
+          ["scatter", "motion", "behavior"].includes(kind) ||
+          /^(scatter|motion|behavior)\b/.test(block)
+        ) {
+          const [node, more] = parseShapeScript(
+            "export define PinnedRule " + block,
+          );
+          if (
+            node?.type !== "define" ||
+            !node.rule ||
+            node.rule !== kind ||
+            more
+          )
+            throw Error();
+        }
         if (kind === "generator") generators.add(ref);
         const slot = plan.slots[ref];
         parts.set(

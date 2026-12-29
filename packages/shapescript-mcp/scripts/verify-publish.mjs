@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { crc32 } from "node:zlib";
 import puppeteer from "puppeteer";
+import { shapeScriptToGlb } from "@gui-chat-plugin/shapescript";
 import { encodePng } from "../dist/index.js";
 
 const view = readFileSync(
@@ -29,6 +30,22 @@ try {
     textureId +
     "?token=" +
     "b".repeat(32);
+  // A publication carrying a model ID must carry the matching model URL.
+  // Serve a minimal local GLB for the stand-in host.
+  const modelUrl =
+    "https://share.example/api/textures/" +
+    "c".repeat(32) +
+    "?token=" +
+    "d".repeat(32);
+  const model = Buffer.from(await shapeScriptToGlb("cube"));
+  const serveModel = (request) =>
+    request.url() === modelUrl
+      ? request.respond({
+          contentType: "model/gltf-binary",
+          body: model,
+          headers: { "Access-Control-Allow-Origin": "*" },
+        })
+      : request.abort();
   await page.setRequestInterception(true);
   page.on("request", (request) =>
     request.url() === image
@@ -37,10 +54,10 @@ try {
           body: Buffer.from(data, "base64"),
           headers: { "Access-Control-Allow-Origin": "*" },
         })
-      : request.abort(),
+      : serveModel(request),
   );
   await page.evaluate(
-    ({ view, input, draft, textureId, image, url }) => {
+    ({ view, input, draft, textureId, image, url, modelUrl }) => {
       const frame = document.createElement("iframe");
       frame.style = "border:none;width:100%;height:480px";
       document.body.style.margin = "0";
@@ -91,7 +108,7 @@ try {
                 },
               },
             });
-          window.parts = (title, shaderParts, shaderTypes) =>
+          window.parts = (title, shaderParts, shaderTypes, ruleTypes) =>
             send({
               method: "ui/notifications/tool-result",
               params: {
@@ -101,7 +118,12 @@ try {
                     title,
                     script: "cube",
                     publish: {
-                      parts: ["Lamp", ...(shaderParts ?? [])],
+                      parts: [
+                        "Lamp",
+                        ...(shaderParts ?? []),
+                        ...Object.keys(ruleTypes ?? {}),
+                      ],
+                      ...(ruleTypes ? { ruleTypes } : {}),
                       ...(shaderParts ? { shaderParts } : {}),
                       ...(shaderTypes ? { shaderTypes } : {}),
                     },
@@ -115,7 +137,14 @@ try {
               method: "ui/notifications/tool-result",
               params: {
                 content: [],
-                _meta: { shape: { title, script: "cube", publish } },
+                _meta: {
+                  shape: {
+                    title,
+                    script: "cube",
+                    publish,
+                    ...(publish.modelId ? { modelUrl } : {}),
+                  },
+                },
               },
             });
           window.present();
@@ -164,7 +193,7 @@ try {
       );
       document.body.append(frame);
     },
-    { view, input, draft, textureId, image, url },
+    { view, input, draft, textureId, image, url, modelUrl },
   );
   const frame = page.frames()[1];
   const agree = "#publication input[type=checkbox]";
@@ -250,15 +279,16 @@ try {
       { timeout: 8000, polling: 100 },
       title,
     );
-  const kit = async (title, shaderParts, shaderTypes) => {
+  const kit = async (title, shaderParts, shaderTypes, ruleTypes) => {
     await page.evaluate(
-      (title, names, types) => {
+      (title, names, types, rules) => {
         window.calls = [];
-        window.parts(title, names, types);
+        window.parts(title, names, types, rules);
       },
       title,
       shaderParts,
       shaderTypes,
+      ruleTypes,
     );
     await opened(title);
     return frame.$$eval(part + " option", (all) =>
@@ -305,6 +335,28 @@ try {
   ]) {
     await frame.select(part, name);
     assert.equal(await reuseLabel(), label);
+  }
+  assert.deepEqual(
+    await kit("Rules", undefined, undefined, {
+      Grove: "scatter",
+      Rise: "motion",
+      Flock: "behavior",
+    }),
+    [
+      ["Lamp", "Lamp · model"],
+      ["Grove", "Grove · scatter pattern"],
+      ["Rise", "Rise · motion"],
+      ["Flock", "Flock · swarm behavior"],
+    ],
+  );
+  await frame.click(reuse);
+  for (const [name, label] of [
+    ["Grove", "scatter pattern"],
+    ["Rise", "motion"],
+    ["Flock", "swarm behavior"],
+  ]) {
+    await frame.select(part, name);
+    assert.equal(await reuseLabel(), " Publish as reusable " + label);
   }
   assert.deepEqual(await kit("Frosted", ["Frost", "Borealis"]), [
     ["Lamp", "Lamp · model"],
@@ -384,7 +436,7 @@ try {
     ],
   );
   assert.deepEqual(await filed("Chair", { author: "artist", modelId }), [
-    "@artist · Anyone can download the entire GLB or terrain ZIP and view the source.",
+    "@artist · Anyone can download the entire GLB, .physics file or terrain ZIP and view the source.",
     { title: "Chair", script: "cube", acceptLicense: true, model_id: modelId },
   ]);
   assert.deepEqual(await filed("Box", { author: "artist" }), [
@@ -423,15 +475,30 @@ try {
     const page = await browser.newPage();
     await page.setViewport({ width: 400, height: 500 });
     await page.setRequestInterception(true);
-    page.on("request", (request) => request.abort());
+    page.on("request", serveModel);
     await page.evaluate(
-      ({ view, url, serverTools, bridge, native, locale, fast, publish }) => {
+      ({
+        view,
+        url,
+        serverTools,
+        bridge,
+        native,
+        locale,
+        fast,
+        publish,
+        modelUrl,
+      }) => {
         const frame = document.createElement("iframe");
         frame.style = "border:none;width:100%;height:480px";
         document.body.style.margin = "0";
         window.nativeCalls = [];
         window.bridgeCalls = [];
-        const shape = { title: "Cube", script: "cube", publish };
+        const shape = {
+          title: "Cube",
+          script: "cube",
+          publish,
+          ...(publish.modelId ? { modelUrl } : {}),
+        };
         const shared = {
           title: "Cube",
           shared: true,
@@ -527,7 +594,17 @@ try {
         );
         document.body.append(frame);
       },
-      { view, url, serverTools, bridge, native, locale, fast, publish },
+      {
+        view,
+        url,
+        serverTools,
+        bridge,
+        native,
+        locale,
+        fast,
+        publish,
+        modelUrl,
+      },
     );
     const frame = page.frames()[1];
     await frame.waitForSelector("#publish", { timeout: 8000 });

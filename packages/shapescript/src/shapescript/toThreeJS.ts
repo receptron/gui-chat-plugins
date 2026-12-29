@@ -8569,6 +8569,7 @@ export class Converter {
   }
 
   private handleDefine(node: DefineNode): void {
+    if (node.rule) return;
     // A value or a function is the evaluator's; a custom shape block is kept
     // here, since its body is scene nodes.
     // An effect definition is already in the blocks that named it (the parser).

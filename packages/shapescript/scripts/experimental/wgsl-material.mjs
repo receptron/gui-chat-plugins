@@ -9,6 +9,11 @@ import {
   faceDirection,
   float,
   modelScale,
+  modelWorldMatrix,
+  positionGeometry,
+  normalGeometry,
+  referenceAttribute,
+  Fn,
   modelViewMatrix,
   positionViewDirection,
   varying,
@@ -146,9 +151,31 @@ export function colourShaders() {
         });
       for (const [i, layer] of upper.entries())
         layers.push(compileLayer(layer, i + 1, clock));
-      const frame = modelScale.max(1e-6);
-      const p = positionLocal.mul(frame),
-        n = normalLocal.div(frame).normalize();
+      // WebGL evaluates colour at the original, unbent prototype point.
+      // Three's positionLocal already has the placement and bend applied.
+      // The same material can be drawn both ways. Select at compile
+      // time for each object, independently of traversal order.
+      const frame = varying(
+        Fn((builder) => {
+          if (!builder.object.isInstancedMesh) return modelScale.max(1e-6);
+          const world = modelWorldMatrix.mul(
+            referenceAttribute("instanceMatrix", "mat4"),
+          );
+          return vec3(
+            world[0].xyz.length(),
+            world[1].xyz.length(),
+            world[2].xyz.length(),
+          ).max(1e-6);
+        })(),
+      );
+      const prototype = (geometry, local) =>
+        Fn((builder) =>
+          builder.object.isInstancedMesh || material.positionNode
+            ? geometry
+            : local,
+        )();
+      const p = prototype(positionGeometry, positionLocal).mul(frame),
+        n = prototype(normalGeometry, normalLocal).div(frame).normalize();
       const result = compose(layers, material, p, n);
       material.colorNode = result.rgb;
       if (layers.some((l) => l.info.mode !== 3)) {

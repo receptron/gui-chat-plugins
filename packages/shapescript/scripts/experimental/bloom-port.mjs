@@ -38,7 +38,13 @@ import {
   smoothstep,
 } from "three/tsl";
 
-export function portBloom(renderer, width, height, options) {
+export function portBloom(
+  renderer,
+  width,
+  height,
+  options,
+  compositeTitles = false,
+) {
   const temporalWeight = !options?.motionBlur && options?.temporal;
   const indirect = options?.ao || options?.bounce;
   const grade =
@@ -270,7 +276,16 @@ export function portBloom(renderer, width, height, options) {
       .mul(cover);
     result = result.add(amount).max(0);
   }
-  pass(null, result, max(source.a.saturate(), peak(grade ? shown : result)));
+  // Screen titles use Three's sRGB output framebuffer. Keep the final
+  // quad in that same buffer or the title pass will resolve over an empty
+  // frame. Grain above is defined in display space.
+  pass(
+    null,
+    compositeTitles
+      ? result.colorSpaceToWorking(renderer.outputColorSpace).rgb
+      : result,
+    max(source.a.saturate(), peak(grade ? shown : result)),
+  );
   return {
     render(scene, camera, time = 0, previousTime) {
       frame.value = grainFrameAt(time);
@@ -297,6 +312,7 @@ export function portBloom(renderer, width, height, options) {
         for (const { dest, material, enabled = true } of passes) {
           if (!enabled) continue;
           quad.material = material;
+          if (!dest && compositeTitles) renderer.outputColorSpace = space;
           renderer.setRenderTarget(dest ?? before);
           quad.render(renderer);
         }

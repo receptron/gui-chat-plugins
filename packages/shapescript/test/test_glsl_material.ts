@@ -270,7 +270,7 @@ describe("`glsl`, as a model is built with it", () => {
     ]);
   });
 
-  it("is a mesh of its own in a viewer, as a noise is", () => {
+  it("batches repeated geometry with the same validated GLSL material", () => {
     const group = astToThreeJS(
       tree(
         'for i in 1 to 6 {\n cube {\n  name "g0"\n  position (i * 2) 0 0\n }\n}',
@@ -278,9 +278,9 @@ describe("`glsl`, as a model is built with it", () => {
       ),
     );
     const display = createModelDisplay(group);
-    assert.equal(display.object, group);
-    assert.equal(display.stats.batches, 0);
-    assert.equal(display.stats.drawn, 6);
+    assert.equal(display.stats.instances, 6);
+    assert.equal(display.stats.batches, 1);
+    assert.equal(display.stats.drawn, 1);
   });
 
   it("is kept and not drawn where no textures are, or a picture is", () => {

@@ -116,7 +116,7 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "scatter",
-      "Copies on a surface. From 8.48.0, replace count with density N for candidates per unit area across all faces. The count is rounded down before masks and minSpacing. Zero density gives no copies.",
+      "Copies on a surface. In 8.89+ publish placement defaults independently with export define Grove scatter { count 40 }, part.kind scatter. Use pattern Grove on its own line inside scatter and supply the surface and model. Caller settings override defaults. From 8.48.0, replace count with density N for candidates per unit area across all faces. The count is rounded down before masks and minSpacing. Zero density gives no copies.",
       "散布 分布 density 標高 傾斜 密度 Field. In 8.32+, accept takes a probability or boolean and scaleBy takes a positive factor. Both read site, elevation, slopeDegrees, siteNormal and siteId in the scatter block.",
       "scatter {\ncount 12\nsurface { sphere }\nsphere { size .1 }\n}",
     ],
@@ -136,9 +136,15 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "motion",
-      "Formula over time",
+      "Formula over time. In 8.89+ publish transform keys or timed sin/cos/abs formulas as part.kind motion with export define Rise motion { ... }. Use motion Rise alone on a line inside animate, with the model outside the rule.",
       "時間式",
       "animate {\nduration 3\nmotion position sin(time) 0 0\nsphere\n}",
+    ],
+    [
+      "behavior",
+      "8.89+ publish a Boids preset independently with part.kind behavior. Include perception, spacing, separation, alignment, cohesion or steer lines targeting coordinates. Assign it using behavior NAME inside swarm. Caller coefficients override defaults.",
+      "行動 群れ 規則 部品 公開 swarm flock steer behavior",
+      "export define Flock behavior { cohesion .9\n alignment 1.3 }\ndefine Dart { cube { size .05 } }\nswarm Flight { model Dart\n behavior Flock }",
     ],
     [
       "swarm",

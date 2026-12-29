@@ -565,7 +565,9 @@ export interface TransformNode {
   values: Vector3;
 }
 
+export type RuleKind = "scatter" | "motion" | "behavior";
 export interface DefineNode {
+  rule?: RuleKind;
   part?: "export" | "import";
   /** `define Frost shader { … }` (a part's may say `material`) or `define
    *  Borealis aurora { … }`: a value that reads nothing outside its braces.

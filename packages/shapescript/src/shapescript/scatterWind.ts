@@ -1,3 +1,4 @@
+import { instanceSurface, inheritInstanceGlsl } from "./glslMaterial";
 import * as THREE from "three";
 
 export type ScatterWind = {
@@ -162,6 +163,7 @@ function wrap(
   const filter =
     screenLod && lit && original instanceof THREE.MeshStandardMaterial;
   const material = original.clone();
+  if (lit) inheritInstanceGlsl(original, material);
   const gust = !!uniforms.groveGust;
   const key = original.customProgramCacheKey() + (gust ? ":gust-1" : "");
   material.customProgramCacheKey = () =>
@@ -305,8 +307,9 @@ export function createScatterWind(
           : attach(o.material);
         if (
           !Array.isArray(material) &&
-          !Object.hasOwn(o.material, "onBeforeCompile") &&
-          !Object.hasOwn(o.material, "customProgramCacheKey") &&
+          (instanceSurface(o.material) ||
+            (!Object.hasOwn(o.material, "onBeforeCompile") &&
+              !Object.hasOwn(o.material, "customProgramCacheKey"))) &&
           !o.customDepthMaterial &&
           !o.customDistanceMaterial
         )

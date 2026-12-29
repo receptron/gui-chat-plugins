@@ -545,3 +545,30 @@ describe("the two viewers", () => {
     assert.match(stage, /display\?\.dispose\(\);\s+release\(model\);/);
   });
 });
+
+it("batches vetted scatter shaders by material identity and refuses a replacement hook", () => {
+  const item = (x: number) => `scatter {
+  position ${x} 0 0
+  count 12
+  surface { cube {} }
+  cube {
+   size .05
+   glsl "vec3 shade(vec3 p, vec3 n, vec3 base) { return base*abs(p); }"
+  }
+}`;
+  const model = build(item(0) + "\n" + item(2));
+  const display = createModelDisplay(model);
+  assert.deepEqual(
+    runsOf(display.object).map((m) => m.count),
+    [12, 12],
+  );
+  display.dispose();
+  for (const m of meshesOf(model)) {
+    assert.ok(!Array.isArray(m.material));
+    m.material.onBeforeCompile = () => {};
+  }
+  const custom = createModelDisplay(model);
+  assert.equal(custom.stats.batches, 0);
+  custom.dispose();
+  disposeObject3D(model);
+});

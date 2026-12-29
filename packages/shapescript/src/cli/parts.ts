@@ -62,7 +62,8 @@ export const MOST_TERRAIN_BYTES = MAX_GLB_BYTES;
 const MOST_FOUND = 50;
 const TIMEOUT_MS = 20_000;
 const TEXTURE_HEAD = "data:image/png;base64,";
-const KINDS = ["shape", "shader", "material", "generator"];
+const RULES = ["scatter", "motion", "behavior"];
+const KINDS = ["shape", "shader", "material", "generator", ...RULES];
 const GENERATOR = "generator";
 
 export type Fetch = (
@@ -257,10 +258,12 @@ function partOf(value: unknown, ref: string): Part {
   // One block and nothing after it, importing nothing itself: what a script's
   // `import` line is replaced with stays inside its own braces.
   let whole = false;
+  let rule: string | undefined;
   try {
     const { imports, exports } = partDirectives(
       `export define ${info.name} ${block}`,
     );
+    rule = exports[0]?.rule;
     whole =
       imports.length === 0 &&
       exports.length === 1 &&
@@ -269,6 +272,21 @@ function partOf(value: unknown, ref: string): Part {
     // Not a block.
   }
   if (!whole) throw new Invalid("its block is not one definition");
+  if (rule || RULES.includes(info.kind)) {
+    if (rule !== info.kind || info.shader !== undefined)
+      throw new Invalid("part kind does not match the exported rule");
+    try {
+      const [node, more] = parseShapeScript(
+        `export define ${info.name} ${block}`,
+      );
+      if (node?.type !== "define" || node.rule !== rule || more)
+        throw Error("expected a single rule");
+    } catch (error) {
+      throw new Invalid(
+        `invalid ${rule}: ${plain(messageOf(error)).slice(0, 300)}`,
+      );
+    }
+  }
   if (info.kind === "material") {
     try {
       const [node, more] = parseShapeScript(
@@ -1011,7 +1029,7 @@ async function search(
     throw new UsageError("a search query is at most 200 characters");
   if (line.kind !== undefined && !KINDS.includes(line.kind))
     throw new UsageError(
-      `--kind is shape, shader, material or generator, not "${line.kind}"`,
+      `--kind must be one of ${KINDS.join(", ")}. Received "${line.kind}"`,
     );
   if ((line.category ?? "").length > 60)
     throw new UsageError("--category is at most 60 characters");

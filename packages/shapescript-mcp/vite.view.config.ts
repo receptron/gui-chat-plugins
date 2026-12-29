@@ -1,4 +1,3 @@
-import { deflateRawSync } from "node:zlib";
 import { resolve } from "node:path";
 import ts from "typescript";
 import { defineConfig } from "vite";
@@ -65,11 +64,9 @@ export default defineConfig({
             },
           );
         if (!chunks.length) return;
-        const data = deflateRawSync(JSON.stringify(chunks), {
-          level: 9,
-        }).toString("base64");
-        return `import {inflateSync} from "three/examples/jsm/libs/fflate.module.js";
-        const shaderStrings = JSON.parse(new TextDecoder().decode(inflateSync(Uint8Array.from(atob("${data}"), c => c.charCodeAt(0)))));
+        // Keep shaders in the final View's shared base85 string table.
+        // inline-view deflates these together with the rest of the bundle.
+        return `const shaderStrings = JSON.parse(${JSON.stringify(JSON.stringify(chunks))});
         ${source}`;
       },
     },

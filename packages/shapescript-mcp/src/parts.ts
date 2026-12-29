@@ -32,7 +32,12 @@ const materialScatter = (block: string) =>
 
 /** What a part's own words need of their reader, if anything: read as text,
  *  the later need alone where both hold (8.29.0 reads a `vec4 shade` too). */
-export function partNeeds(block: string): string | undefined {
+export function partNeeds(
+  block: string,
+  kind?: Part["kind"],
+): string | undefined {
+  if (kind && kind !== "material")
+    return "Rule parts require Mulmo3D 8.89.0+. Update the CLI or reload the current View.";
   if (/\bvolume\s*\{[^}]*\badvection\s/i.test(block))
     return "Volume advection requires Mulmo3D 8.88.0+. Update the CLI or reload the current View.";
   if (/\bimpostor\s*\{[^}]*\batlas\s*"/i.test(block))
@@ -120,18 +125,26 @@ export function partNeeds(block: string): string | undefined {
                       : undefined;
 }
 export const partHelp =
-  'Use search_parts and get_part for reusable shapes. Write import "author/golf-cart@1.0" as Cart on its own line before Cart { ... }. Always pin an exact returned version. For part authors use export define GolfCart { ... } and instantiate it in the showcase. Put all options, helper definitions and imports inside the export. Keep lights, camera and environment outside. A part can include texture "texture.png" on a shape or decal. Publish the PNG with permission. For separate LOD images, use a literal texture filename per level and send each as {name, data, surface:true} in textures. Set part.priority to an integer 0–100 (detail after coverage ranks by distance / (1 + priority / 100)). Imports supply their own maps automatically. A part can instead hold one terrain { ... } drawn from the terrain ZIP given as model_id when it is shared, with permission to publish the entire archive: search_parts and get_part then say terrain: true, and its import supplies that exact archive automatically, including in drafts and when shared. Pass no model_id with such an import, and use one terrain part and no textured part beside it. Only on explicit request include part: {name:"GolfCart",category:"Vehicles",tags:["golf"]} when sharing. Imports are saved inline with credits. To publish a material, use export define Rock material { ... } and part: {name:"Rock",kind:"material"}. Search kind "material" for these and earlier material shaders. Import a pinned version, then use material Rock as a base or overlay Rock for a GLSL layer. From 8.47.0 add up to four layers over colour, texture, noise, grain or GLSL. Use coverageMode mask with Surface for partial material coverage, preserving backing opacity. displacement .01 enables vertex relief, bounded by the sum of declared limits. See get_feature "glsl overlay". From 8.48.0 a material may scatter geometry over upward faces. See get_feature "material scatter". From 8.49.0 use wind on a planting surface or vertex for custom motion without expanding copies. See get_feature "vertex". Reusable shaders are parts too (search_parts kind "shader"). Publish a surface as top-level export define Frost shader { ... } (material is a synonym for shader) holding only material properties such as color, roughness, metallicity, opacity, glow, noise and grain, then sphere {\n material Frost\n}. Publish an aurora as export define Borealis aurora {\n intensity .8\n} then sky {\n aurora Borealis\n} with any further sky field on its own line. A material may hold one glsl line: a literal string that is exactly one pure function, glsl "vec3 shade(vec3 p, vec3 n, vec3 base) { float v = sin(p.x * 6.0); return base * (0.5 + 0.5 * v); }" (p is the object-space position, n the normalized object-space normal, base the linear diffuse RGB, and the result the diffuse colour; the string may span lines; glsl none removes it). Returning vec4 adds relief, vec4 shade(vec3 p, vec3 n, vec3 base) { float h = 0.002 * sin(120.0 * p.x); return vec4(base, h); }: w is the signed height in the units of p, lit by its slope by default (never opacity). ' +
+  'Use search_parts and get_part for reusable shapes. From 8.89.0, publish and search independent rule parts by kind scatter, motion or behavior. Use pattern Alias in scatter, motion Alias in animate or behavior Alias in swarm. Keep the consuming model outside the rule. Write import "author/golf-cart@1.0" as Cart on its own line before Cart { ... }. Always pin an exact returned version. For part authors use export define GolfCart { ... } and instantiate it in the showcase. Put all options, helper definitions and imports inside the export. Keep lights, camera and environment outside. A part can include texture "texture.png" on a shape or decal. Publish the PNG with permission. For separate LOD images, use a literal texture filename per level and send each as {name, data, surface:true} in textures. Set part.priority to an integer 0–100 (detail after coverage ranks by distance / (1 + priority / 100)). Imports supply their own maps automatically. A part can instead hold one terrain { ... } drawn from the terrain ZIP given as model_id when it is shared, with permission to publish the entire archive: search_parts and get_part then say terrain: true, and its import supplies that exact archive automatically, including in drafts and when shared. Pass no model_id with such an import, and use one terrain part and no textured part beside it. Only on explicit request include part: {name:"GolfCart",category:"Vehicles",tags:["golf"]} when sharing. Imports are saved inline with credits. To publish a material, use export define Rock material { ... } and part: {name:"Rock",kind:"material"}. Search kind "material" for these and earlier material shaders. Import a pinned version, then use material Rock as a base or overlay Rock for a GLSL layer. From 8.47.0 add up to four layers over colour, texture, noise, grain or GLSL. Use coverageMode mask with Surface for partial material coverage, preserving backing opacity. displacement .01 enables vertex relief, bounded by the sum of declared limits. See get_feature "glsl overlay". From 8.48.0 a material may scatter geometry over upward faces. See get_feature "material scatter". From 8.49.0 use wind on a planting surface or vertex for custom motion without expanding copies. See get_feature "vertex". Reusable shaders are parts too (search_parts kind "shader"). Publish a surface as top-level export define Frost shader { ... } (material is a synonym for shader) holding only material properties such as color, roughness, metallicity, opacity, glow, noise and grain, then sphere {\n material Frost\n}. Publish an aurora as export define Borealis aurora {\n intensity .8\n} then sky {\n aurora Borealis\n} with any further sky field on its own line. A material may hold one glsl line: a literal string that is exactly one pure function, glsl "vec3 shade(vec3 p, vec3 n, vec3 base) { float v = sin(p.x * 6.0); return base * (0.5 + 0.5 * v); }" (p is the object-space position, n the normalized object-space normal, base the linear diffuse RGB, and the result the diffuse colour; the string may span lines; glsl none removes it). Returning vec4 adds relief, vec4 shade(vec3 p, vec3 n, vec3 base) { float h = 0.002 * sin(120.0 * p.x); return vec4(base, h); }: w is the signed height in the units of p, lit by its slope by default (never opacity). ' +
   VEC4_SHADE_NEEDS +
   " Either may take two more arguments, always both: vec4 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time). params is the four numbers of a material line params .28 .004 6 0: in the shader they are the part's defaults (0 0 0 0 with no line), and after material Alias on a shape they are that shape's own. Say what the four mean in the part's description. time is the scene's seconds, 0 in a scene with no motion. " +
   PARAMS_TIME_NEEDS +
   " From 8.54.0, use stock X Y Z SEED with a Surface shade ending in float time, vec4 stock for solid coordinates. For a five-argument Surface, publish response DEPTH DARKENING ROUGHNESS SECONDS in the material and put imprints on the consuming shape." +
   ' It goes in a published shader, or on a shape inside a published shape, and is validated when checked, published and imported: an invalid one is refused. Volume shaders may supply a checked float densityAt(vec3 p, vec4 params, float time) or, from 8.53.0, float densityAt(vec3 p, vec3 uvw, vec3 size, vec4 params, float time, float seed). No other GLSL (never a whole program, and never from an option or variable) and no JavaScript. Import either the same way and write material Alias on any number of shapes or aurora Alias in sky. Particles, water, optical surfaces and volumes are published the same way, each as a typed block of its own holding only the lines of that block: export define Spray particles glow {\n count 80\n} then particles Spray {\n position 0 1 0\n}, export define Surf water {\n amplitude .04\n} then water Surf {\n}, export define Mist volume {\n type cumulus\n} then sky { sun -.45 .35 -1 }\nvolume Mist {\n}, or export define Haze volume { type fog } then volume Haze { }. A generator is a shape made from named inputs (search_parts kind "generator"): publish export define Tower generator {\n option floors 3\n option footprint 8 6\n ...shapes...\n} with at least one option, each default a constant number, vector or text; get_part lists them as inputs, and an import is called as any part, Tower {\n floors 5\n}, in a for loop or a scatter too. Import one and write particles Alias { ... }, water Alias { ... }, surface Alias { ... }, or volume Alias { ... }: a line inside overrides the same line of the definition, and an empty block takes it as published. To print a logo on a part, add decal {\n texture "texture.png"\n position 0 0 1\n size 0.65 0.25\n crop 0 0 1 0.5\n} inside the caller block. Use a transparent PNG. Repeat up to eight decals per surface. Position is the outward direction from local origin, size is local width and height, optional crop is left top width height in fractions of the image.';
 const string = { type: "string", minLength: 1, maxLength: 60 };
-const KINDS = ["shape", "shader", "generator", "material"];
+const KINDS = [
+  "shape",
+  "shader",
+  "generator",
+  "material",
+  "scatter",
+  "motion",
+  "behavior",
+];
 export const partInput = {
   type: "object",
   description:
-    "Opt in to listing one export (a shape, a generator, or a shader, aurora, particles, water, surface or volume definition) as a reusable CC BY 4.0 part. Name must match export define.",
+    "Opt in to listing one export (a shape, generator, scatter, motion, behavior, shader, aurora, particles, water, surface or volume definition) as a reusable CC BY 4.0 part. Name must match export define.",
   properties: {
     name: string,
     kind: {
@@ -174,7 +187,7 @@ export const partTools = [
   {
     name: "search_parts",
     description:
-      'Find listed Mulmo3D parts (reusable shapes, generators (shapes made from named inputs), and shaders: materials, auroras, particles, water, optical surfaces and volumes) by keyword, category or kind. Returns up to 20 current versions. A shader\'s subtype is a keyword: query "water" with kind "shader".',
+      'Find listed Mulmo3D parts (reusable shapes, scatter, motion, behavior, generators (shapes made from named inputs), and shaders: materials, auroras, particles, water, optical surfaces and volumes) by keyword, category or kind. Returns up to 20 current versions. A shader\'s subtype is a keyword: query "water" with kind "shader".',
     annotations,
     inputSchema: {
       type: "object",
@@ -194,7 +207,7 @@ export const partTools = [
   {
     name: "get_part",
     description:
-      "Inspect a pinned part, generator or shader (author/slug@1.0): its options and import example, a generator's inputs (name, type and default), and a shader's definition as text. terrain: true means its import supplies the part's own terrain ZIP (pass no model_id). No picture is drawn.",
+      "Inspect a pinned part, generator, scatter, motion, behavior or shader (author/slug@1.0): its options and import example, a generator's inputs (name, type and default), and the definition of a shader or rule as text. terrain: true means its import supplies the part's own terrain ZIP (pass no model_id). No picture is drawn.",
     annotations,
     inputSchema: {
       type: "object",
@@ -206,7 +219,7 @@ export const partTools = [
 ];
 type Part = {
   // Preserve the public kind on new material records without rewriting old shaders.
-  kind?: "material";
+  kind?: "material" | "scatter" | "motion" | "behavior";
   lod?: PublishedLod;
   priority?: number;
   maps?: MapEntry[];
@@ -536,13 +549,34 @@ WHERE w.kind='shape' AND w.hidden=0 AND w.listed=1 AND u.blocked=0 AND w.part IS
 AND p.path=json_extract(w.part,'$.path')`;
 export const reference = (p: Part) => p.path + "@" + p.version + ".0";
 /** How an alias of the part is written: a shape alone, a shader where it is used. */
-const use = (p: Part, placed = true) =>
-  p.shader === "material" && materialScatter(p.block)
+const use = (p: Part, placed = true) => {
+  if (p.kind === "scatter")
+    return `scatter {
+ pattern ${p.name}
+ surface { cube { size 6 .1 6 } }
+ cube { size .05 }
+}`;
+  if (p.kind === "motion")
+    return `animate {
+ motion ${p.name}
+ cube {}
+}`;
+  if (p.kind === "behavior") {
+    const model = p.name === "SampleDart" ? "SmallDart" : "SampleDart";
+    return `define ${model} { cube { size .05 } }
+swarm ${p.name === "Flight" ? "School" : "Flight"} {
+ model ${model}
+ count 8
+ duration 1
+ behavior ${p.name}
+}`;
+  }
+  return p.shader === "material" && materialScatter(p.block)
     ? "cube {\n size " +
-      (placed ? "10 .02 10" : "1 .02 1") +
-      "\n material " +
-      p.name +
-      "\n}"
+        (placed ? "10 .02 10" : "1 .02 1") +
+        "\n material " +
+        p.name +
+        "\n}"
     : p.gridXZ
       ? "cube {\n material " + p.name + "\n surfaceMask up\n size 1 .04 1\n}"
       : p.shader === "aurora"
@@ -556,6 +590,7 @@ const use = (p: Part, placed = true) =>
               : p.inputs
                 ? generatorCall(p.name, p.inputs)
                 : p.name;
+};
 /** The part alone, as it is checked. An aurora draws no geometry of its
  *  own, and particles, water, optical surfaces and volumes none that is measured, so each
  *  stands over a small ground. An effect is used with an empty block, as
@@ -609,7 +644,7 @@ export async function searchParts(db: Database, args: Record<string, unknown>) {
     kind = String(args.kind ?? "");
   if (kind && !KINDS.includes(kind))
     throw new PartError(
-      'kind is "shape", "shader", "material" or "generator". Omit it for all.',
+      'kind is "shape", "shader", "material", "generator", "scatter", "motion" or "behavior". Omit it for all.',
       400,
     );
   const rows = await db
@@ -618,9 +653,9 @@ export async function searchParts(db: Database, args: Record<string, unknown>) {
         visible +
         `
  AND p.version=json_extract(w.part,'$.version')
- AND instr(lower(p.path||' '||w.title||' '||json_extract(w.part,'$.name')||' '||json_extract(w.part,'$.category')||' '||json_extract(w.part,'$.tags')||' '||coalesce(json_extract(w.part,'$.shader'),'')||iif(json_type(w.part,'$.inputs')='array',' generator','')),lower(?))>0
+ AND instr(lower(p.path||' '||w.title||' '||json_extract(w.part,'$.name')||' '||json_extract(w.part,'$.category')||' '||json_extract(w.part,'$.tags')||' '||coalesce(json_extract(w.part,'$.shader'),'')||' '||coalesce(json_extract(w.part,'$.kind'),'')||iif(json_type(w.part,'$.inputs')='array',' generator','')),lower(?))>0
  AND (?='' OR lower(json_extract(w.part,'$.category'))=lower(?))
- AND (?='' OR (?='material' AND json_extract(w.part,'$.shader')='material') OR ?=iif(json_extract(w.part,'$.shader') IS NOT NULL,'shader',iif(json_type(w.part,'$.inputs')='array','generator','shape')))
+ AND (?='' OR (?='material' AND json_extract(w.part,'$.shader')='material') OR ?=iif(json_extract(w.part,'$.shader') IS NOT NULL,'shader',iif(json_type(w.part,'$.inputs')='array','generator',coalesce(json_extract(w.part,'$.kind'),'shape'))))
  ORDER BY w.updated_at DESC,w.id LIMIT 20`,
     )
     .bind(query, category, category, kind, kind, kind)
@@ -643,13 +678,14 @@ export async function readVersion(db: Database, ref: unknown) {
 }
 export async function getPart(db: Database, ref: unknown) {
   const { part, id } = await readVersion(db, ref);
+  const requires = partNeeds(part.block, part.kind);
   return {
     part,
     info: {
       ...describe(part, id),
       options: part.options,
       // Its own words, looked at as text: nothing is parsed, and nothing kept.
-      ...(partNeeds(part.block) ? { requires: partNeeds(part.block) } : {}),
+      ...(requires ? { requires } : {}),
     },
   };
 }
@@ -805,6 +841,13 @@ export async function resolveParts(
       const manifest = partManifest(ref, part, info.workId);
       if (manifest) manifests.set(ref, manifest);
       block = part.block;
+      if (part.kind && part.kind !== "material") {
+        const [node, extra] = parseShapeScript(
+          "export define " + part.name + " " + block,
+        );
+        if (node?.type !== "define" || node.rule !== part.kind || extra)
+          throw Error("Invalid published rule " + ref);
+      }
       if (info.kind === "generator") generators.add(ref);
       if (holdsTerrain(part)) {
         if (terrain && terrain.key !== part.textureKey)
@@ -949,6 +992,7 @@ export async function preparePart(
     // (As the engine names it: one that knows more subtypes than this
     // server says so here, and is not published as something else.)
     shader: string | undefined = selected[0]?.shader,
+    rule = selected[0]?.rule,
     generator = selected[0]?.generator === true;
   if (!block || selected.length !== 1)
     throw Error("Provide exactly one export define " + name + " block");
@@ -959,7 +1003,8 @@ export async function preparePart(
     !isEffect(shader)
   )
     throw Error("This server does not publish a " + shader + " definition.");
-  const inferred = shader ? "shader" : generator ? "generator" : "shape";
+  const inferred =
+    rule ?? (shader ? "shader" : generator ? "generator" : "shape");
   if (
     kind !== undefined &&
     kind !== inferred &&
@@ -984,7 +1029,8 @@ export async function preparePart(
   if (
     nodes.length !== 1 ||
     node?.type !== "define" ||
-    (!effect && partDirectives(block, undefined, allowed).sceneOnly)
+    node.rule !== rule ||
+    (!effect && !rule && partDirectives(block, undefined, allowed).sceneOnly)
   )
     throw Error(
       shader
@@ -1013,14 +1059,18 @@ export async function preparePart(
     );
   if (last && last.version >= 99999) throw Error("Part version limit reached");
   const lod =
-    shader || generator || node.options?.length
+    rule || shader || generator || node.options?.length
       ? undefined
       : (meshMetadata(block, node.body) ??
         lodMetadata(block, allowed, node.body));
   return {
     path,
     version: (last?.version ?? 0) + 1,
-    ...(kind === "material" ? { kind: "material" as const } : {}),
+    ...(rule
+      ? { kind: rule }
+      : kind === "material"
+        ? { kind: "material" as const }
+        : {}),
     ...(lod ? { lod } : {}),
     ...(priority !== undefined ? { priority } : {}),
     name,

@@ -1,5 +1,12 @@
 # Changelog
 
+## 8.89.0
+
+Publish and import [scatter, motion and behavior rules](docs/rules.md).
+Batch compatible repeated shader surfaces including wind deformation.
+Add opt-in WebGPU particle compute and preserve the scene behind titles
+with postprocessing in the browser View.
+
 ## 8.88.0
 
 Add opt-in [wind transport for smoke and steam](docs/plumes.md) to WebGL

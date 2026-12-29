@@ -109,12 +109,12 @@ try {
     }
     // Compare the central river bed and an oblique ray that reaches fog
     // only via reflection. Neither measurement includes the View controls.
-    const probeGreen = async () => {
+    const probeGreen = async (background = false) => {
       const data = await (
         await page.$("#stage")
       ).screenshot({ encoding: "base64" });
       return page.evaluate(
-        async ({ data, y }) => {
+        async ({ data, y, background }) => {
           const blob = new Blob(
             [Uint8Array.from(atob(data), (c) => c.charCodeAt(0))],
             { type: "image/png" },
@@ -123,7 +123,7 @@ try {
           const ctx = new OffscreenCanvas(1, 1).getContext("2d");
           ctx.drawImage(
             img,
-            img.width / 2 - 16,
+            img.width * (background ? 0.08 : 0.5) - 16,
             img.height * y - 16,
             32,
             32,
@@ -132,9 +132,9 @@ try {
             1,
             1,
           );
-          return ctx.getImageData(0, 0, 1, 1).data[1];
+          return ctx.getImageData(0, 0, 1, 1).data[background ? 2 : 1];
         },
-        { data, y: name === "fog-mirror" ? 0.29 : 0.5 },
+        { data, background, y: name === "fog-mirror" ? 0.29 : 0.5 },
       );
     };
     if (name === "titles")
@@ -149,7 +149,7 @@ try {
     await page.waitForFunction(
       () =>
         !document.querySelector("#backend").disabled ||
-        document.querySelector("#backend").textContent.includes("unavailable"),
+        document.querySelector("#backend").textContent.includes("API missing"),
     );
     if (name === "blocked" || name === "unavailable") {
       assert.match(
@@ -266,8 +266,13 @@ try {
           (await probeGreen()) > 150,
           "WebGPU lost fog at grazing incidence",
         );
-      if (name === "titles")
+      if (name === "titles") {
         assert.ok((await probeGreen()) > 220, "WebGPU overlay");
+        assert.ok(
+          (await probeGreen(true)) > 115,
+          "WebGPU lost the scene behind titles",
+        );
+      }
       if (bed !== null) {
         const gpu = await probeGreen();
         assert.ok(
