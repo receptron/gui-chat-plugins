@@ -14563,9 +14563,9 @@ export class Converter {
       );
     let run: PhysicsRun;
     try {
-      if (this.options.physicsSolver && drafts.some((d) => d.sound || d.joint))
+      if (this.options.physicsSolver && drafts.some((d) => d.sound))
         throw refuse(
-          "uses joints or impact sounds, which are unavailable with baked poses",
+          "uses impact sounds, which are unavailable with baked poses",
         );
       run = this.options.physicsSolver
         ? this.options.physicsSolver(scene)

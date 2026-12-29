@@ -23,7 +23,7 @@ footer{max-width:90vw;white-space:pre-wrap;color:#b6cad6}
 (async()=>{
 const {job,credits}=JSON.parse(document.getElementById("take").textContent);
 const {duration,warnings}=await window.mulmo3d.open(job);
-document.body.insertAdjacentHTML("afterbegin","<header>MULMO3D <small>PHYSIKA · LOCAL REPLAY</small></header>");
+document.body.insertAdjacentHTML("afterbegin","<header>MULMO3D <small>PHYSICS · LOCAL REPLAY</small></header>");
 document.body.insertAdjacentHTML("beforeend",'<nav><button>Play</button><input aria-label="Time" type="range" step="any" min="0"><output></output><select aria-label="Speed"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></nav><footer></footer>');
 const get=s=>document.querySelector(s), bar=get("input"), btn=get("button"), speed=get("select");
 get("footer").textContent=[...credits,...warnings].join("\\n");

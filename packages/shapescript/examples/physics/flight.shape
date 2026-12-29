@@ -1,0 +1,21 @@
+// Ball in free flight, no obstacles or spin.
+background .055 .09 .16
+camera {
+ position 0 1 6
+ target 0 1 0
+ fov .2
+}
+light { color 1 1 1 .6 }
+light {
+ orientation 0 -.25 .32
+ color 1 .95 .82 1
+}
+physics {
+ duration 1.05
+ ball {
+  position -2 .25 0
+  velocity 3.8 5.2 0
+  radius .14
+  color 1 .38 .06
+ }
+}

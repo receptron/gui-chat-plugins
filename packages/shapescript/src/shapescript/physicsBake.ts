@@ -40,8 +40,28 @@ function sameScene(expected: unknown, value: unknown): boolean {
 
 function numbers(value: unknown, count: number): value is number[] {
   if (!Array.isArray(value) || value.length !== count) return false;
-  for (const n of value) if (!Number.isFinite(n)) return false;
+  for (const n of value)
+    if (typeof n !== "number" || !Number.isFinite(Math.fround(n))) return false;
   return true;
+}
+
+export function bakeTimes(scene: RigidScene, fps: unknown): number[] {
+  check(
+    typeof fps === "number" && Number.isInteger(fps) && fps >= 1 && fps <= 60,
+    "fps must be an integer from 1 to 60",
+  );
+  const bodies =
+    scene.balls.length + scene.boxes.filter((box) => box.mass > 0).length;
+  check(bodies > 0, "wrong number of moving bodies");
+  const last = Math.max(1, Math.ceil(scene.duration * fps - 1e-9));
+  const frames = last + 1;
+  check(
+    scene.duration > 0 && bodies * frames <= MAX_BAKE_BODY_FRAMES,
+    "invalid duration or more than 100000 body frames",
+  );
+  return Array.from({ length: frames }, (_, i) =>
+    i === last ? scene.duration : i / fps,
+  );
 }
 
 function checkedPaths(
@@ -49,21 +69,13 @@ function checkedPaths(
   fps: unknown,
   paths: unknown,
 ): BallPath[] {
+  const expected = bakeTimes(scene, fps);
+  const frames = expected.length;
   check(
-    typeof fps === "number" && Number.isInteger(fps) && fps >= 1 && fps <= 60,
-    "fps must be an integer from 1 to 60",
-  );
-  const bodies =
-    scene.balls.length + scene.boxes.filter((box) => box.mass > 0).length;
-  check(
-    bodies > 0 && Array.isArray(paths) && paths.length === bodies,
+    Array.isArray(paths) &&
+      paths.length ===
+        scene.balls.length + scene.boxes.filter((box) => box.mass > 0).length,
     "wrong number of moving bodies",
-  );
-  const last = Math.max(1, Math.ceil(scene.duration * fps - 1e-9));
-  const frames = last + 1;
-  check(
-    scene.duration > 0 && bodies * frames <= MAX_BAKE_BODY_FRAMES,
-    "invalid duration or more than 100000 body frames",
   );
   const result: BallPath[] = [];
   for (const path of paths) {
@@ -76,10 +88,7 @@ function checkedPaths(
       "wrong frame count or non-finite sample",
     );
     for (let i = 0; i < frames; i++) {
-      check(
-        times[i] === (i === last ? scene.duration : i / fps),
-        "unexpected frame time",
-      );
+      check(times[i] === expected[i], "unexpected frame time");
       const q = i * 4;
       const length = Math.hypot(
         at(quaternions, q),

@@ -22,8 +22,9 @@ import { optimize } from "./optimize";
 import { checkShot } from "./shotEvidence";
 import { gi } from "./gi";
 import { material } from "./material";
-import { simulatePhysika } from "./physika";
+import { bakeMotion } from "./bakeMotion";
 import {
+  bakeTimes,
   encodePhysicsBake,
   decodePhysicsBake,
   MAX_BAKE_BYTES,
@@ -473,7 +474,22 @@ async function bakePhysics(
     return { paths: [], impacts: [], dropped: 0 };
   });
   if (!input) throw new CliError("Expected a physics block");
-  const paths = await simulatePhysika(input, options.fps);
+  const times = bakeTimes(input, options.fps);
+  if (options.inputsOnly) {
+    const data = JSON.stringify({
+      version: 1,
+      scene: input,
+      fps: options.fps,
+      times,
+    });
+    await writeNew(out, shown, new TextEncoder().encode(data));
+    deps.stdout(
+      shown + " · physics inputs · " + times.length + " samples per body\n",
+    );
+    return 0;
+  }
+  const engine = options.engine ?? "physika";
+  const paths = await bakeMotion(input, engine, options.fps, times);
   const physicsBake = encodePhysicsBake(input, paths, options.fps);
   const bytes = new TextEncoder().encode(physicsBake);
   await writeNew(out, shown, bytes);
@@ -497,7 +513,7 @@ async function bakePhysics(
     deps.stdout(options.preview + "\n");
   }
   deps.stdout(
-    `${shown} · Physika · ${paths.length} moving bodies · ${options.fps} fps · ${bytes.length} bytes\n`,
+    `${shown} · ${engine} · ${paths.length} moving bodies · ${options.fps} fps · ${bytes.length} bytes\n`,
   );
   return 0;
 }

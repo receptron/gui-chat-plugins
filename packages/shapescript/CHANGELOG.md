@@ -2,7 +2,7 @@
 
 ## 8.69.0
 
-Bake a physics block with the optional local Physika Python package. Replay validated poses with render, inspect or movie, or make a standalone HTML preview. See [the CLI example](docs/physika.md).
+Bake a physics block with the built-in ball solver, cannon-es or local Physika. Export solver inputs for independent Python programs. Replay validated poses with render, inspect or movie, or make a standalone HTML preview. See [the CLI example](docs/physika.md).
 
 ## 8.68.0
 

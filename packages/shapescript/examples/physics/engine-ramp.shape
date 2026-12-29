@@ -1,0 +1,81 @@
+// A striped marble descends the ramp and rebounds.
+background .055 .09 .16
+camera {
+ position 0 1.26 3.5
+ target 0 .47 0
+ fov .197
+}
+light {
+ orientation 0 -.22 .28
+ color 1 .94 .83 .86
+ shadow {
+  center 0 0 0
+  radius 2.2
+  size 2048
+ }
+}
+light { color .71 .85 1 .56 }
+physics {
+ duration 4
+ friction .80
+ restitution .68
+ box {
+  name "bench"
+  friction .55
+  position 0 -.065 0
+  size 3.55 .13 .86
+  color .24 .36 .48
+ }
+ box {
+  name "ramp"
+  friction .4
+  position -1.14 .33 0
+  size .92 .06 .4
+  orientation .125
+  color 1 .58 .12
+ }
+ ball {
+  name "marble"
+  friction .45
+  radius .13
+  position -1.32 1.04 0
+  sphere {
+   size .26
+   color 1 .24 .1
+  }
+  cylinder {
+   size .261 .04 .261
+   color 1 .93 .68
+  }
+ }
+ for side in (-1 1) {
+  box {
+   position (side * 1.74) .4 0
+   size .07 .8 .84
+   color .22 .54 .76
+  }
+ }
+}
+
+// Brass standards and graduations along the near edge of the bench.
+for i in 0 to 2 {
+ cube {
+  position (-1.47 + .33 * i) (.218 - .06835 * i) 0
+  size .075 (.436 - .1367 * i) .3
+  color .87 .36 .07
+ }
+}
+for i in 0 to 32 {
+ cube {
+  position (-1.6 + .1 * i) -.029 .431
+  size .008 .034 .004
+  color .68 .87 .92
+ }
+}
+for i in 0 to 8 {
+ cube {
+  position (-1.6 + .4 * i) -.05 .432
+  size .013 .076 .005
+  color 1 .75 .23
+ }
+}
