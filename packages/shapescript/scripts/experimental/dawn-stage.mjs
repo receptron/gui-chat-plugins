@@ -1,3 +1,6 @@
+import { pinLodCamera } from "./lod-port.mjs";
+import { portSmoke } from "./smoke-port.mjs";
+import { prepareThin } from "./thin-port.mjs";
 import { exposureAt } from "../../src/display/exposure";
 import { overlayInk } from "./overlay-port.mjs";
 import { setLodViewport } from "../../src/shapescript/screenLod";
@@ -164,6 +167,7 @@ export async function openStage({
   // The host handles LOD, eviction, and requests for both renderers.
   const subject = streamRoot ? new THREE.Group() : display.object;
   if (streamRoot) subject.children = streamRoot.children;
+  if (!streamRoot) pinLodCamera(subject, camera);
   scene.add(subject);
   let bloom;
   if (info.postprocess) {
@@ -295,6 +299,7 @@ export async function openStage({
    *  notes what it draws without its shader. Each frame: a playback makes
    *  and shows things as it goes. */
   const shaders = colourShaders();
+  const restoreSmoke = [];
   let cold = true;
   let lightingMode = "default";
   const seen = new WeakSet();
@@ -320,9 +325,15 @@ export async function openStage({
           return;
         }
       }
+      const restore = portSmoke(object);
+      if (restore) {
+        restoreSmoke.push(restore);
+        return;
+      }
       for (const one of [material].flat()) {
         if (one.isNodeMaterial) continue;
         try {
+          const thin = prepareThin(one);
           if (prepareWind(object, one, shelter)) {
             shaders.prepare(one);
             continue;
@@ -334,7 +345,8 @@ export async function openStage({
             projectTexture(one) ||
             shaders.prepare(one) ||
             prepareNoise(one) ||
-            prepareSnow(one)
+            prepareSnow(one) ||
+            thin
           )
             continue;
         } catch (error) {
@@ -381,8 +393,8 @@ export async function openStage({
     view.setTime(time);
   };
   follow(0);
-  function pose(asked, eye) {
-    setLodViewport(camera, height);
+  function pose(asked, eye, lodHeight = height) {
+    setLodViewport(camera, lodHeight);
     playback?.seek(asked);
     const time = playback?.time ?? 0;
     shaders.seek(time);
@@ -470,7 +482,7 @@ export async function openStage({
       return mesh ? renderer.debug.getShaderAsync(scene, camera, mesh) : null;
     },
     // A browser owns its swap chain. Draw directly without copying pixels to JS.
-    present(asked, eye, w, h, mode, previousTime) {
+    present(asked, eye, w, h, mode, previousTime, lodHeight) {
       if (!canvas) throw Error("No presentation canvas");
       if (width !== w || height !== h) {
         width = w;
@@ -485,7 +497,7 @@ export async function openStage({
         lighting.setMode(mode);
         lightingMode = mode;
       }
-      const { time } = pose(asked, eye);
+      const { time } = pose(asked, eye, lodHeight);
       if (bloom) bloom.render(scene, camera, time, previousTime);
       else renderer.render(scene, camera);
       // Share the host's fonts, sprite budget, anchors and playback clock.
@@ -558,6 +570,7 @@ export async function openStage({
     dispose() {
       playback?.dispose();
       // Its own material off, the engine's back, before the model is disposed.
+      for (const restore of restoreSmoke) restore();
       sky?.dispose();
       particles?.dispose();
       volumes.dispose();

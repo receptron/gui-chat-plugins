@@ -10,6 +10,7 @@ type Stage = {
     height: number,
     mode: string,
     previousTime?: number,
+    lodHeight?: number,
   ): void;
   gaps(): string[];
   fallbackReason(): string | undefined;
@@ -153,6 +154,7 @@ export function gpuSwitch(
       mode: string,
       previousTime?: number,
       measure = false,
+      lodHeight = gl.height,
     ) {
       const stage = active;
       if (!stage || !timer) return false;
@@ -160,7 +162,15 @@ export function gpuSwitch(
       try {
         updateStream();
         gpuMs = timer.draw(measure, () =>
-          stage.present(time, eye, gl.width, gl.height, mode, previousTime),
+          stage.present(
+            time,
+            eye,
+            gl.width,
+            gl.height,
+            mode,
+            previousTime,
+            lodHeight,
+          ),
         );
         const missing = stage.fallbackReason();
         if (missing) {

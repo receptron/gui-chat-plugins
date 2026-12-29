@@ -257,6 +257,12 @@ export function colourShaders() {
         if (layers.some((l) => l.info.coverage && !l.mask))
           material.opacityNode = result.opacity;
       }
+      // Three caches the node graph including its uniform references.
+      // Keep params and tint per material, as in wind-port. Identical WGSL
+      // still shares the renderer's compiled stages, keyed by source.
+      material.customProgramCacheKey = () => program + ":wgsl-" + material.id;
+      // An earlier environment pass can already have cached the old key.
+      material.needsUpdate = true;
       return true;
     },
   };

@@ -1,0 +1,44 @@
+background .015 .02 .03
+camera {
+ position 0 1 5
+ target 0 .6 0
+ fov .16
+}
+light { color 1 1 1 .1 }
+light { orientation 0 .9 .1
+ color 1 .55 .2 4
+}
+light { orientation 0 .1 .05
+ color .35 .4 1 1
+}
+sphere {
+ position -1 .6 0
+ finish { translucency .8 }
+ size 1
+ color .8 .7 .2
+}
+export define Field material {
+ vertex {
+  maxOffset .15
+  params .12 0 0 0
+  glsl "vec3 deform(vec3 p, vec3 root, vec3 n, vec4 params, float time, float seed) {
+   return vec3(params.x * p.y * sin(time + seed), 0.0, 0.0);
+  }"
+ }
+ scatter {
+  density 12
+  seed 42
+  cone {
+   position 0 .5 0
+   size .19 1 .19
+   finish { translucency .67 }
+   color .7 .55 .08
+   glsl "vec3 shade(vec3 p, vec3 n, vec3 base) { return base * (.8 + .4 * p.y); }"
+  }
+ }
+}
+cube {
+ position .65 0 0
+ size 1.8 .01 1.5
+ material Field
+}

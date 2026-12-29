@@ -11,6 +11,8 @@ if (!file || !directory || (flag && flag !== "--compare"))
 const root = resolve(directory);
 mkdirSync(root);
 const cases = {
+  "param-plots": [],
+  puffs: [],
   relief: [],
   titles: [],
   snow: [],
@@ -109,6 +111,8 @@ for (const [name, flags] of Object.entries(cases)) {
       // but moves specular highlights. Catch this even when replay is stable.
       if (
         [
+          "param-plots",
+          "puffs",
           "relief",
           "surface",
           "snow",
@@ -129,6 +133,7 @@ for (const [name, flags] of Object.entries(cases)) {
           "anisotropy",
           "wind",
           "stripes",
+          "puffs",
           "relief",
           "surface",
           "cloud",

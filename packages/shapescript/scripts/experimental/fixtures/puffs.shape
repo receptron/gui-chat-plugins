@@ -1,0 +1,24 @@
+background .015 .024 .042
+camera {
+ position 0 1 4
+ target 0 .8 0
+ fov .18
+}
+postprocess {
+ exposure 1
+ tone aces
+}
+smoke {
+ position -.35 0 0
+ size .45 1.5
+ color 1 .58 .3
+ opacity .5
+ duration 4
+}
+smoke {
+ position .35 0 0
+ size .35 1.3
+ color .32 .67 .96
+ opacity .36
+ duration 4
+}

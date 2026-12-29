@@ -263,15 +263,12 @@ export function makeStage(holder: HTMLElement): Stage {
     screen.updateProjectionMatrix();
     return { titles, screen };
   };
+  const lodHeight = () =>
+    Math.floor(logicalHeight * fullRatio()) || renderer.domElement.height;
   const renderScene = (previousTime?: number) => {
     detail?.(camera.position);
     // Preserve the same LOD decisions when only the drawing buffer changes.
-    setLodViewport(
-      camera,
-      held
-        ? renderer.domElement.height
-        : Math.floor(logicalHeight * fullRatio()) || renderer.domElement.height,
-    );
+    setLodViewport(camera, held ? renderer.domElement.height : lodHeight());
     streamed?.update(camera, playback?.playing ? playback.time : undefined);
     if (fx && shutter && playback) {
       const time = playback.time;
@@ -367,6 +364,7 @@ export function makeStage(holder: HTMLElement): Stage {
           modeName,
           previousTime,
           !!live && auto && !streamed?.loading,
+          lodHeight(),
         );
       let gpuMs = usingGPU ? gpu?.timeMs() : undefined;
       if (live && auto && !usingGPU && !streamed?.loading)

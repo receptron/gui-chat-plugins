@@ -4,10 +4,13 @@ import type { Material } from "three";
 // Thin diffuse transmission for backlit petals, leaves and fabric. Use the
 // incident radiance after Three applies the light attenuation and shadow.
 export function applyTranslucency(material: Material, amount: number) {
-  const instanceable =
-    instanceSurface(material) ||
-    (!Object.hasOwn(material, "onBeforeCompile") &&
-      !Object.hasOwn(material, "customProgramCacheKey"));
+  // Wind clones the material before WebGPU installs its lighting nodes.
+  material.userData.diffuseTransmission = amount;
+  const plain =
+    !Object.hasOwn(material, "onBeforeCompile") &&
+    !Object.hasOwn(material, "customProgramCacheKey");
+  if (plain) material.userData.thinOnly = true;
+  const instanceable = instanceSurface(material) || plain;
   const before = material.onBeforeCompile;
   const key = material.customProgramCacheKey();
   material.onBeforeCompile = (shader, renderer) => {
