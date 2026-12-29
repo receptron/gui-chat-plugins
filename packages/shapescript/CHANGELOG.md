@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.81.0
+
+Search timed world routes with safe waiting and detours via `world --schedule`.
+Add a [buoyancy experiment](docs/buoyancy.md) and a cedar material with
+adjustable relief for distant views.
+
 ## 8.80.0
 
 Support 2× and 4× supersampling for local PNG and movie output on WebGL and

@@ -102,6 +102,7 @@ export function sweepWorld(
   originX: number,
   originZ: number,
   raw: unknown,
+  schedule?: { occupied: Uint8Array; budget: { remaining: number } },
 ) {
   const {
     triangles = [],
@@ -143,7 +144,7 @@ export function sweepWorld(
   }
   function vertex(v: unknown) {
     const p = point(v);
-    positions.push(p.x, p.y, p.z);
+    if (!schedule) positions.push(p.x, p.y, p.z);
     return p;
   }
   let blockedCount = 0;
@@ -219,11 +220,22 @@ export function sweepWorld(
       z1 = Math.min(rows - 1, Math.floor(bounds.max.z / w.cell));
     for (let z = z0; z <= z1; z++)
       for (let x = x0; x <= x1; x++) {
-        if (--budget < 0)
+        if (--budget < 0 || (schedule && --schedule.budget.remaining < 0))
           throw Error(
             "Collision budget exceeded. Crop the mesh or reduce large collision bounds.",
           );
         const i = z * w.w + x;
+        if (schedule && !schedule.occupied[i]) {
+          const y = Number(w.y[i]);
+          sweep.min.set(x * w.cell - radius, y, z * w.cell - radius);
+          sweep.max.set(x * w.cell + radius, y + height, z * w.cell + radius);
+          if (
+            t instanceof Box3
+              ? sweep.intersectsBox(t)
+              : sweep.intersectsTriangle(t)
+          )
+            schedule.occupied[i] = 1;
+        }
         if (x + 1 < w.w) edge(t, i, i + 1, 1);
         if (z + 1 < rows) edge(t, i, i + w.w, 2);
       }
@@ -235,9 +247,10 @@ export function sweepWorld(
     if (t.getArea() === 0) throw Error("Degenerate collision triangle");
     visit(t);
   }
-  const corners = sweeps.length
-    ? new BoxGeometry().toNonIndexed().getAttribute("position").array
-    : [];
+  const corners =
+    !schedule && sweeps.length
+      ? new BoxGeometry().toNonIndexed().getAttribute("position").array
+      : [];
   let remainingBoxes = 4096;
   const reports = sweeps.map((item: unknown, index: number) => {
     if (!item || typeof item !== "object")

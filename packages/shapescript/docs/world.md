@@ -134,3 +134,29 @@ step of the walk. The clock stays fixed during navigation. There is no waiting
 or automatic search for an open interval. The report includes the selected
 window and each timed sweep's `time` and normalized `from` and `to` fractions.
 Changing the window changes the save key even when the route stays the same.
+
+## Search for a crossing time (8.81)
+
+```sh
+mulmo3d world map.json --collision gate.json --schedule 0,1,6
+```
+
+Give a start in seconds, seconds per step and a maximum number of steps
+(1–120, ending within the first day). Omit the collision file's fixed
+`window`. Each tick the walker can wait in place or move one orthogonal
+cell. Halving the interval doubles walking speed for the same cell size.
+A wait checks the stationary body against the entire obstacle sweep.
+A move reserves its full corridor throughout that tick, so some safe
+continuous trajectories may be rejected. Untimed sweeps block their
+whole travel. Terrain, buildings and standing trees remain in place.
+
+The JSON-only query returns `schedule.path` from start through goal with a
+repeated cell for each wait, plus `start`, `step`, `arrival` and `waits`.
+It minimizes arrival time, then moves. No route within the horizon is an
+error. Candidate collision cells are limited to 500,000 per tick and
+2,000,000 across the search. This query does not accept saves, migrations
+or interactive walk HTML. Run the following for a standalone gate example.
+
+```sh
+node scripts/experimental/verify-gate-schedule.mjs dist/mulmo3d.mjs /tmp/gate-example
+```
