@@ -77,7 +77,7 @@ const command = await build({
   platform: "node",
   target: "node22",
   define: {
-    __MULMO_PAGE__: JSON.stringify(script.text),
+    __MULMO_PAGE__: JSON.stringify(notices([page]) + "\n" + script.text),
     __SLICE_PAGE__: JSON.stringify(notices([slice]) + "\n" + sliceScript.text),
   },
 });

@@ -357,7 +357,12 @@ import {
   type RawImpact,
   type ScriptPhysics,
 } from "./physics";
-import { simulateRigid, overlappingBoxes, type Joint } from "./rigid";
+import {
+  simulateRigid,
+  overlappingBoxes,
+  type Joint,
+  type RigidScene,
+} from "./rigid";
 import {
   solidifiedTriangleCount,
   solidifyGeometry,
@@ -1276,6 +1281,8 @@ export async function ensureCsgEngine(engine?: CsgEngine): Promise<void> {
 }
 
 export interface ConversionOptions {
+  /** Optional local pose source, supplied only for explicit physics bakes. */
+  physicsSolver?: (scene: RigidScene) => PhysicsRun;
   wireframe?: boolean;
   /** The VRM models `vrm "name"` may place, loaded beforehand
    *  (`loadVrmLibrary`, the `./vrm` entry). A script that names one without
@@ -2255,6 +2262,10 @@ export class Converter {
     this.evaluator = new Evaluator(this.symbols, options.randomSeed);
     // Resolve against the baked timeline. No callbacks during playback or seeking.
     this.evaluator.impact = (query, args) => {
+      if (this.options.physicsSolver)
+        throw Error(
+          "Physics bakes contain poses only. Remove impact queries to bake this scene.",
+        );
       const result = this.physics?.result;
       if (!result) throw Error("Put impact queries after physics");
       const [a, b, n = 1] = args;
@@ -2304,6 +2315,8 @@ export class Converter {
 
     try {
       this.addChildren(group, nodes);
+      if (this.options.physicsSolver && !this.physics?.result)
+        throw Error("Physics baking needs a physics block");
       // What fails from here on is of the whole model, not of one statement.
       this.topNode = undefined;
       const textures = [
@@ -14550,11 +14563,17 @@ export class Converter {
       );
     let run: PhysicsRun;
     try {
-      run = dynamic.length
-        ? simulateRigid(scene, () => this.checkDuration())
-        : simulatePhysics(scene, {
-            checkBudget: () => this.checkDuration(),
-          });
+      if (this.options.physicsSolver && drafts.some((d) => d.sound || d.joint))
+        throw refuse(
+          "uses joints or impact sounds, which are unavailable with baked poses",
+        );
+      run = this.options.physicsSolver
+        ? this.options.physicsSolver(scene)
+        : dynamic.length
+          ? simulateRigid(scene, () => this.checkDuration())
+          : simulatePhysics(scene, {
+              checkBudget: () => this.checkDuration(),
+            });
     } catch (error) {
       if (error instanceof PhysicsLimitError)
         throw new ShapeScriptLimitError(

@@ -1,3 +1,4 @@
+import { decodePhysicsBake } from "../../src/shapescript/physicsBake";
 import { conversionOptions, halfSize } from "./webgpu-assets.mjs";
 // Optional Node sidecar. Only loaded on explicit --backend webgpu.
 import { encodeRgbaPng } from "../../src/export/png";
@@ -23,7 +24,11 @@ export async function withWebGPU(job, use, warn) {
   warn(
     `WebGPU preview: ${vendor} ${description}${isFallbackAdapter ? " (software)" : ""}\n`,
   );
-  const built = buildModel(script, await conversionOptions(job));
+  const options = await conversionOptions(job);
+  if (job.physicsBake !== undefined)
+    options.physicsSolver = (input) =>
+      decodePhysicsBake(input, job.physicsBake);
+  const built = buildModel(script, options);
   // Match Three's normal WebGPU feature negotiation. The minimal device
   // produced incomplete silhouettes on the tested software adapter.
   const device = await adapter.requestDevice({

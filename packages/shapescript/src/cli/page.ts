@@ -20,6 +20,7 @@
 // colour; the messages say so.
 import { withLayer } from "./layerPage";
 import { enabled, type Layer } from "./layers";
+import { decodePhysicsBake } from "../shapescript/physicsBake";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { createViewerCamera } from "../display/camera";
@@ -82,6 +83,7 @@ const PAPER = "#e6e9ed";
 /** What the page is asked to put up. */
 export interface PageJob {
   supersample?: 2;
+  physicsBake?: string;
   impostorPieces?: number;
   freezeEffects?: boolean;
   script: string;
@@ -297,6 +299,7 @@ export interface MulmoPage {
   open(job: PageJob): Promise<PageOpened>;
   /** One frame at `time` seconds (kept within the motion), as a PNG data
    *  URL. */
+  present(time: number): void;
   frame(time: number): string;
   layer(
     time: number,
@@ -357,7 +360,7 @@ function stageWarnings(info: ShapeScriptSceneInfo): string[] {
 
 type Stage = Pick<
   MulmoPage,
-  "probe" | "layer" | "frame" | "pass" | "inspect" | "draws"
+  "present" | "probe" | "layer" | "frame" | "pass" | "inspect" | "draws"
 > & {
   dispose(): void;
 };
@@ -378,7 +381,11 @@ function makeStage(
   survey: Survey | undefined,
   impostors?: Uint8Array,
 ): PageOpened & Stage {
+  const text = job.physicsBake;
   const model = astToThreeJS(parseShapeScript(job.script), {
+    ...(text !== undefined
+      ? { physicsSolver: (input) => decodePhysicsBake(input, text) }
+      : {}),
     ...(job.fonts ? { fonts: job.fonts } : {}),
     ...(pictures ? { textures: pictures } : {}),
     ...(survey ? { models: new Map([["terrain.zip", survey]]) } : {}),
@@ -622,6 +629,7 @@ function makeStage(
     time: number,
     titled: boolean,
     fx: typeof full | null = full,
+    readback = true,
   ): string => {
     renderer.info.reset();
     setLodViewport(camera, renderer.domElement.height);
@@ -647,6 +655,7 @@ function makeStage(
       drawCalls: renderer.info.render.calls,
       triangles: renderer.info.render.triangles,
     };
+    if (!readback) return "";
     // (Read in the task it was drawn in.)
     paper.fillStyle = PAPER;
     paper.fillRect(0, 0, flat.width, flat.height);
@@ -721,6 +730,9 @@ function makeStage(
         milliseconds: performance.now() - start,
         drawCalls: renderer.info.render.calls,
       };
+    },
+    present: (asked) => {
+      paint(pose(asked), true, full, false);
     },
     frame: (asked) => paint(pose(asked), true),
     async pass(asked, pass, range) {
@@ -871,6 +883,10 @@ const page: MulmoPage = {
   layer(time, step) {
     if (!stage) throw new Error("there is no model on the stage");
     return stage.layer(time, step);
+  },
+  present(time) {
+    if (!stage) throw Error("No model");
+    stage.present(time);
   },
   frame(time) {
     if (!stage) throw new Error("there is no model on the stage");
