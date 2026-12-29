@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.76.0
+
+Replay local M3P2 compressed physics caches with render, inspect or movie. Add paired images to offline metering reports. JSON remains image-free.
+
 ## 8.75.0
 
 Add optional local scene metering to `benchmark --meter`. Compare brightness across sampled times in JSON or an offline HTML report, with overlays excluded.

@@ -116,5 +116,10 @@ interpolation. The JSON reports bytes read and the original file's SHA-256.
 The reader checks the index and selected chunk digests. Corruption in other
 chunks is detected only when those chunks are accessed.
 
-Keep the original .physics file for rendering and sharing. The .m3p cache
-contains only pose samples and timing metadata and is for local inspection.
+From 8.76, `physics-pack` writes M3P2 with the scene inputs embedded. Use
+`mulmo3d render flight.shape --physics flight.m3p --time .75 -o flight.png`.
+The same file works with `inspect` and `movie`. The CLI verifies the directory,
+every chunk, overlap samples and scene before playback. Playback expands the
+full take locally. Sampling alone reads one interval. M3P1 remains readable
+with `physics-sample`. Pack the original take again for playback.
+Use the original .physics JSON for sharing.

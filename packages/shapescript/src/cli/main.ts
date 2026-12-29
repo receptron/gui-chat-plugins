@@ -1,3 +1,4 @@
+import { unpackPhysics } from "./physicsChunks";
 import { profileReport } from "./profileReport";
 import { physicsCacheCommand } from "./physicsCacheCommand";
 import { createHash } from "node:crypto";
@@ -126,7 +127,7 @@ import { makeSheet } from "./sheet";
  *  stand-in that draws pictures only hands none. */
 export type WithFrames = (
   options: {
-    meter?: boolean;
+    meter?: boolean | "preview";
     profile?: boolean;
     evidence?: boolean;
     freezeEffects?: boolean;
@@ -352,7 +353,9 @@ async function readScene(
     const info = await stat(file);
     if (!info.isFile() || info.size > MAX_BAKE_BYTES)
       throw new CliError("Invalid or oversized --physics file");
-    scene.physicsBake = await readFile(file, "utf8");
+    scene.physicsBake = /\.m3p$/i.test(file)
+      ? await unpackPhysics(file)
+      : await readFile(file, "utf8");
   }
   if (options.impostors !== undefined) {
     const file = path.resolve(cwd, options.impostors);
@@ -387,7 +390,7 @@ const frameOptions = (
   script: scene.script,
   width: options.width * (options.supersample ?? 1),
   height: options.height * (options.supersample ?? 1),
-  ...(options.meter ? { meter: true } : {}),
+  ...(options.meter ? { meter: options.preview ? "preview" : true } : {}),
   ...(options.profile ? { profile: true } : {}),
   ...(options.evidence ? { evidence: true } : {}),
   ...(options.supersample ? { supersample: options.supersample } : {}),
@@ -843,6 +846,8 @@ async function benchmark(
         ),
       ),
     );
+    // Thumbnails are only for the local HTML, even when --json is combined with --preview.
+    for (const row of rows) if (row.light) delete row.light.thumbnail;
   }
   deps.stdout(
     options.json

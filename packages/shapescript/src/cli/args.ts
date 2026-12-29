@@ -326,7 +326,7 @@ Options:
                        experimental WebGPU preview uses Node and the webgpu
                        package without Chromium. Use the matching
                        mulmo3d-webgpu.mjs. Passes and impostors require WebGL.
-  --physics FILE    Replay baked poses with render, inspect or movie.
+  --physics FILE    Replay .physics or .m3p (M3P2) with render, inspect or movie.
   --impostors FILE  Use a baked .imp atlas bundle for render or movie.
                     The scene must contain matching impostor prototypes.
   --texture NAME=PATH  Supply a named local PNG, e.g. --texture wall.png=wall.png.

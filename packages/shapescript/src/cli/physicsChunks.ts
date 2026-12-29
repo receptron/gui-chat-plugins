@@ -70,20 +70,23 @@ export async function packPhysics(input: string, output: string, seconds = 2) {
   }
   const text = bytes.toString("utf8");
   validatePhysicsUpload(text);
-  const {
-    fps,
-    scene: { duration },
-    paths,
-  } = JSON.parse(text) as {
+  const { fps, scene, paths } = JSON.parse(text) as {
     fps: number;
     scene: { duration: number };
     paths: BallPath[];
   };
+  const { duration } = scene;
   const bodies = paths.length,
     span = Math.max(1, Math.round(fps * seconds));
-  const { last, chunks, start } = layout(fps, bodies, duration, span);
+  const { last, chunks, start: base } = layout(fps, bodies, duration, span);
+  // M3P2 keeps the solver inputs with the directory so replay can check the
+  // script even when the original JSON take is no longer present.
+  const metadata = deflateRawSync(Buffer.from(JSON.stringify(scene)));
+  const start = base + 4 + metadata.length;
   const header = Buffer.alloc(start - HASH);
-  header.write("M3P1");
+  header.write("M3P2");
+  header.writeUInt32LE(metadata.length, HEADER + chunks * ENTRY);
+  metadata.copy(header, HEADER + chunks * ENTRY + 4);
   header.writeUInt16LE(fps, 4);
   header.writeUInt16LE(bodies, 6);
   header.writeDoubleLE(duration, 8);
@@ -114,7 +117,7 @@ export async function packPhysics(input: string, output: string, seconds = 2) {
     flag: "wx",
   });
   return {
-    version: 1,
+    version: 2,
     fps,
     bodies,
     duration,
@@ -126,17 +129,42 @@ export async function packPhysics(input: string, output: string, seconds = 2) {
   };
 }
 
-export async function samplePhysics(file: string, time: number) {
+interface Cache {
+  version: number;
+  fps: number;
+  bodies: number;
+  duration: number;
+  span: number;
+  last: number;
+  chunks: number;
+  start: number;
+  total: number;
+  sourceSha256: string;
+  metadata: Buffer;
+  load: (chunk: number) => Promise<{ data: Buffer; length: number }>;
+}
+async function withCache<T>(
+  file: string,
+  use: (cache: Cache) => Promise<T>,
+): Promise<T> {
   const handle = await open(file, "r");
   try {
     const total = await size(handle);
     const h = await read(handle, 0, HEADER);
-    check(h.toString("latin1", 0, 4) === "M3P1");
+    const magic = h.toString("latin1", 0, 4);
+    check(magic === "M3P1" || magic === "M3P2");
+    const version = magic === "M3P1" ? 1 : 2;
     const fps = h.readUInt16LE(4),
       bodies = h.readUInt16LE(6),
       duration = h.readDoubleLE(8),
       span = h.readUInt32LE(16);
-    const { last, chunks, start } = layout(fps, bodies, duration, span);
+    const { last, chunks, start: base } = layout(fps, bodies, duration, span);
+    const extra =
+      version === 1
+        ? 0
+        : 4 + (await read(handle, base - HASH, 4)).readUInt32LE();
+    check(extra <= 1024 * 1024);
+    const start = base + extra;
     check(start < total);
     const index = await read(handle, HEADER, start - HEADER);
     check(
@@ -144,71 +172,168 @@ export async function samplePhysics(file: string, time: number) {
         index.subarray(-HASH),
       ),
     );
-    if (!(time >= 0 && time <= duration))
-      throw Error("Time outside physics take");
-    // Find the preceding frame using the same grid as bakeTimes, even when
-    // (i / fps) * fps rounds just below the integer i.
-    let frame = Math.min(last - 1, Math.floor(time * fps));
-    if (frame + 1 < last && (frame + 1) / fps <= time) frame++;
-    if (frame > 0 && time < frame / fps) frame--;
-    const chunk = Math.floor(frame / span);
-    let offset = start,
-      end = start;
+    const offsets = [start];
     for (let i = 0; i < chunks; i++) {
       const next = index.readUInt32LE(i * ENTRY);
-      check(next > end && next <= total);
-      if (i === chunk) offset = end;
-      end = next;
+      check(next > at(offsets, i) && next <= total);
+      offsets.push(next);
     }
-    check(end === total);
-    const limit = (Math.min(span, last - chunk * span) + 1) * bodies * POSE;
-    const length = index.readUInt32LE(chunk * ENTRY) - offset;
-    // Allow deflate overhead, but never allocate a take-sized input buffer
-    // for a tiny chunk just because its directory requests one.
-    check(length <= limit + Math.ceil(limit / 100) + 64);
-    const packed = await read(handle, offset, length);
-    check(
-      hash(packed).equals(
-        index.subarray(chunk * ENTRY + 4, (chunk + 1) * ENTRY),
-      ),
-    );
-    const data = inflateRawSync(packed, { maxOutputLength: limit });
-    check(data.length === limit);
-    const pose = (k: number, id: number) => {
-      const base = ((k - chunk * span) * bodies + id) * POSE;
-      const values = Array.from({ length: 7 }, (_, j) =>
-        data.readDoubleLE(base + 8 * j),
-      );
-      const q = new Quaternion().fromArray(values, 3);
+    check(at(offsets, chunks) === total);
+    const load = async (chunk: number) => {
+      const offset = at(offsets, chunk);
+      const limit = (Math.min(span, last - chunk * span) + 1) * bodies * POSE;
+      const length = index.readUInt32LE(chunk * ENTRY) - offset;
+      // Allow deflate overhead, but never allocate a take-sized input buffer
+      // for a tiny chunk just because its directory requests one.
+      check(length <= limit + Math.ceil(limit / 100) + 64);
+      const packed = await read(handle, offset, length);
       check(
-        values.every((v) => Number.isFinite(Math.fround(v))) &&
-          Math.abs(q.length() - 1) <= 1e-5,
+        hash(packed).equals(
+          index.subarray(chunk * ENTRY + 4, (chunk + 1) * ENTRY),
+        ),
       );
-      return { p: new Vector3().fromArray(values), q };
+      const data = inflateRawSync(packed, { maxOutputLength: limit });
+      check(data.length === limit);
+
+      return { data, length };
     };
-    const from = frame / fps,
-      to = frame + 1 === last ? duration : (frame + 1) / fps;
-    const u = (time - from) / (to - from);
-    const poses = Array.from({ length: bodies }, (_, id) => {
-      const a = pose(frame, id),
-        b = pose(frame + 1, id);
-      const { p, q } =
-        u === 1 ? b : { p: a.p.lerp(b.p, u), q: a.q.slerp(b.q, u) };
-      return { id, position: p.toArray(), quaternion: q.toArray() };
-    });
-    return {
-      version: 1,
-      sourceSha256: h.toString("hex", 20),
+    return await use({
+      version,
       fps,
+      bodies,
       duration,
-      time,
-      chunk,
+      span,
+      last,
       chunks,
-      bytesRead: start + packed.length,
-      bytes: total,
-      poses,
-    };
+      start,
+      total,
+      sourceSha256: h.toString("hex", 20),
+      metadata: index.subarray(chunks * ENTRY + 4, -HASH),
+      load,
+    });
   } finally {
     await handle.close();
   }
+}
+
+// Reconstruct original samples, never interpolated poses. Both renderers
+// consume the same validated take and retain their normal timeline logic.
+export async function unpackPhysics(file: string) {
+  return withCache(
+    file,
+    async ({
+      version,
+      fps,
+      bodies,
+      duration,
+      span,
+      last,
+      chunks,
+      metadata,
+      load,
+    }) => {
+      if (version !== 2)
+        throw Error(
+          "M3P1 has no scene. Pack the original .physics again with physics-pack.",
+        );
+      const scene = JSON.parse(
+        inflateRawSync(metadata, { maxOutputLength: 1024 * 1024 }).toString(
+          "utf8",
+        ),
+      );
+      check(scene?.duration === duration);
+      const paths = Array.from({ length: bodies }, (): BallPath => ({
+        times: [],
+        positions: [],
+        quaternions: [],
+      }));
+      let boundary: Buffer | undefined;
+      for (let i = 0; i < chunks; i++) {
+        const { data } = await load(i);
+        if (boundary) check(boundary.equals(data.subarray(0, bodies * POSE)));
+        boundary = data.subarray(-bodies * POSE);
+        const first = i * span;
+        for (
+          let frame = first + (i ? 1 : 0);
+          frame <= Math.min(last, first + span);
+          frame++
+        ) {
+          for (let id = 0; id < bodies; id++) {
+            const path = at(paths, id);
+            const offset = ((frame - first) * bodies + id) * POSE;
+            path.times.push(frame === last ? duration : frame / fps);
+            for (let j = 0; j < 7; j++)
+              (j < 3 ? path.positions : path.quaternions).push(
+                data.readDoubleLE(offset + 8 * j),
+              );
+          }
+        }
+      }
+      const text = JSON.stringify({ version: 1, scene, fps, paths });
+      validatePhysicsUpload(text);
+      return text;
+    },
+  );
+}
+export async function samplePhysics(file: string, time: number) {
+  return withCache(
+    file,
+    async ({
+      version,
+      fps,
+      bodies,
+      duration,
+      span,
+      last,
+      chunks,
+      start,
+      total,
+      sourceSha256,
+      load,
+    }) => {
+      if (!(time >= 0 && time <= duration))
+        throw Error("Time outside physics take");
+      // Find the preceding frame using the same grid as bakeTimes, even when
+      // (i / fps) * fps rounds just below the integer i.
+      let frame = Math.min(last - 1, Math.floor(time * fps));
+      if (frame + 1 < last && (frame + 1) / fps <= time) frame++;
+      if (frame > 0 && time < frame / fps) frame--;
+      const chunk = Math.floor(frame / span);
+      const { data, length } = await load(chunk);
+      const pose = (k: number, id: number) => {
+        const base = ((k - chunk * span) * bodies + id) * POSE;
+        const values = Array.from({ length: 7 }, (_, j) =>
+          data.readDoubleLE(base + 8 * j),
+        );
+        const q = new Quaternion().fromArray(values, 3);
+        check(
+          values.every((v) => Number.isFinite(Math.fround(v))) &&
+            Math.abs(q.length() - 1) <= 1e-5,
+        );
+        return { p: new Vector3().fromArray(values), q };
+      };
+      const from = frame / fps,
+        to = frame + 1 === last ? duration : (frame + 1) / fps;
+      const u = (time - from) / (to - from);
+      const poses = Array.from({ length: bodies }, (_, id) => {
+        const a = pose(frame, id),
+          b = pose(frame + 1, id);
+        const { p, q } =
+          u === 1 ? b : { p: a.p.lerp(b.p, u), q: a.q.slerp(b.q, u) };
+        return { id, position: p.toArray(), quaternion: q.toArray() };
+      });
+      return {
+        version,
+        sourceSha256,
+        fps,
+        duration,
+        time,
+        chunk,
+        chunks,
+        bytesRead: start + length,
+        bytes: total,
+        poses,
+      };
+    },
+  );
 }
