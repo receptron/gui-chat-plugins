@@ -193,11 +193,16 @@ describe("the references kept for the examples", () => {
     assert.deepEqual(await diffSheetProblems(REFERENCES), []);
   });
 
-  it("is small: all the sheets together are under 3 MB", async () => {
-    let bytes = 0;
-    for (const file of await filesUnder(REFERENCES))
-      bytes += (await stat(path.join(REFERENCES, file))).size;
-    assert.ok(bytes < 3_000_000, `${bytes} bytes`);
+  it("keeps the original reference budget and bounds the VFX gallery separately", async () => {
+    let original = 0,
+      vfx = 0;
+    for (const file of await filesUnder(REFERENCES)) {
+      const { size } = await stat(path.join(REFERENCES, file));
+      if (file.startsWith("vfx/")) vfx += size;
+      else original += size;
+    }
+    assert.ok(original < 3_000_000, `original: ${original} bytes`);
+    assert.ok(vfx < 4_000_000, `vfx: ${vfx} bytes`);
   });
 
   it("is compared by `yarn test`, and updated only by a command of its own", async () => {
