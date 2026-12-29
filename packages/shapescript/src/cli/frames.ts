@@ -33,7 +33,7 @@ export interface FramesOptions {
   vertexCache?: string;
   physicsWindow?: boolean;
   physicsBake?: string;
-  supersample?: 2;
+  supersample?: 2 | 4;
   meter?: boolean | "preview";
   profile?: boolean;
   evidence?: boolean;

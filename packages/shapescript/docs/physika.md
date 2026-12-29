@@ -177,6 +177,16 @@ compresses embedded motion data if it saves space after base64 encoding.
 Compressed HTML needs a browser with gzip DecompressionStream support.
 Use plain JSON inputs to export a replay for older browsers.
 
+For moving attachment points, try the windblown tassels. The scene animates
+the rail. The local solver pins 54 cords to the same trajectory and simulates
+their response to gravity, wind and inertia. Cords can pass through one another.
+
+```sh
+node demos/physics/tassels.mjs cords.json
+mulmo3d vertex-pack cords.json -o cords.json.gz
+mulmo3d render demos/physics/tassels.shape --vertex-cache cords.json.gz -o cords.html
+```
+
 A minimal take looks like this.
 
 ```json

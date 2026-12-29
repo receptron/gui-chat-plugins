@@ -69,9 +69,15 @@ export async function withWebGPU(job, use, warn) {
           warn("WebGPU preview limitation: " + gap + "\n");
           reported.add(gap);
         }
-      return supersample === 2
-        ? encodeRgbaPng(halfSize(pixels, width, height), width / 2, height / 2)
-        : encodeRgbaPng(pixels, width, height);
+      if (!supersample) return encodeRgbaPng(pixels, width, height);
+      const half = halfSize(pixels, width, height);
+      return supersample === 4
+        ? encodeRgbaPng(
+            halfSize(half, width / 2, height / 2),
+            width / 4,
+            height / 4,
+          )
+        : encodeRgbaPng(half, width / 2, height / 2);
     });
   } finally {
     try {

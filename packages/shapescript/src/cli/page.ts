@@ -88,7 +88,7 @@ const PAPER = "#e6e9ed";
 
 /** What the page is asked to put up. */
 export interface PageJob {
-  supersample?: 2;
+  supersample?: 2 | 4;
   vertexCache?: string;
   physicsWindow?: boolean;
   physicsBake?: string;
@@ -636,6 +636,17 @@ function makeStage(
   const meter = job.meter
     ? createMeter(flat, job.meter === "preview")
     : undefined;
+  // Two 2:1 reductions keep the outer samples of each 4x4 footprint.
+  // Allocate the intermediate canvas once per movie, never per frame.
+  const half =
+    job.supersample === 4 ? document.createElement("canvas") : undefined;
+  if (half) {
+    half.width = job.width / 2;
+    half.height = job.height / 2;
+  }
+  const mid = half?.getContext("2d");
+  if (half && !mid) throw new Error("this browser gives no 2D canvas");
+  if (mid) mid.globalCompositeOperation = "copy";
   const paper = flat.getContext("2d");
   if (!paper) throw new Error("this browser gives no 2D canvas");
 
@@ -689,7 +700,15 @@ function makeStage(
     paper.fillRect(0, 0, flat.width, flat.height);
     if (job.supersample) {
       paper.imageSmoothingEnabled = true;
-      paper.drawImage(renderer.domElement, 0, 0, flat.width, flat.height);
+      if (half && mid)
+        mid.drawImage(renderer.domElement, 0, 0, half.width, half.height);
+      paper.drawImage(
+        half ?? renderer.domElement,
+        0,
+        0,
+        flat.width,
+        flat.height,
+      );
     } else paper.drawImage(renderer.domElement, 0, 0);
     return flat.toDataURL("image/png");
   };

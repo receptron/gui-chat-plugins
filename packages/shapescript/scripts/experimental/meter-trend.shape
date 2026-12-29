@@ -1,0 +1,17 @@
+// A bright panel moves into the frame, then holds for one second.
+background .015 .015 .015
+camera {
+ position 0 0 4
+ target 0 0 0
+ fov .2
+}
+animate {
+ key 0 position -8 0 0
+ key .5 position 0 0 0
+ key 1.5 position 0 0 0
+ cube {
+  size 3 2 .1
+  color 0 0 0
+  glow .8 .8 .8
+ }
+}

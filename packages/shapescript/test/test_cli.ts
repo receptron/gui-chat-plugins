@@ -1280,6 +1280,44 @@ it("bounds opt-in colour supersampling and preserves requested dimensions", () =
   const opt = parseArgs([...args, "--supersample", "2"]);
   assert.ok(opt !== "help");
   assert.deepEqual([opt.width, opt.height, opt.supersample], [1920, 1080, 2]);
+  for (const command of ["render", "movie"]) {
+    for (const scale of ["2", "4"]) {
+      const opt = parseArgs([
+        command,
+        "a.shape",
+        "-o",
+        command === "movie" ? "a.mp4" : "a.png",
+        "--width",
+        "1024",
+        "--height",
+        "1024",
+        "--supersample",
+        scale,
+      ]);
+      assert.ok(opt !== "help");
+      assert.deepEqual(
+        [opt.width, opt.height, opt.supersample],
+        [1024, 1024, Number(scale)],
+      );
+    }
+  }
+  assert.throws(() => parseArgs([...args, "--supersample", "4"]), /budget/);
+  assert.throws(
+    () =>
+      parseArgs([
+        "movie",
+        "a.shape",
+        "-o",
+        "a.mp4",
+        "--width",
+        "4096",
+        "--height",
+        "128",
+        "--supersample",
+        "4",
+      ]),
+    /8192/,
+  );
   for (const extra of [["3"], ["2", "--pass", "depth"]])
     assert.throws(
       () => parseArgs([...args, "--supersample", ...extra]),

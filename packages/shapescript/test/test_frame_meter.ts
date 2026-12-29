@@ -85,3 +85,70 @@ it("pairs requested samples in order and rejects unsafe image URLs", () => {
   assert.match(report, /Scene at 8 seconds.*Scene at 1 seconds.*\+1.23 stops/);
   assert.doesNotMatch(report, /onerror|external.example|warmup/);
 });
+
+import { meterTrend, describeTrend } from "../src/cli/meterTrend";
+
+function sequence(values: number[]) {
+  const history = new Float64Array(2);
+  let previous: number | undefined;
+  return values.map((x, i) => {
+    const light = meterRGB(
+      new Uint8ClampedArray([x, x, x, 255, x, x, x, 255]),
+      previous,
+      history,
+    );
+    previous = light.mean;
+    return { requestedTime: (i - 1) * 0.25, light };
+  });
+}
+it("drops warmup, records brightness jump times and reports the stable suffix", () => {
+  const trend = meterTrend(sequence([255, 0, 255, 255, 255, 255]));
+  assert.equal(trend?.status, "stable");
+  assert.equal(trend.stableFromSeconds, 0.25);
+  assert.equal(trend.stableSpanSeconds, 0.75);
+  assert.equal(trend.stableSamples, 4);
+  assert.equal(trend.jumps.length, 1);
+  assert.equal(trend.jumps[0]?.fromSeconds, 0);
+  assert.equal(trend.jumps[0]?.toSeconds, 0.25);
+  assert.match(describeTrend(trend), /steady from 0.25 s/);
+});
+it("does not claim stability on repeated times, seeks, missing readings or cumulative drift", () => {
+  assert.equal(meterTrend([]), undefined);
+  assert.equal(meterTrend(sequence([0, 0, 0, 0]))?.status, "insufficient-data");
+  const samples = sequence([0, 0, 0, 0, 0]);
+  assert.equal(meterTrend(samples)?.status, "stable");
+  assert.equal(
+    meterTrend([...samples, ...samples.slice(4)])?.status,
+    "non-increasing-times",
+  );
+  assert.equal(
+    meterTrend([...samples, ...samples.slice(1, 2)])?.status,
+    "non-increasing-times",
+  );
+  assert.equal(
+    meterTrend([...samples, { requestedTime: 1 }])?.status,
+    "insufficient-data",
+  );
+  assert.equal(meterTrend(sequence([0, 80, 81, 82, 83]))?.status, "changing");
+});
+it("detects pixel changes with unchanged average brightness", () => {
+  const history = new Float64Array(2);
+  const a = meterRGB(
+    new Uint8ClampedArray([255, 255, 255, 255, 0, 0, 0, 255]),
+    undefined,
+    history,
+  );
+  const b = meterRGB(
+    new Uint8ClampedArray([0, 0, 0, 255, 255, 255, 255, 255]),
+    a.mean,
+    history,
+  );
+  assert.equal(b.changeStops, 0);
+  assert.equal(b.pixelDeltaY, 1);
+  assert.equal(
+    meterTrend(
+      [0, 1, 2, 3, 4].map((requestedTime) => ({ requestedTime, light: b })),
+    )?.status,
+    "changing",
+  );
+});

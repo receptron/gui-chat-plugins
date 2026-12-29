@@ -22,7 +22,7 @@ const write = (name, data) =>
   writeFileSync(join(root, name), data, { flag: "wx" });
 const read = (name) => readFileSync(join(root, name));
 
-async function render(script, name, scale = 1, ss = false, times) {
+async function render(script, name, scale = 1, ss = 1, times) {
   const w = width * scale,
     h = height * scale;
   const result = spawnSync(
@@ -37,7 +37,7 @@ async function render(script, name, scale = 1, ss = false, times) {
       String(w),
       "--height",
       String(h),
-      ...(ss ? ["--supersample", "2"] : []),
+      ...(ss > 1 ? ["--supersample", String(ss)] : []),
       ...(times ? ["--times", times.join(",")] : []),
       "-o",
       name,
@@ -131,11 +131,12 @@ async function drift(source, base, distance, roi) {
       .concat("\n}\n")
       .replace(/camera \{[^}]*\}/, "camera {\n" + keys.join("\n") + "\n}"),
   );
-  const native = await render(script, base + "-drift-native", 1, false, times);
-  const ss = await render(script, base + "-drift-ss", 1, true, times);
-  const ref = (
-    await render(script, base + "-drift-dense", 4, false, times)
-  ).map(reduce);
+  const native = await render(script, base + "-drift-native", 1, 1, times);
+  const ss = await render(script, base + "-drift-ss", 1, 2, times);
+  const four = await render(script, base + "-drift-four", 1, 4, times);
+  const ref = (await render(script, base + "-drift-dense", 4, 1, times)).map(
+    reduce,
+  );
   assert.ok(
     !Buffer.from(ref[0]).equals(Buffer.from(ref.at(-1))),
     "camera did not move",
@@ -144,13 +145,23 @@ async function drift(source, base, distance, roi) {
     const steps = times
       .slice(1)
       .map((t) => score(frames[t], ref[t], roi, frames[t - 1], ref[t - 1]));
-    return { steps, mean: steps.reduce((s, x) => s + x.mae, 0) / steps.length };
+    const change =
+      times
+        .slice(1)
+        .reduce((sum, t) => sum + score(frames[t], frames[t - 1], roi).mae, 0) /
+      steps.length;
+    return {
+      steps,
+      change,
+      mean: steps.reduce((s, x) => s + x.mae, 0) / steps.length,
+    };
   };
   return {
     stepPixels: 0.25,
     stepWorld: 0.25 * pixel,
     native: errors(native),
     supersampled: errors(ss),
+    four: errors(four),
   };
 }
 const rows = [];
@@ -168,7 +179,8 @@ for (const material of ["FineScales", "Cedar"]) {
     const script = base + ".shape";
     write(script, source.replace("position 0 0 2", "position 0 0 " + distance));
     const native = await render(script, base + "-native.png");
-    const ss = await render(script, base + "-ss.png", 1, true);
+    const ss = await render(script, base + "-ss.png", 1, 2);
+    const four = await render(script, base + "-four.png", 1, 4);
     const ref = reduce(await render(script, base + "-dense.png", 4));
     write(base + "-ref.png", await encodeRgbaPng(ref, width, height));
     const k = 2.4 / distance;
@@ -184,16 +196,28 @@ for (const material of ["FineScales", "Cedar"]) {
       roi,
       native: score(native, ref, roi),
       supersampled: score(ss, ref, roi),
+      four: score(four, ref, roi),
     };
     rows.push(row);
     console.log(material, distance, row.native.mae, row.supersampled.mae);
     const figure = (key, title, measure) =>
       `<figure><div><img alt="${material} ${distance} ${title}" src="data:image/png;base64,${read(base + "-" + key + ".png").toString("base64")}"><i style="left:${(100 * roi.x) / width}%;top:${(100 * roi.y) / height}%;width:${(100 * roi.width) / width}%;height:${(100 * roi.height) / height}%"></i></div><figcaption>${title} ${measure ? " · MAE " + measure.mae.toFixed(2) + " · p95 " + measure.p95 : ""}</figcaption></figure>`;
-    cards += `<h3>Camera Z · ${distance}</h3><section>${figure("native", "Native", row.native)}${figure("ss", "2×", row.supersampled)}${figure("ref", "4× box reference")}</section>`;
+    cards += `<h3>Camera Z · ${distance}</h3><section>${figure("native", "Native", row.native)}${figure("ss", "2×", row.supersampled)}${figure("four", "4× CLI", row.four)}</section>`;
     if (temporal && distance === 9.6) {
       row.drift = await drift(source, base, distance, roi);
-      const { native, supersampled } = row.drift;
-      cards += `<h3>Subpixel drift · far panel</h3><p>Mean absolute error of adjacent frame changes against the 4× reference. Four horizontal quarter-pixel steps. Native <strong>${native.mean.toFixed(2)}</strong> · 2× <strong>${supersampled.mean.toFixed(2)}</strong>. This estimates instability for this short pan only, including differences in filtering and lighting.</p>`;
+      const { native, supersampled, four } = row.drift;
+      const strips = ["native", "ss", "four"]
+        .map((mode, i) => {
+          const frames = Array.from({ length: 5 }, (_, frame) => {
+            const data = read(
+              base + "-drift-" + mode + "/frame-000" + (frame + 1) + ".png",
+            );
+            return `<img alt="${material} ${mode} ${frame}" ${frame ? "hidden" : ""} src="data:image/png;base64,${data.toString("base64")}">`;
+          }).join("");
+          return `<figure><div class="pan">${frames}</div><figcaption>${["Native", "2×", "4×"][i]}</figcaption></figure>`;
+        })
+        .join("");
+      cards += `<h3>Subpixel drift · far panel</h3><p>Average absolute channel change between frames · native ${native.change.toFixed(2)} · 2× ${supersampled.change.toFixed(2)} · 4× ${four.change.toFixed(2)}. This includes real motion and can also drop with blur.</p><p>Mean absolute error of adjacent frame changes against the 4× reference. Four horizontal quarter-pixel steps. Native <strong>${native.mean.toFixed(2)}</strong> · 2× <strong>${supersampled.mean.toFixed(2)}</strong>. 4× <strong>${four.mean.toFixed(2)}</strong>. The 4× CLI shares the reference sampling grid, so its error measures reduction differences only.</p><section>${strips}</section>`;
       console.log(material, "drift", native.mean, supersampled.mean);
     }
   }
@@ -203,9 +227,20 @@ write(
   "index.html",
   `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Surface detail over distance</title>
 <style>
-body{margin:4vw auto;max-width:1190px;padding:0 3vw;background:#111c26;color:#ecf2fa;font:16px/1.5 system-ui}section{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}div{position:relative}figure{margin:0}img{width:100%;display:block}figcaption{color:#8ce5c8;font-size:14px;margin:8px 0}p{max-width:80ch;color:#c6d2e3}h2{padding-top:1em;border-top:1px solid #445260}h3{margin:18px 0 6px;font-size:14px}i{position:absolute;outline:1px solid #76f6ce;display:none}input:checked~section i{display:block}label{cursor:pointer} @media(max-width:780px){section{grid-template-columns:1fr}}</style>
-<h1>Surface detail over distance</h1><p>WebGL · ${width} × ${height}. Native and 2× supersampling compared to the same scene drawn at 4× per axis and box-filtered. MAE and p95 show mean and 95th percentile absolute RGB channel differences in 8-bit display values. Smaller differences indicate closer agreement.</p>
+body{margin:4vw auto;max-width:1190px;padding:0 3vw;background:#111c26;color:#ecf2fa;font:16px/1.5 system-ui}section{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}div{position:relative}figure{margin:0}img{width:100%;display:block}figcaption{color:#8ce5c8;font-size:14px;margin:8px 0}p{max-width:80ch;color:#c6d2e3}h2{padding-top:1em;border-top:1px solid #445260}h3{margin:18px 0 6px;font-size:14px}i{position:absolute;outline:1px solid #76f6ce;display:none}input:checked~section i{display:block}label{cursor:pointer} @media(max-width:780px){section{grid-template-columns:1fr}}.pan{overflow:hidden;aspect-ratio:1}.pan img{position:absolute;width:480%;left:-190%;top:-100%;image-rendering:pixelated}.pan img[hidden]{display:none}.controls{position:sticky;top:0;background:#111c26;z-index:1;padding:12px 0}button{margin-right:12px;padding:6px 16px;cursor:pointer}</style>
+<h1>Surface detail over distance</h1><p>WebGL · ${width} × ${height}. Native, 2× and 4× CLI output compared to the same scene drawn at 4× per axis and box-filtered. MAE and p95 show mean and 95th percentile absolute RGB channel differences in 8-bit display values. Smaller differences indicate closer agreement.</p>
 <p>This static comparison includes filtering and derivative-dependent shading differences. It cannot isolate aliasing or measure temporal flicker. The reference is finite and may itself alias.</p>
+${
+  temporal
+    ? `<p class="controls"><button id="play">Play drift</button><input id="frame" type="range" min="0" max="4" value="0" aria-label="Pan frame"> <output>0 px</output> · Enlarged crops below each far view</p><script>
+const slider=document.querySelector("#frame"),button=document.querySelector("#play");
+let timer,step=1;
+function show(){document.querySelectorAll(".pan").forEach(p=>Array.from(p.children).forEach((img,i)=>img.hidden=i!==+slider.value));document.querySelector("output").textContent=(slider.value/4)+" px"}
+slider.oninput=show;
+button.onclick=()=>{if(timer){clearInterval(timer);timer=null;button.textContent="Play drift";return}button.textContent="Pause";timer=setInterval(()=>{if(+slider.value===4)step=-1;if(+slider.value===0)step=1;slider.value=+slider.value+step;show()},180)};
+</script>`
+    : ""
+}
 <input id="roi" type="checkbox"><label for="roi"> Show measurement regions</label>${cards}</html>`,
 );
 console.log(join(root, "index.html"));
