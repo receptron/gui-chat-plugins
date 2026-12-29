@@ -1,0 +1,47 @@
+// A twelve-point water crown. Place at the surface and set burst to the impact time.
+export define WaterSplash particles glow {
+ count 7200
+ burst .18
+ life 1.32
+ gravity 0
+ seed 415
+ fade .54
+ area .011 .014 .011
+ scale .01 .043
+ brightness .26 .96
+ color .056 .46 .84
+ color .22 .78 1
+ color .74 .98 1
+ motion position age*(2.4+.09*sin(i*2*pi/90)+.37*sin(i*1.71)+2.8*pow(abs(sin(i*1.365)) 428))*cos(i*2*pi/720) max(0 (0 - 4.905*age*age)+age*(2.21+1.74*pow(abs(sin(i*pi/60)) 8)+1.05*sin(i*1.71)+.25*sin(i*2*pi/240)+1.39*pow(abs(sin(i*1.365)) 428))) age*(2.4+.09*sin(i*2*pi/90)+.37*sin(i*1.71)+2.8*pow(abs(sin(i*1.365)) 428))*sin(i*2*pi/720)
+}
+background .003 .021 .053
+camera {
+ position 0 2.89 5.54
+ target 0 .5 0
+ fov .159
+}
+postprocess {
+ tone aces
+ bloom .27
+ threshold .87
+ radius .52
+ samples 4
+}
+surface {
+ simulation waves
+ size 36 36
+ color .006 .09 .15
+ reflection .1
+ refraction .36
+ foam .29
+ resolution 384
+ propagation 4.25
+ duration 2
+ stamp .18 0 0 .28 .64
+}
+cube {
+ position 0 -.72 0
+ size 36 .1 36
+ color .009 .061 .12
+}
+particles WaterSplash {}

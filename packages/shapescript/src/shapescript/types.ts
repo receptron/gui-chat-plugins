@@ -255,6 +255,7 @@ export type SceneNode =
   | FormationNode
   | {
       type: "nature";
+      effectInstance?: ParticlesLine[];
       kind: import("./nature").NatureKind | "volume";
       surface?: SceneNode[];
       boundary?: Expression[];
@@ -294,6 +295,7 @@ export type SceneNode =
   | CustomShapeNode;
 
 export interface ShapeNode {
+  effectInstance?: ParticlesLine[];
   type: "shape";
   primitive: ShapePrimitive;
   properties: ShapeProperties;
@@ -589,6 +591,8 @@ export interface DefineNode {
   kind?: string;
   lines?: ParticlesLine[];
   emitters?: ParticlesNode[];
+  fixtures?: Extract<SceneNode, { type: "shape" | "light" | "nature" }>[];
+  effectCost?: number;
   /** `export define Tower generator { option … }`: a block like any other,
    *  said to be made from its options (its named inputs, at least one). It is
    *  called as a block is, and is imported as one (`part define Tower { … }`). */
@@ -698,6 +702,7 @@ export interface CameraNode {
  *  fields named `shadow.`, `shadow.center`, `shadow.radius`, `shadow.size`. */
 export interface LightNode {
   type: "light";
+  effectInstance?: ParticlesLine[];
   line?: number;
   fields: SceneField[];
   unread?: string;

@@ -4662,11 +4662,32 @@ it("publishes compound effects as shaders and preserves both emitters in a pinne
   assert.equal(checked.structuredContent?.ok, true, wordsOf(checked));
   const newer = fine(
     await publish(
-      script.replace("count 40", "count 30"),
+      script.replace("count 40", "count 30").replace(
+        "effect {",
+        `effect {
+ sphere { size .2 }
+ light {
+  position 0 1 0
+  falloff 2 3
+ }
+ volume {
+  type smoke
+  position 0 1 0
+  size 1 2 1
+ }`,
+      ),
       String(first.structuredContent?.id),
     ),
   );
   assert.equal(newer.structuredContent?.partRef, "Alice_3D/blast@2.0");
+  const latest = fine(
+    await bob("get_part", { ref: "Alice_3D/blast@2.0" }),
+  ).structuredContent;
+  assert.match(String(latest?.requires), /8\.94\.0/);
+  const mixed = fine(
+    await bob(CHECK_TOOL, { script: String(latest?.usage) + "\n" + FLOOR }),
+  );
+  assert.equal(mixed.structuredContent?.ok, true, wordsOf(mixed));
   const uses = `effect Pop { position 1 2 3 }
 effect Pop {
  position -1 1 0

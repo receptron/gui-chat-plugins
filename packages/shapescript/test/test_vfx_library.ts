@@ -22,6 +22,10 @@ for (const name of [
   "Fireflies",
   "EnergyTornado",
   "Starfall",
+  "EmberBeacon",
+  "WaterSplash",
+  "LightningBolt",
+  "CampFire",
   "Whirlpool",
 ]) {
   it(`builds the ${name} showcase with one self-contained export`, () => {
@@ -34,7 +38,7 @@ for (const name of [
           name,
           name === "EnergyShield"
             ? "material"
-            : ["Starfall", "Whirlpool"].includes(name)
+            : ["Starfall", "Whirlpool", "EmberBeacon"].includes(name)
               ? "effect"
               : "particles",
         ],

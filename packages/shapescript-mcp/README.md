@@ -1515,6 +1515,9 @@ with subtype `effect`. Give `share_shapescript` the part
 `{"kind":"shader","query":"effect"}`. Import the exact version returned by
 `get_part` and place each instance with its own position offset and optional `delay` in seconds.
 Use glow, stars or confetti. Keep follow targets and trails outside the effect.
+From 8.94.0, add static primitives, a volume with position and size, or a
+point light with position and finite falloff range. The instance translates
+all components. Delay shifts particle bursts only.
 
 ```shapescript
 export define Blast effect {
