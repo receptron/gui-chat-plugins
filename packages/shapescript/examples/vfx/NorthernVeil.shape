@@ -1,0 +1,67 @@
+// A folded curtain across X. params: folds, normalized sheet width, cycle seconds, lower edge.
+export define NorthernVeil volume {
+ type fog
+ size 26 8 6
+ wind 0 0 0
+ color .028 1 .48
+ density .93
+ scattering 3.4
+ anisotropy 0
+ seed 19
+ duration 6
+ quality high
+ params 2.1 .049 6 .18
+ glsl "float densityAt(vec3 p, vec3 uvw, vec3 size, vec4 params, float time, float seed) {
+  float t = 6.2831853*time/max(.01,params.z);
+  float u = (uvw.x-.5)*6.2831853*params.x+.33*sin(t+uvw.x*12.0)+.057*seed-.23*uvw.y;
+  float f = u+.69*sin(u*2.0-t)+.12*cos(u*5.0+t);
+  float z = .5+.25*sin(f)+.076*sin(3.0*u+t);
+  float h = uvw.y-params.w-.108*cos(f)-.064*sin(u*2.0+t)-.08*sin(u*.45-t);
+  float body = smoothstep(-.012,.017,h)*exp(-max(h,0.0)*7.3);
+  float d = (uvw.z-z)/max(.004,params.y);
+  float r = u+.038*sin(u*8.3-t)+.021*cos(u*24.7+t*2.0);
+  float rays = .46+.23*sin(r*43.0+t*3.0)+.19*cos(r*82.0-t)+.12*sin(r*18.3+t*4.0);
+  float plume = exp(-d*d)*(.08+2.2*rays*rays);
+  return body*(plume+.1*exp(-.12*d*d))*(.69+.31*cos(u*3.0+t));
+ }"
+}
+volume NorthernVeil {
+ position 0 4.5 0
+}
+volume NorthernVeil {
+ position 0 5.75 0
+ color .51 .07 .98
+ density .36
+}
+camera {
+ position 0 1 14
+ target 0 3.39 0
+ fov .178
+}
+sky {
+ sun .12 -.45 -.93
+ horizon .08 .065 .16
+ mid .003 .009 .037
+ midHeight .16
+ zenith .001 .002 .012
+ stars 1
+}
+postprocess {
+ tone aces
+ bloom .44
+ threshold .37
+ radius .61
+ exposure .88
+ vignette .24
+}
+detail 5
+for j in 0 to 2 {
+ for i in 0 to 27 {
+  sphere {
+   position i*1.55-21 -2.5 -20+j*6
+   size 5 3+3*rnd 4
+   orientation .04 .15*rnd .08*rnd
+   color .007 .016 .031
+  }
+ }
+}

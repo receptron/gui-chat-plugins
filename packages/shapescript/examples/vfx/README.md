@@ -1,6 +1,6 @@
 # Reusable visual effects
 
-Each file contains one self-contained export and a small showcase. Paste the export into your scene, then use its name as below. When working with a published version, import the exact reference returned by the catalog and use its alias. The public examples below are CC BY 4.0 by snakajima.
+Except for the standalone UnderGlass scene, each file contains one self-contained export and a small showcase. Paste the export into your scene, then use its name as below. When working with a published version, import the exact reference returned by the catalog and use its alias. The public examples below are CC BY 4.0 by snakajima.
 
 | Source                               | Preview                                    | Controls and cost per use                                                                                          |
 | ------------------------------------ | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
@@ -26,6 +26,10 @@ Each file contains one self-contained export and a small showcase. Paste the exp
 | [MagmaPulse](MagmaPulse.shape)       | ![Lava](MagmaPulse.png)                    | Glowing veins on rock. Frequency, width, seconds and emission.                                                     |
 | [TideLace](TideLace.shape)           | ![Foam](TideLace.png)                      | XZ beach. Tide amplitude, foam width, seconds and shore Z.                                                         |
 | [PhaseGhost](PhaseGhost.shape)       | ![Hologram](PhaseGhost.png)                | Lines per unit, glitch strength, seconds and emission.                                                             |
+| [RollingSurf](RollingSurf.shape)     | ![Swells](RollingSurf.png)                 | Directional wave trains. Adjust wavelength, heading and strength with breakers.                                    |
+| [UnderGlass](UnderGlass.shape)       | ![Submerged camera](UnderGlass.png)        | A six-second view of a parasol through a refracting surface.                                                       |
+| [NorthernVeil](NorthernVeil.shape)   | ![Aurora](NorthernVeil.png)                | Volume params control folds, sheet width, period in seconds and lower edge.                                        |
+| [WindRibbons](WindRibbons.shape)     | ![Wind](WindRibbons.png)                   | 19,200 glowing points trace twelve strands.                                                                        |
 | [OrbitMorph](OrbitMorph.shape)       | ![Helix](OrbitMorph.png)                   | 12,000 points fold into a torus over two seconds and return.                                                       |
 | [CurlStream](CurlStream.shape)       | ![Flow](CurlStream.png)                    | 16,000 points. Adjust amplitude, frequency and speed on curlFlow.                                                  |
 | [ReefLight](ReefLight.shape)         | ![Pool floor](ReefLight.png)               | Simulated light pattern on upward faces. Frequency, width, seconds and emission.                                   |
@@ -39,6 +43,8 @@ Each file contains one self-contained export and a small showcase. Paste the exp
 ```shapescript
 import "snakajima/frost-rift@1.0" as Frost
 import "snakajima/magma-pulse@1.0" as Magma
+import "snakajima/northern-veil@1.0" as Veil
+import "snakajima/wind-ribbons@1.0" as Ribbons
 import "snakajima/tide-lace@1.0" as Shore
 import "snakajima/phase-ghost@1.0" as Ghost
 import "snakajima/reef-light@1.0" as Caustics

@@ -1,0 +1,67 @@
+// Looking up past bubbles at a red paper parasol above the ripples.
+background .29 .68 .93
+camera {
+ position 0 -2.7 0
+ target 0 0 -.03
+ fov .57
+}
+light { color .48 .71 .92 1.2 }
+light {
+ orientation 0 .19 .43
+ color 1 .84 .62 2.4
+}
+surface {
+ size 30 30
+ color .011 .128 .184
+ refraction 1
+ underwater 1
+ absorption .14 .068 .03
+ roughness .42
+ amplitude .041
+ speed .62
+ duration 6
+}
+group {
+ position -.72 .86 -.67
+ size 1.48
+ orientation .03 0 -.04
+ for i in 0 to 23 {
+  group {
+   orientation 0 i/12 0
+   mesh {
+    polygon {
+     color if i%4=0 { (1 .52 .28) } else { (.95 .018 .012) }
+     point 0 .51 0
+     point .484 0 1.806
+     point 0 0 1.87
+    }
+   }
+   tube {
+    sides 6
+    color .12 .025 .013
+    point 0 .48 0 radius .019
+    point 0 -.035 1.9 radius .011
+   }
+  }
+ }
+ cylinder {
+  color .128 .037 .021
+  position 0 .18 0
+  size .16 .68 .16
+ }
+}
+for i in 0 to 23 {
+ define x .88*sin(i*37)
+ define z .83*cos(i*17.4)
+ animate {
+  key 0 position x -2.1-i*.074 z
+  key 6 position x+.13 -.08-i*.074 z-.11
+  sphere {
+   size .025+.012*(i%5)
+   color .14 .54 .69
+   roughness .11
+   glow .12 .49 .66
+   opacity .48
+  }
+ }
+}

@@ -9,15 +9,21 @@ uniform sampler2D sheetColor, sheetDepth;
 uniform mat4 sheetProjection;
 uniform vec3 sheetAbsorption;
 uniform vec3 sheetOptics;
+uniform float sheetUnderwater;
 float sheetDistance(vec2 uv) {
  float z=texture2D(sheetDepth,uv).x*2.-1.;
  return (sheetProjection[3][2]-z*sheetProjection[3][3])/
         (sheetProjection[2][2]-z*sheetProjection[2][3]);
 }
-vec3 transmittedColor(vec3 eyeDir,vec3 surfaceNormal,vec3 tint,vec3 sheetPosition) {
+vec3 transmittedColor(vec3 eyeDir,vec3 surfaceNormal,vec3 tint,vec3 bulkTint,vec3 sheetPosition) {
  vec4 projected=sheetProjection*vec4(-sheetPosition,1.);
  vec2 uv=.5+.5*projected.xy/projected.w;
- vec3 ray=refract(-eyeDir,surfaceNormal,1./sheetOptics.y);
+ bool below=seaAbove<.5 && sheetUnderwater>.5;
+ vec3 ray=refract(-eyeDir,surfaceNormal,below?sheetOptics.y:1./sheetOptics.y);
+ // Outside Snell's window there is no transmitted ray.
+ bool internalReflection=below && dot(ray,ray)<.5;
+ // Scatter toward the bulk water tint, independent of back-face lighting.
+ vec3 waterTint=below?bulkTint:tint;
  float path=clamp((sheetDistance(uv)-sheetPosition.z)/max(.001,-ray.z),0.,sheetOptics.z);
  vec4 hit=sheetProjection*vec4(-sheetPosition+path*ray,1.);
  vec2 at=.5+.5*hit.xy/max(.001,hit.w);
@@ -26,10 +32,12 @@ vec3 transmittedColor(vec3 eyeDir,vec3 surfaceNormal,vec3 tint,vec3 sheetPositio
  float valid=(1.-smoothstep(.45,.5,edge))*step(.0001,depth)*step(.001,hit.w);
  uv=mix(uv,at,valid);
  path=mix(path,clamp(depth/max(.001,-ray.z),0.,sheetOptics.z),valid);
- vec3 transmittance=exp(-sheetAbsorption*path);
+ // Looking up, the absorbing path ends at the interface.
+ float waterPath=below?min(length(sheetPosition),sheetOptics.z):path;
+ vec3 transmittance=exp(-sheetAbsorption*waterPath);
  vec3 bed=texture2D(sheetColor,uv).rgb;
  #ifdef WAVE_LIGHTING
- if(waveEffects.x>0.){
+ if(!below && waveEffects.x>0.){
    vec2 ground=seaPoint+path*vec2(dot(ray,sheetX),dot(ray,sheetZ));
    float bedDepth=path*max(0.,-dot(ray,cross(sheetZ,sheetX)));
    float travel=bedDepth*(1.-1./sheetOptics.y);
@@ -40,7 +48,7 @@ vec3 transmittedColor(vec3 eyeDir,vec3 surfaceNormal,vec3 tint,vec3 sheetPositio
    bed*=1.+waveEffects.x*submerged*(.62*concentration+.72*fine);
  }
  #endif
- return mix(tint,bed,transmittance);
+ return internalReflection?waterTint:mix(waterTint,bed,transmittance);
 }
 `;
 
@@ -49,6 +57,7 @@ export function transmission(
   ior: number,
   depth: number,
   absorption: [number, number, number],
+  underwater = 0,
 ) {
   const target = new THREE.WebGLRenderTarget(512, 512, {
     type: THREE.HalfFloatType,
@@ -59,6 +68,7 @@ export function transmission(
   const plane = new THREE.Plane();
   return {
     uniforms: {
+      sheetUnderwater: { value: underwater },
       sheetProjection: { value: matrix },
       sheetColor,
       sheetDepth: { value: target.depthTexture },
@@ -72,6 +82,7 @@ export function transmission(
       camera: THREE.Camera,
       floatColor: boolean,
       transform: THREE.Matrix4,
+      below = false,
     ) {
       if (!floatColor) target.texture.type = THREE.UnsignedByteType;
       matrix.copy(camera.projectionMatrix);
@@ -85,7 +96,9 @@ export function transmission(
         ? volumes(
             camera,
             target,
-            plane.setComponents(0, 1, 0, 0).applyMatrix4(transform),
+            plane
+              .setComponents(0, below ? -1 : 1, 0, 0)
+              .applyMatrix4(transform),
           )
         : target.texture;
     },
