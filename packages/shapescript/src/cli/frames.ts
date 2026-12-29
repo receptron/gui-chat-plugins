@@ -32,6 +32,7 @@ type Page = Awaited<ReturnType<Browser["newPage"]>>;
 export interface FramesOptions {
   physicsBake?: string;
   supersample?: 2;
+  meter?: boolean;
   profile?: boolean;
   evidence?: boolean;
   freezeEffects?: boolean;
@@ -440,6 +441,7 @@ export async function withFrames(
       ...(options.physicsBake !== undefined
         ? { physicsBake: options.physicsBake }
         : {}),
+      ...(options.meter ? { meter: true } : {}),
       ...(options.profile ? { profile: true } : {}),
       ...(options.evidence ? { evidence: true } : {}),
       ...(options.supersample ? { supersample: options.supersample } : {}),

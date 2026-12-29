@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.75.0
+
+Add optional local scene metering to `benchmark --meter`. Compare brightness across sampled times in JSON or an offline HTML report, with overlays excluded.
+
 ## 8.74.0
 
 Profile WebGL frames locally with `benchmark --profile` or save an expandable report with `--preview profile.html`. Inspect compressed pose intervals with `physics-pack` and `physics-sample`. MCP View adds optional playback resolution controls.

@@ -278,6 +278,7 @@ async function timeFrames(
 }
 
 export interface BenchmarkOptions {
+  meter?: boolean;
   profile?: boolean;
   script: string;
   fonts?: FontFaces;
@@ -344,6 +345,7 @@ export async function benchmarkScript(
         script,
         width,
         height,
+        ...(options.meter ? { meter: true } : {}),
         ...(options.profile ? { profile: true } : {}),
         ...(fonts ? { fonts } : {}),
         ...(texture ? { texture } : {}),
@@ -459,6 +461,19 @@ export function describeBenchmark(
     ...(result.drawing?.profile?.map((row, i) =>
       [
         i ? row.requestedTime + " s" : "first",
+        ...(row.light
+          ? [
+              "mean Y " + row.light.mean.toFixed(4),
+              "near black " + (100 * row.light.nearBlack).toFixed(1) + "%",
+              "near white " + (100 * row.light.nearWhite).toFixed(1) + "%",
+              "channel at max " +
+                (100 * row.light.clippedChannel).toFixed(1) +
+                "%",
+              ...(row.light.changeStops === null
+                ? []
+                : [row.light.changeStops.toFixed(2) + " stops"]),
+            ]
+          : []),
         ...Object.entries(row.cpuMs).map(
           ([k, v]) => k + " " + v.toFixed(2) + " ms",
         ),
