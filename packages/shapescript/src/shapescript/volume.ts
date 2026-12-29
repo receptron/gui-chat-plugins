@@ -92,6 +92,9 @@ export function volumeSpec(
   const glsl = take("glsl");
   if (glsl && glsl.type !== "string")
     throw Error("glsl requires a literal densityAt function");
+  const advection = scalar("advection", 0);
+  if (advection && (!plume || glsl))
+    throw Error("advection requires built-in smoke or steam without glsl");
   const result: VolumeSpec = {
     type,
     seed,
@@ -130,9 +133,12 @@ export function volumeSpec(
       -Number.MAX_VALUE,
       Number.MAX_VALUE,
     ) as VolumeSpec["params"],
+    ...(advection ? { advection } : {}),
     ...(localLights ? { localLights } : {}),
     ...(glsl ? { glsl: normalizeDensity(glsl.value) } : {}),
   };
+  if (advection && result.lift + result.wind[1] <= 0)
+    throw Error("advection needs positive lift plus vertical wind");
   if (values.size) throw Error("unknown field " + values.keys().next().value);
   return result;
 }

@@ -9,6 +9,7 @@ export type Publication = {
   /** What each of `shaderParts` is ("material", "aurora", "particles",
    *  "water", "surface", "clouds", "volume"). Absent from a server from before. */
   shaderTypes?: Record<string, string>;
+  ruleTypes?: Record<string, string>;
   draft?: string;
   author?: string;
   textureId?: string;
@@ -268,7 +269,12 @@ export function publishDialog(
   reuse.type = "checkbox";
   const opt = document.createElement("label");
   const shaders = info.shaderParts ?? [];
-  const types = new Map(Object.entries(info.shaderTypes ?? {}));
+  const rules = new Map(
+    Object.entries(info.ruleTypes ?? {}).filter(([, type]) =>
+      ["scatter", "motion", "behavior"].includes(type),
+    ),
+  );
+  const types = new Map([...Object.entries(info.shaderTypes ?? {}), ...rules]);
   const effects = new Map([
     ["material", tr("material", "マテリアル")],
     ["particles", tr("particles", "パーティクル")],
@@ -276,6 +282,9 @@ export function publishDialog(
     ["water", tr("water", "水面")],
     ["clouds", tr("clouds", "雲")],
     ["volume", tr("volume", "ボリューム")],
+    ["scatter", tr("scatter pattern", "配置パターン")],
+    ["motion", tr("motion", "モーション")],
+    ["behavior", tr("swarm behavior", "群れの行動規則")],
   ]);
   const effect = (key: string) => effects.get(String(types.get(key)));
   const kind = () => {
@@ -295,7 +304,7 @@ export function publishDialog(
   for (const key of info.parts ?? [])
     part.add(
       new Option(
-        shaders.length
+        shaders.length || rules.size
           ? key +
               (effect(key)
                 ? " · " + effect(key)
@@ -433,9 +442,11 @@ export function publishDialog(
         ? {
             part: {
               name: part.value,
-              ...(types.get(part.value) === "material"
-                ? { kind: "material" }
-                : {}),
+              ...(rules.has(part.value)
+                ? { kind: rules.get(part.value) }
+                : types.get(part.value) === "material"
+                  ? { kind: "material" }
+                  : {}),
               category: category.value,
               tags: tags.value
                 .split(/[,、，]/)

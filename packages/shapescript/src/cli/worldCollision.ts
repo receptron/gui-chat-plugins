@@ -1,6 +1,6 @@
 import { Box3, BoxGeometry, Triangle, Vector3 } from "three";
 import { fieldNumber } from "../shapescript/fields";
-import type { World } from "./walk";
+import { adjacent, level, nodeCount, type World } from "./walk";
 
 // Intersect time intervals of overlap on the 13 triangle/box separating
 // axes. Translation leaves every axis fixed throughout the step.
@@ -123,7 +123,7 @@ export function sweepWorld(
   )
     throw Error("Expected 1..20000 collision triangles or moving sweeps");
   const positions: number[] = [];
-  const blocked = Array<number>(w.cells.length).fill(0);
+  const blocked = Array<number>(nodeCount(w)).fill(0);
   const radius = 0.35,
     height = 1.85;
   const bounds = new Box3(),
@@ -150,17 +150,17 @@ export function sweepWorld(
   let blockedCount = 0;
   function edge(t: Triangle | Box3, i: number, j: number, dir: number) {
     if (((blocked[i] ?? 0) & (1 << dir)) !== 0) return;
-    const y = Number(w.y[i]),
-      other = Number(w.y[j]);
+    const y = level(w, i),
+      other = level(w, j);
     sweep.min.set(
       (i % w.w) * w.cell - radius,
       Math.min(y, other),
-      Math.floor(i / w.w) * w.cell - radius,
+      Math.floor((i % w.cells.length) / w.w) * w.cell - radius,
     );
     sweep.max.set(
       (j % w.w) * w.cell + radius,
       Math.max(y, other) + height,
-      Math.floor(j / w.w) * w.cell + radius,
+      Math.floor((j % w.cells.length) / w.w) * w.cell + radius,
     );
     if (t instanceof Box3) {
       if (!sweep.intersectsBox(t)) return;
@@ -220,24 +220,30 @@ export function sweepWorld(
       z1 = Math.min(rows - 1, Math.floor(bounds.max.z / w.cell));
     for (let z = z0; z <= z1; z++)
       for (let x = x0; x <= x1; x++) {
-        if (--budget < 0 || (schedule && --schedule.budget.remaining < 0))
-          throw Error(
-            "Collision budget exceeded. Crop the mesh or reduce large collision bounds.",
-          );
-        const i = z * w.w + x;
-        if (schedule && !schedule.occupied[i]) {
-          const y = Number(w.y[i]);
-          sweep.min.set(x * w.cell - radius, y, z * w.cell - radius);
-          sweep.max.set(x * w.cell + radius, y + height, z * w.cell + radius);
-          if (
-            t instanceof Box3
-              ? sweep.intersectsBox(t)
-              : sweep.intersectsTriangle(t)
-          )
-            schedule.occupied[i] = 1;
+        const ground = z * w.w + x;
+        const last = w.decks?.[ground] ? ground + w.cells.length : ground;
+        for (let i = ground; i <= last; i += w.cells.length) {
+          if (--budget < 0 || (schedule && --schedule.budget.remaining < 0))
+            throw Error(
+              "Collision budget exceeded. Crop the mesh or reduce large collision bounds.",
+            );
+
+          if (schedule && !schedule.occupied[i]) {
+            const y = level(w, i);
+            sweep.min.set(x * w.cell - radius, y, z * w.cell - radius);
+            sweep.max.set(x * w.cell + radius, y + height, z * w.cell + radius);
+            if (
+              t instanceof Box3
+                ? sweep.intersectsBox(t)
+                : sweep.intersectsTriangle(t)
+            )
+              schedule.occupied[i] = 1;
+          }
+          for (const dir of [1, 2]) {
+            const j = adjacent(w, i, dir);
+            if (j >= 0) edge(t, i, j, dir);
+          }
         }
-        if (x + 1 < w.w) edge(t, i, i + 1, 1);
-        if (z + 1 < rows) edge(t, i, i + w.w, 2);
       }
   }
   for (const face of triangles) {

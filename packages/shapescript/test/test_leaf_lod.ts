@@ -218,3 +218,114 @@ it("shares scatter wind time across leaf batches and both shadow passes", () => 
     display.dispose();
   }
 });
+
+it("narrows only departing sprays continuously and closes every pair before a switch, including in wind", () => {
+  const root = build(`tree {
+ type oak
+ leafPixels 3
+ leafFade 1
+ wind .7
+ }`);
+  const lod = root.children[0];
+  assert.ok(lod instanceof LeafLOD);
+  const distance = (500 * at(lod.levels, 1).distance) / 0.88;
+  const position = new T.Vector3(),
+    other = new T.Vector3();
+  for (const time of [0, 1.17, 0]) {
+    seekPose(root, time);
+    for (let i = 0; i < 6; i++) {
+      const mesh = at(lod.children, i) as T.Mesh;
+      const next = at(lod.children, i + 1) as T.Mesh;
+      const lower = 1 - i / 8;
+      for (const [progress, expected] of [
+        [0.01, 0.000298],
+        [0.5, 0.5],
+        [0.9999999, 1],
+        [0.5, 0.5],
+      ] as const) {
+        lod.update(eye(distance / (lower + (1 - progress) / 8)));
+        assert.equal(lod.getCurrentLevel(), i);
+        assert.ok(
+          Math.abs(Number(mesh.morphTargetInfluences?.[0]) - expected) < 1e-6,
+        );
+        if (expected !== 1) continue;
+        const retained = new Set(next.geometry.index?.array);
+        const index = defined(mesh.geometry.index, "index");
+        let checked = 0;
+        for (let j = 0; j < index.count; j += 3) {
+          const a = index.getX(j);
+          if (retained.has(a)) continue;
+          const b = index.getX(j + 1),
+            c = index.getX(j + 2);
+          mesh.getVertexPosition(a, position);
+          const width = position.distanceTo(mesh.getVertexPosition(b, other));
+          if (width > 0.00001)
+            assert.ok(
+              other.distanceTo(mesh.getVertexPosition(c, position)) < 0.00001,
+            );
+          checked++;
+        }
+        assert.ok(checked > 0);
+      }
+    }
+  }
+});
+it("preserves the full impostor source and rejects unsupported leaf fade options", () => {
+  for (const s of [
+    "tree { leafFade 1 }",
+    "tree { leafPixels 3\nleafFade .4 }",
+    "grass { leafFade 1 }",
+  ])
+    assert.throws(() => build(s), /leafFade/i);
+  const form = (fade: number) =>
+    build(`impostor {
+ pixels 12
+ resolution 24
+ views 2
+ tree {
+ leafPixels 3
+ leafFade ${fade}
+ }
+ }`);
+  const tree = form(1);
+  tree.traverse((o) => {
+    if (o instanceof LeafLOD) o.update(eye(35));
+  });
+  assert.deepEqual(bakeImpostorBundle(tree), bakeImpostorBundle(form(0)));
+});
+
+it("tracks fractional widths in flattened displays without crossing an index threshold", () => {
+  const root = build(`tree {
+   type pine
+   leafPixels 3
+   leafFade 1
+ }
+ scatter {
+   count 12
+   surface { cube { size 6 .1 6 } }
+   cube { size .1 }
+ }`);
+  const source = root.children[0];
+  assert.ok(source instanceof LeafLOD);
+  const display = createModelDisplay(root);
+  try {
+    const group = display.object;
+    assert.ok(group instanceof T.LOD);
+    const copy = group.children.find(
+      (o) => o instanceof T.Mesh && o.morphTargetInfluences,
+    );
+    assert.ok(copy instanceof T.Mesh);
+    const distance = (500 * at(source.levels, 1).distance) / 0.88;
+    for (const ratio of [1.125, 1.0625, 1.125]) {
+      group.update(eye(distance / ratio));
+      assert.equal(copy.visible, true);
+      assert.ok(
+        Math.abs(
+          Number(copy.morphTargetInfluences?.[0]) - (ratio === 1.125 ? 0 : 0.5),
+        ) < 1e-6,
+      );
+    }
+  } finally {
+    display.dispose();
+  }
+});

@@ -436,7 +436,16 @@ export function createPasses(stage: PassStage): Passes {
             for (let i = 0; i < uncovered.length; i += 4) {
               const id = pixel(uncovered, i);
               const entry = entries[id - 1];
-              if (entry && !visible.has(id)) entry.occluded = true;
+              if (entry && !entry.occluded && !visible.has(id)) {
+                const frontId = pixel(bytes, i);
+                if (!frontId) continue;
+                entry.occluded = true;
+                entry.occlusionSample = {
+                  frontId,
+                  x: (i / 4) % size.x,
+                  y: Math.floor(i / 4 / size.x),
+                };
+              }
             }
           }
         }

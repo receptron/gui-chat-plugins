@@ -33,6 +33,13 @@ export class ProjectedGroup extends THREE.LOD {
   }
 
   single(copy: THREE.Object3D, level: THREE.Object3D) {
+    // The stand-in must also follow fractional changes within one level.
+    if (
+      copy instanceof THREE.Mesh &&
+      level instanceof THREE.Mesh &&
+      level.morphTargetInfluences
+    )
+      copy.morphTargetInfluences = level.morphTargetInfluences;
     this.refresh.push(() => {
       copy.visible = shown(level);
     });

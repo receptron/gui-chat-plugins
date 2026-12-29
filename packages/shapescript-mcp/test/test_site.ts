@@ -2,6 +2,7 @@
 // X (a stand-in answers for X), an assistant signed in for somebody, a model
 // shared, its page, and what its maker and whoever runs the site may do.
 
+import { deflateRawSync } from "node:zlib";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -44,6 +45,7 @@ import { encodePng } from "../src/render";
 import {
   animationOf,
   astToThreeJS,
+  bakeImpostorBundle,
   disposeObject3D,
   linkParts,
   parseShapeScript,
@@ -2983,11 +2985,11 @@ Lamp {
   assert.deepEqual(await partsIn(env, { kind: "shader" }), []);
   assert.equal((await partsIn(env)).length, 1);
   assert.equal((await partsIn(env, { query: "generator" })).length, 1);
-  const wrongKind = await tool(env, "search_parts", { kind: "scatter" });
+  const wrongKind = await tool(env, "search_parts", { kind: "unknown" });
   assert.equal(wrongKind.isError, true);
   assert.match(
     wordsOf(wrongKind),
-    /"shape", "shader", "material" or "generator"/,
+    /"shape", "shader", "material", "generator", "scatter", "motion" or "behavior"/,
   );
 
   const inspected = await tool(env, "get_part", { ref });
@@ -7039,6 +7041,62 @@ PineStand {}`;
   fine(await me(CHECK_TOOL, { script: `import "${ref}" as Plant\nPlant {}` }));
 });
 
+it("retains a client-baked atlas across public sharing and pinned imports", async () => {
+  const user = await member();
+  const me = callsAs(user);
+  const plain = `export define SmallPine {
+ impostor {
+  pixels 85
+  resolution 24
+  views 3
+  tree {
+   type pine
+   seed 7
+  }
+ }
+}
+SmallPine {}`;
+  const atlas = deflateRawSync(
+    bakeImpostorBundle(astToThreeJS(parseShapeScript(plain))),
+  ).toString("base64");
+  const source = plain.replace(
+    "impostor {",
+    'impostor {\n atlas "' + atlas + '"',
+  );
+  const made = fine(await sharingAs(me)(source, "SmallPine"));
+  const ref = made.structuredContent?.partRef;
+  assert.ok(ref);
+  const got = fine(await me("get_part", { ref }));
+  assert.ok(!JSON.stringify(got.structuredContent).includes(atlas));
+  assert.equal(typeof ref, "string");
+  const response = await partsCatalog(
+    new Request(
+      ORIGIN +
+        PARTS_API +
+        "?asset=source&ref=" +
+        encodeURIComponent(String(ref)),
+    ),
+    user.env,
+  );
+  const { block } = (await response.json()) as { block: string };
+  assert.ok(block.includes(atlas));
+  const linked = linkParts(
+    `import "${ref}" as Grove\nGrove {}`,
+    new Map([[String(ref), block]]),
+  );
+  const tree = astToThreeJS(parseShapeScript(linked));
+  try {
+    assert.equal(
+      deflateRawSync(bakeImpostorBundle(tree)).toString("base64"),
+      atlas,
+    );
+  } finally {
+    disposeObject3D(tree);
+  }
+  assert.match(partNeeds(source) ?? "", /8\.85\.0/);
+  fine(await me(CHECK_TOOL, { script: `import "${ref}" as Grove\nGrove {}` }));
+});
+
 it("keeps a private baked take out of MCP text and reopens its public copy", async () => {
   const { env, token } = await member();
   const model_id = "7".repeat(32);
@@ -7135,3 +7193,113 @@ it("keeps a private baked take out of MCP text and reopens its public copy", asy
     bytes,
   );
 });
+
+for (const [kind, name, block, call] of [
+  [
+    "scatter",
+    "Grove",
+    "scatter { count 8\n seed 42\n spacing .1 }",
+    "scatter { pattern Grove\n surface { cube {} }\n sphere { size .05 } }",
+  ],
+  [
+    "motion",
+    "Rise",
+    "motion { key 0 position 0 0 0\n key 1 position 0 1 0 }",
+    "animate { motion Rise\n cube {} }",
+  ],
+  [
+    "behavior",
+    "Flock",
+    "behavior { cohesion .9\n alignment 1.3 }",
+    "define Dart { cube { size .05 } }\nswarm Flight { model Dart\n behavior Flock }",
+  ],
+] as const) {
+  it(`publishes and links an independent ${kind} rule with a pinned usage example`, async () => {
+    const { env, db, token } = await member();
+    const bob = await member(BOB, db);
+    const script = `export define ${name} ${block}\n${call}`;
+    const args = { title: name, script, acceptLicense: true };
+    const bad = await tool(
+      env,
+      SHARE_TOOL,
+      { ...args, part: { name, kind: "shape" } },
+      token,
+    );
+    assert.equal(bad.isError, true);
+    assert.match(wordsOf(bad), /part.kind/);
+    const shared = await tool(
+      env,
+      SHARE_TOOL,
+      { ...args, part: { name, kind } },
+      token,
+    );
+    assert.equal(shared.isError, undefined, wordsOf(shared));
+    const ref = shared.structuredContent?.partRef;
+    assert.equal(ref, `Alice_3D/${name.toLowerCase()}@1.0`);
+    const rows = await partsIn(env, { kind, query: kind });
+    assert.deepEqual(
+      rows.map((r) => [r.ref, r.kind]),
+      [[ref, kind]],
+    );
+    assert.deepEqual(await partsIn(env, { kind: "shape" }), []);
+    const get = await tool(bob.env, "get_part", { ref });
+    assert.equal(get.isError, undefined, wordsOf(get));
+    assert.equal(get.structuredContent?.kind, kind);
+    assert.equal(get.structuredContent?.definition, block);
+    assert.match(String(get.structuredContent?.requires), /8\.89\.0/);
+    const usage = String(get.structuredContent?.usage);
+    assert.equal(rows[0]?.usage, usage);
+    assert.ok(usage.startsWith(`import "${ref}" as ${name}\n`));
+    const response = await partsCatalog(
+      new Request(
+        ORIGIN +
+          PARTS_API +
+          "?asset=source&ref=" +
+          encodeURIComponent(String(ref)),
+      ),
+      bob.env,
+    );
+    assert.deepEqual(await response.json(), { block, kind });
+    // Updating without an explicit kind must infer the same rule type,
+    // while imports of the first release still resolve to the original block.
+    const revised = block
+      .replace("seed 42", "seed 29")
+      .replace("key 1 position", "key 2 position")
+      .replace("cohesion .9", "cohesion .4");
+    assert.notEqual(revised, block);
+    const updated = await tool(
+      env,
+      SHARE_TOOL,
+      {
+        ...args,
+        script: script.replace(block, revised),
+        update: shared.structuredContent?.id,
+        part: { name },
+      },
+      token,
+    );
+    assert.equal(updated.isError, undefined, wordsOf(updated));
+    const current = updated.structuredContent?.partRef;
+    assert.equal(current, `Alice_3D/${name.toLowerCase()}@2.0`);
+    assert.deepEqual(
+      (await partsIn(env, { kind })).map((r) => r.ref),
+      [current],
+    );
+    assert.equal(
+      (await tool(bob.env, "get_part", { ref: current })).structuredContent
+        ?.definition,
+      revised,
+    );
+    const consumer = usage.replaceAll(name, "DemoRule");
+    const shown = await tool(
+      bob.env,
+      PRESENT_TOOL,
+      { title: "Pinned", script: consumer },
+      bob.token,
+    );
+    assert.equal(shown.isError, undefined, wordsOf(shown));
+    const linked = (shown._meta?.shape as { script: string }).script;
+    assert.ok(linked.includes("part define DemoRule " + block));
+    disposeObject3D(astToThreeJS(parseShapeScript(linked)));
+  });
+}

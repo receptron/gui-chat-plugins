@@ -1,3 +1,4 @@
+import { LiveGpuTimer } from "./liveGpuTimer";
 import { LiveQuality } from "./liveQuality";
 import { physicsOptions } from "../modelAsset";
 import { gpuSwitch, previewUrl } from "./gpu";
@@ -183,6 +184,13 @@ export function makeStage(holder: HTMLElement): Stage {
   const fullRatio = () => Math.min(window.devicePixelRatio, 2);
   renderer.setPixelRatio(fullRatio());
   const quality = new LiveQuality();
+  const gpuTimer = new LiveGpuTimer(
+    renderer.getContext() as WebGL2RenderingContext,
+  );
+  renderer.domElement.addEventListener(
+    "webglcontextlost",
+    gpuTimer.contextLost,
+  );
   const liveResolution = document.createElement("select");
   liveResolution.setAttribute("aria-label", "Live playback resolution");
   const automatic = new Option("Auto", "auto");
@@ -192,13 +200,18 @@ export function makeStage(holder: HTMLElement): Stage {
     new Option("75%", ".75"),
     new Option("50%", ".5"),
   );
-  liveResolution.title =
+  const resolutionHint =
     "Live playback resolution. Paused frames and recordings keep full quality.";
+  const describeResolution = (label: string, reason = resolutionHint) => {
+    if (automatic.textContent !== label) automatic.textContent = label;
+    // A new sample window may explain a hold without changing the scale.
+    if (liveResolution.title !== reason) liveResolution.title = reason;
+  };
+  describeResolution("Auto");
   liveResolution.onchange = () => {
+    gpuTimer.reset();
     quality.reset();
-    automatic.textContent = "Auto";
-    liveResolution.title =
-      "Live playback resolution. Paused frames and recordings keep full quality.";
+    describeResolution("Auto");
     redraw();
   };
   const applyScale = (scale: number) => {
@@ -291,6 +304,7 @@ export function makeStage(holder: HTMLElement): Stage {
   let playback: ModelPlayback | null = null;
   /** Takes the model down and gives back what it and its display held. */
   const clear = (): void => {
+    gpuTimer.reset();
     gpu?.dispose();
     gpu = undefined;
     if (!model) return;
@@ -346,17 +360,33 @@ export function makeStage(holder: HTMLElement): Stage {
           live ? (auto ? quality.scale : Number(liveResolution.value)) : 1,
         );
       const usingGPU =
-        !held && gpu?.draw(playback?.time ?? 0, camera, modeName, previousTime);
-      if (!usingGPU) renderScene(previousTime);
+        !held &&
+        gpu?.draw(
+          playback?.time ?? 0,
+          camera,
+          modeName,
+          previousTime,
+          !!live && auto && !streamed?.loading,
+        );
+      let gpuMs = usingGPU ? gpu?.timeMs() : undefined;
+      if (live && auto && !usingGPU && !streamed?.loading)
+        gpuMs = gpuTimer.draw(() => renderScene(previousTime));
+      else {
+        gpuTimer.reset();
+        if (!usingGPU) renderScene(previousTime);
+      }
       if (auto && live) {
-        quality.frame(now, usingGPU ? "WebGPU" : "WebGL", !!streamed?.loading);
-        const label = "Auto " + quality.scale * 100 + "%";
-        if (automatic.textContent !== label) {
-          automatic.textContent = label;
-          liveResolution.title =
-            quality.reason + ". Automatic live playback resolution.";
-        }
-      } else if (auto) quality.interrupt();
+        quality.frame(
+          now,
+          usingGPU ? "WebGPU" : "WebGL",
+          !!streamed?.loading,
+          gpuMs,
+        );
+        describeResolution("Auto " + quality.scale * 100 + "%", quality.reason);
+      } else if (auto) {
+        quality.interrupt();
+        describeResolution("Auto");
+      }
       // A frame in which no time passed (the first of a playback): the next.
       if (playback?.playing) redraw();
     });
@@ -369,6 +399,7 @@ export function makeStage(holder: HTMLElement): Stage {
   let held: { width: number; height: number } | undefined;
   let logicalHeight = 0;
   const size = (): void => {
+    gpuTimer.reset();
     quality.interrupt();
     if (held) {
       renderer.setPixelRatio(1);
@@ -604,7 +635,7 @@ export function makeStage(holder: HTMLElement): Stage {
           : { time, playing: false },
       );
       quality.reset();
-      automatic.textContent = "Auto";
+      describeResolution("Auto");
       firstDraw = true;
       playback?.listen(redraw);
       // The shadow goes where the model does, from where it opens.
@@ -744,6 +775,10 @@ export function makeStage(holder: HTMLElement): Stage {
       // free.
       clear();
       lighting.dispose();
+      renderer.domElement.removeEventListener(
+        "webglcontextlost",
+        gpuTimer.contextLost,
+      );
       renderer.dispose();
       renderer.domElement.remove();
     },

@@ -11,7 +11,15 @@ The map is a rectangle of 2–96 cells per side. Rows run south (+Z), columns ea
 
 Set cell spacing in metres (3–10), step limit (0–1), and rise per row toward the north (−1 to 1). Optionally supply heights as a row-major flat list, one value per cell in metres (±1000), overriding rise. If no route exists, the CLI identifies a reachable cell close to the goal. Saved location, direction and felled IDs are checked against the exact layout and generator version. Use new output filenames.
 
-This is a grid simulation and schematic Three.js viewer. It uses cell occupancy and height differences. It does not infer collision hulls from arbitrary imported meshes, model a continuous walker, or stream tiles.
+This is a grid simulation and schematic Three.js viewer. It uses cell occupancy and height differences. It does not infer collision hulls from arbitrary imported meshes or model a continuous walker.
+
+## Local tile streaming
+
+For grids spanning more than 130 m along either axis, the offline viewer builds the scenery in 12 × 12 cell tiles. Moving to a new cell loads tiles within 110 m and releases their instance buffers beyond 130 m. The 20 m overlap keeps tiles resident while crossing back and forth near the boundary. Placed buildings use the same thresholds measured from their individual footprints. Smaller grids keep their full shadowed scenery.
+
+The viewer indexes terrain tiles and building footprints in 110 m squares at startup. Moving checks only resident regions and the candidates for the new square. A long building can load when its nearest edge enters range even if its centre is several squares away.
+
+The HTML still embeds the complete layout. Navigation, collision geometry, tree IDs, cuts, and the minimap stay available across the entire grid. Walking back to a released tile or reopening a save rebuilds the scenery with the same trees removed. This reduces resident rendering work on large maps. It does not shrink the file, fetch external data, or change the 96 × 96 limit.
 
 ## Resume after regenerating a map
 
@@ -160,3 +168,52 @@ or interactive walk HTML. Run the following for a standalone gate example.
 ```sh
 node scripts/experimental/verify-gate-schedule.mjs dist/mulmo3d.mjs /tmp/gate-example
 ```
+
+## Route across or under an overpass (8.82)
+
+Save this map as `bridge.json` and run `mulmo3d world bridge.json --html bridge.html`.
+The eastbound route climbs no steps. Both banks are three metres above
+the crossing and the deck connects them at that height.
+
+```json
+{
+  "map": ["X.X", "S.T", "X.X"],
+  "heights": [0, 0, 0, 3, 0, 3, 0, 0, 0],
+  "density": 0,
+  "overpasses": [{ "from": [0, 1], "to": [2, 1] }]
+}
+```
+
+The path is `[3, 13, 5]`. Replace only the map with `["XSX", "...", "XTX"]`
+to walk south under the same bridge along `[1, 4, 7]`. Ground IDs count from
+zero in row order. Deck IDs add the map's total cell count. A walker cannot
+turn from the deck onto the lower road. Both static collision checks and
+`--schedule` test each level separately. Saves preserve the level, and
+migration rejects a saved deck position if the new map lacks that deck.
+
+- Supply up to 256 straight spans. Each end
+  is a zero-based `[column, row]` on dry, accessible land. The ends share
+  a row or column with at least one intervening cell. On explicit grids
+  both ends must have the same elevation.
+- Interior cells can include water or the start. They cannot contain a
+  building, tower or another span's deck or endpoint. No trees grow on
+  the span or at the ends. Separate spans may meet at an endpoint.
+- The deck height above each intermediate cell must exceed
+  `2.05 + step * (0.5 + 0.35 / cell)` metres. This reserves space for the
+  walker, the 20 cm deck and a sloped exit.
+
+### Surveyed banks (8.83)
+
+Use the same `overpasses` array with `--terrain survey.zip`. Omit `heights`
+and `rise`, and set `origin` to the survey coordinates of cell [0, 0].
+The deck takes the higher bank's elevation. Endpoints may differ by at most
+`step` metres. For example, banks at 3 and 3.25 m work with the default
+0.3 m step and a valley floor at 0 m. Both bank centres must be dry,
+including cells marked `=`.
+
+The upper path crosses survey water and steep drops. The lower path still
+obeys its own water and step checks. The planner rejects terrain above the
+deck on the approaches or intruding into the 20 cm slab from halfway
+between each bank and its first interior cell. It checks the registered
+centre line, including elevation peaks between cells. Validate side clearance
+separately for wider bridges. The HTML viewer draws a schematic grid.

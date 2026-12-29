@@ -4,7 +4,9 @@ import { simulatePhysics, type BallPath } from "../shapescript/physics";
 import { simulateRigid, type RigidScene } from "../shapescript/rigid";
 import { simulatePhysika } from "./physika";
 
-export type BakeEngine = "builtin" | "cannon" | "physika";
+import { DEFAULT_BALL_DENSITY, floatBodies, type WaterFlow } from "./buoyancy";
+import type { Swell } from "../shapescript/sea";
+export type BakeEngine = "buoyancy" | "builtin" | "cannon" | "physika";
 
 // Both native solvers keep their own time steps and collision keys. Sample
 // those tracks once, including the exact end of a fractional last frame.
@@ -42,6 +44,9 @@ export async function bakeMotion(
   engine: BakeEngine,
   fps: number,
   times: number[],
+  swell?: Swell,
+  ballDensity?: number,
+  flow?: WaterFlow,
 ) {
   if (engine === "physika") return simulatePhysika(scene, fps);
   if (engine === "builtin" && scene.boxes.some((box) => box.mass > 0))
@@ -56,6 +61,13 @@ export async function bakeMotion(
   const run =
     engine === "builtin"
       ? simulatePhysics(scene, { checkBudget })
-      : simulateRigid(scene, checkBudget);
+      : simulateRigid(
+          scene,
+          checkBudget,
+          engine === "buoyancy" ? floatBodies(scene, swell, flow) : undefined,
+          engine === "buoyancy"
+            ? (ballDensity ?? DEFAULT_BALL_DENSITY)
+            : undefined,
+        );
   return run.paths.map((path) => sample(path, times));
 }

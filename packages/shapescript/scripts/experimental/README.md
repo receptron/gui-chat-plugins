@@ -134,3 +134,26 @@ For a manual distance preset, run
 The CedarDistance example changes the pattern to retain broad ridges when
 `fineDetail` is reduced. Use 1 for the original detail and 0 for the far shot.
 The change metric includes actual motion. The renderer does not switch presets.
+
+### WebGPU particle compute
+
+Set `MULMO3D_PARTICLE_COMPUTE=1` when invoking the CLI with
+`--backend webgpu`. The experimental browser stage also accepts
+`particleCompute: true`. Both are opt-in. Run the following from the
+ShapeScript package with the CLI built and WebGPU installed alongside it.
+
+```sh
+node scripts/experimental/verify-particle-compute.mjs dist/mulmo3d.mjs new-results
+```
+
+For each glow or trail block, a compute dispatch evaluates seeded motion,
+drag, noise and attraction once per particle after each seek. The resulting
+centre and age stay on the GPU for the quad corners and all views. Emission
+timing and trail origins still come from the scene. Four vec4 buffers cost
+64 bytes per particle plus their host arrays. Adapters exposing fewer than
+four storage bindings per shader stage keep the vertex path. The CLI reports
+the number of blocks using compute. Extra dispatches and memory traffic can
+outweigh the arithmetic savings for small or simple effects. Compare both
+paths on your target adapter before choosing. The verification script checks
+exact PNG equality on the same device, including a repeated time. Other
+drivers may round arithmetic differently across shader stages.

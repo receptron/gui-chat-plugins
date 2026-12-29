@@ -162,7 +162,7 @@ it("window reads retain endpoints, check time grids and skip unrelated corrupt c
   await packPhysics(input, file, 0.5);
   const bytes = await readFile(file);
   // Break chunk six, outside the sampled interval.
-  const offset = bytes.readUInt32LE(52 + 5 * 36);
+  const offset = bytes.readUInt32LE(52 + 4 * 36);
   bytes[offset] = (bytes[offset] ?? 0) ^ 1;
   await writeFile(file, bytes);
   await assert.rejects(unpackPhysics(file));
@@ -177,6 +177,21 @@ it("window reads retain endpoints, check time grids and skip unrelated corrupt c
   assert.throws(
     () => decodePhysicsWindow(raw.scene, JSON.stringify(bad)),
     /sample order/,
+  );
+  // Clamp before/after the take. Include both sides of a shared
+  // boundary only once and merge overlapping subframe requests.
+  const seams = await unpackPhysics(file, {
+    intervals: [
+      { from: 7, to: Infinity },
+      { from: -3, to: -1 },
+      { from: 1 - 1 / 24, to: 1 },
+      { from: 1, to: 1.02 },
+    ],
+  });
+  const track = decodePhysicsWindow(raw.scene, seams).paths[0];
+  assert.deepEqual(
+    track?.times,
+    [0, 1, 27, 28, 29, 30, 31, 32, 119, 120].map((i) => i / 30),
   );
   let seen = false,
     err = "";
@@ -212,6 +227,68 @@ it("window reads retain endpoints, check time grids and skip unrelated corrupt c
   );
   assert.ok(seen);
   assert.match(err, /3\/8 chunks/);
+  // The two requested poses straddle the damaged chunk. Only load
+  // their own chunks plus endpoints, even when seeking backwards.
+  const requested = [4.125, 2.125, 4.125];
+  const drawn: number[] = [];
+  err = "";
+  assert.equal(
+    await run(
+      [
+        "render",
+        "a.shape",
+        "--physics",
+        "out.m3p",
+        "--physics-window",
+        "--times",
+        requested.join(","),
+        "-o",
+        "seeks",
+      ],
+      {
+        cwd,
+        stdout: () => {},
+        stderr: (s) => {
+          err += s;
+        },
+        frames: async (job, use) => {
+          assert.ok(job.physicsBake);
+          const samples = decodePhysicsWindow(raw.scene, job.physicsBake)
+            .paths[0];
+          const selected = [0, 32, 33, 34, 35, 92, 93, 94, 95, 120];
+          assert.deepEqual(
+            samples?.times,
+            selected.map((i) => i / 30),
+          );
+          assert.deepEqual(
+            samples?.positions,
+            selected.flatMap((i) =>
+              raw.paths[0].positions.slice(3 * i, 3 * i + 3),
+            ),
+          );
+          await use(async (time) => {
+            drawn.push(time);
+            return new Uint8Array([1]);
+          });
+        },
+      },
+    ),
+    0,
+    err,
+  );
+  assert.deepEqual(drawn, requested);
+  assert.match(err, /4\/8 chunks/);
+  await assert.rejects(
+    unpackPhysics(file, {
+      intervals: [
+        { from: 1.125, to: 1.125 },
+        { from: 2.7, to: 2.7 },
+      ],
+    }),
+    /damaged/,
+  );
+  for (const intervals of [[], [{ from: 0, to: NaN }], [{ from: 3, to: 2 }]])
+    await assert.rejects(unpackPhysics(file, { intervals }), /damaged/);
   assert.throws(
     () => parseArgs(["inspect", "a.shape", "--physics-window"]),
     /needs --physics/,

@@ -62,11 +62,15 @@ vMulmoEye = eyeRay * mat3(normalize(eyeFrame[0]), normalize(eyeFrame[1]), normal
 }
 
 const GLSL_VERTEX = `
+mat3 glslWorld = mat3(modelMatrix);
+#ifdef USE_INSTANCING
+  glslWorld *= mat3(instanceMatrix);
+#endif
 vec3 glslFrame = max(
   vec3(
-    length(modelMatrix[0].xyz),
-    length(modelMatrix[1].xyz),
-    length(modelMatrix[2].xyz)
+    length(glslWorld[0]),
+    length(glslWorld[1]),
+    length(glslWorld[2])
   ),
   vec3(1e-6)
 );
@@ -209,6 +213,30 @@ export interface GlslClock {
   value: number;
 }
 
+// Opt in only the exact engine-installed pair of hooks. A later wrapper,
+// including a custom host hook, invalidates this permission.
+const instancedSurfaces = new WeakMap<
+  THREE.Material,
+  {
+    compile: THREE.Material["onBeforeCompile"];
+    key: THREE.Material["customProgramCacheKey"];
+  }
+>();
+export function instanceSurface(material: THREE.Material): boolean {
+  const hooks = instancedSurfaces.get(material);
+  return (
+    !!hooks &&
+    hooks.compile === material.onBeforeCompile &&
+    hooks.key === material.customProgramCacheKey
+  );
+}
+export function markInstanceSurface(material: THREE.Material) {
+  instancedSurfaces.set(material, {
+    compile: material.onBeforeCompile,
+    key: material.customProgramCacheKey,
+  });
+}
+
 const sources = new WeakMap<THREE.Material, string>();
 const numbers = new WeakMap<THREE.Material, GlslParams>();
 const clocks = new WeakMap<THREE.Object3D, GlslClock>();
@@ -238,6 +266,20 @@ export function glslParamsOf(material: THREE.Material): GlslParams | undefined {
     : undefined;
 }
 const drawn = new WeakSet<THREE.Material>();
+
+// A wind wrapper preserves the prototype's shader. Pass its already
+// validated data to node renderers without re-parsing it for every seed.
+export function inheritInstanceGlsl(
+  original: THREE.Material,
+  copy: THREE.Material,
+): void {
+  const source = sources.get(original);
+  if (!source || !instanceSurface(original) || !drawn.has(original)) return;
+  sources.set(copy, source);
+  drawn.add(copy);
+  const params = numbers.get(original);
+  if (params) numbers.set(copy, params);
+}
 
 /** The function the script gave `material` (as validated), or undefined for
  *  a material with none: there whether or not it is drawn (`glslDrawnOn`). A
@@ -285,6 +327,9 @@ export function applyGlsl(
   mask = false,
   imprint?: Imprint,
 ): void {
+  const plain =
+    !Object.hasOwn(material, "onBeforeCompile") &&
+    !Object.hasOwn(material, "customProgramCacheKey");
   const shade = validateGlsl(source, true);
   const { mode, arity, surface, coverage, stock, viewDir } = glslInfo(shade);
   const stockUniform = stock
@@ -402,6 +447,19 @@ export function applyGlsl(
   };
   material.customProgramCacheKey = () =>
     `${GLSL_PROGRAM}:${shade}${marks ? ":marks" : ""}${projection ?? ""}${mask ? ":solid" : ""}${cutout ? ":cutout" : ""}${shell?.[3] ? ":strands" + (shell[4] ?? "") : shell ? ":shell" : ""}${up ? ":up" : ""}`;
+  if (
+    plain &&
+    !material.map &&
+    !cutout &&
+    !surface &&
+    !shell &&
+    !imprint &&
+    !up &&
+    !mask &&
+    !stock &&
+    !viewDir
+  )
+    markInstanceSurface(material);
   material.needsUpdate = true;
 }
 

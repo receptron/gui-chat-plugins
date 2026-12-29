@@ -926,7 +926,7 @@ swarm Flight {
   it("is in the help", () => {
     assert.ok(
       HELP.includes(
-        '  mulmo3d search "ocean waves" [--kind shape|shader|material|generator]',
+        '  mulmo3d search "ocean waves" [--kind shape|shader|material|generator|scatter|motion|behavior]',
       ),
     );
     assert.ok(HELP.includes('  mulmo3d fetch "author/slug@1.0"'));
@@ -1040,4 +1040,64 @@ it("rejects a shape advertised as a material", async () => {
   const pulled = await cli(["fetch", wrong.ref], serving(wrong));
   assert.equal(pulled.code, 1);
   assert.match(pulled.err, /invalid material/);
+});
+
+describe("independent rules", () => {
+  const rules = [
+    [
+      "scatter",
+      "scatter { count 8 }",
+      "scatter { pattern LocalRule\n surface { cube {} }\n sphere { size .05 } }",
+    ],
+    [
+      "motion",
+      "motion { key 0 position 0 0 0\n key 1 position 0 1 0 }",
+      "animate { motion LocalRule\n cube {} }",
+    ],
+    [
+      "behavior",
+      "behavior { cohesion .9 }",
+      "define Dart { cube { size .05 } }\nswarm Flight { model Dart\n behavior LocalRule }",
+    ],
+  ] as const;
+  for (const [kind, block, use] of rules) {
+    it(
+      "searches, caches and uses an aliased " + kind + " offline",
+      async () => {
+        const entry = part("demo/" + kind + "@1.0", "RemoteRule", {
+          kind,
+          block,
+          options: [],
+        });
+        const search = catalog(() => ({ body: { parts: [entry] } }));
+        const result = await cli(["search", "test", "--kind", kind], search);
+        assert.equal(result.code, 0, result.err);
+        assert.equal(
+          search.asked[0]?.url,
+          PARTS_URL + "?query=test&kind=" + kind,
+        );
+        const pulled = await cli(["fetch", entry.ref], serving(entry));
+        assert.equal(pulled.code, 0, pulled.err);
+        const checked = await cli([
+          "check",
+          scene(`import "${entry.ref}" as LocalRule\n${use}`),
+          "--offline",
+        ]);
+        assert.equal(checked.code, 0, checked.err);
+      },
+    );
+  }
+  it("rejects malformed or mistyped rules before caching them", async () => {
+    for (const [kind, block] of [
+      ["motion", "{ cube {} }"],
+      ["shape", "scatter { count 5 }"],
+      ["behavior", "motion { key 0 position 0 0 0 }"],
+      ["behavior", "behavior { cube {} }"],
+    ]) {
+      const entry = part("demo/invalid@1.0", "BadRule", { kind, block });
+      const result = await cli(["fetch", entry.ref], serving(entry));
+      assert.equal(result.code, 1, result.out);
+      assert.equal((await cli(["fetch", entry.ref, "--offline"])).code, 1);
+    }
+  });
 });

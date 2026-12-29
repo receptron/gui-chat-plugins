@@ -125,9 +125,12 @@ export interface CliOptions {
   vertexCache?: string;
   replayHtml?: boolean;
   physicsWindow?: boolean;
+  ballDensity?: number;
+  waterFlow?: import("./buoyancy").WaterFlow;
   engine?: import("./bakeMotion").BakeEngine;
   inputsOnly?: boolean;
   preview?: string;
+  embedAtlas?: boolean;
   impostors?: string;
   /** render: what to draw each frame as, in place of the picture. */
   pass?: Pass;
@@ -167,6 +170,7 @@ ${MATERIAL_HELP}
   mulmo3d tiles tiles.json [--standalone]  Write index.html for HTTP or standalone.html with local assets embedded.
   mulmo3d boundary scene.shape -o evidence --axis z --step 0.00001 --threshold 0.001
   mulmo3d render scene.shape --vertex-cache fabric.json -o replay.html
+  mulmo3d rigid-import take.json -o pieces.shape
   mulmo3d vertex-pack take.json -o take.json.gz [--json]
   mulmo3d tile-diff BEFORE.json AFTER.json [--json]
   mulmo3d physics-pack take.physics -o take.m3p [--seconds 2]
@@ -174,6 +178,7 @@ ${MATERIAL_HELP}
   mulmo3d bake-physics scene.shape --engine cannon --fps 24 -o scene.physics [--preview replay.html]
   mulmo3d render scene.shape --physics scene.physics --time 1 -o preview.png
   mulmo3d impostor bake scene.shape -o scene.imp
+  mulmo3d impostor embed part.shape -o packed.shape
   mulmo3d render scene.shape --time 1 -o frame.png [--impostors scene.imp]
   mulmo3d render scene.shape --times 0,1,2 -o frames
   mulmo3d render scene.shape --pass depth --time 1 -o depth.png
@@ -192,7 +197,7 @@ ${MATERIAL_HELP}
   mulmo3d refine pair fix.shape --from-key key.json --key next.json -o next
   mulmo3d verdict pair --pick A --reason "…"
   mulmo3d verdict pair --key key.json [--json]
-  mulmo3d search "ocean waves" [--kind shape|shader|material|generator] [--category nature] [--json]
+  mulmo3d search "ocean waves" [--kind shape|shader|material|generator|scatter|motion|behavior] [--category nature] [--json]
   mulmo3d fetch "author/slug@1.0" [--json] [--offline]
   mulmo3d doctor [--json] [--fonts dir]
   mulmo3d setup [--install]
@@ -203,7 +208,7 @@ Commands:
   check   Build the script and report it: errors with their line, counts,
           a memory estimate, the duration and the motion warnings.
   bake-physics  Sample a physics block at 1–60 fps. --engine builtin (balls
-          and fixed boxes), cannon (rigid bodies), or physika (default,
+          and fixed boxes), cannon (rigid bodies), buoyancy (balls and boxes on water), or physika (default,
           local Python and physika==0.4.2). --inputs-only exports JSON
           for an external solver without running any simulation.
           Set MULMO3D_PYTHON to the Python executable. Supports balls and boxes.
@@ -288,7 +293,9 @@ Options:
   -o, --output <path>  Where to write. An existing file is never overwritten.
   --meter              benchmark only. Measure brightness without overlays. Includes profiling.
   --profile            benchmark only. Capture browser CPU phases and GPU time when available.
+  --preview FILE.html  With render --evidence, inspect object bounds and occlusion offline.
   --evidence           Save matching frame.json beside each WebGL colour PNG with camera, object IDs, bounds and visibility.
+                       With --times, compare visibility changes and PNG equality at repeated times.
   --supersample 2|4    Draw render/movie at 2× or 4× per axis then reduce to output size (16 MiPixel limit).
   --width <pixels>     Frame width (default 1280).
   --height <pixels>    Frame height (default 720).
@@ -333,7 +340,11 @@ Options:
                        package without Chromium. Use the matching
                        mulmo3d-webgpu.mjs. Passes and impostors require WebGL.
   --vertex-cache FILE  Use local fixed-topology frames with check, render, inspect, movie, storyboard or analyze-motion.
-  --physics-window   Load only the requested interval and endpoints of a local .m3p take.
+  --current VX,VZ    World-space water flow in m/s for --engine buoyancy.
+  --vortex X,Z,R,V   Swirl at X,Z reaching signed speed V m/s at radius R metres.
+  --ball-density N   Ball density for --engine buoyancy (50..25000 kg/m³, default 500).
+  --physics-window   Read only requested intervals and endpoints of a local .m3p take.
+                     --times skips gaps. Auto-framing uses the retained poses.
   --physics FILE    Replay .physics or .m3p (M3P2) with render, inspect or movie.
   --impostors FILE  Use a baked .imp atlas bundle for render or movie.
                     The scene must contain matching impostor prototypes.
@@ -392,7 +403,10 @@ const VALUED: Record<string, readonly Command[]> = {
   threshold: ["boundary"],
   backend: ["render", "movie"],
   engine: ["bake-physics"],
-  preview: ["bake-physics", "benchmark"],
+  current: ["bake-physics"],
+  vortex: ["bake-physics"],
+  "ball-density": ["bake-physics"],
+  preview: ["bake-physics", "benchmark", "render"],
   "vertex-cache": [
     "check",
     "render",
@@ -611,7 +625,8 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
     throw new UsageError(
       `unknown command "${command}" (one of ${COMMANDS.join(", ")})`,
     );
-  if (command === "impostor" && rest.shift() !== "bake")
+  const embedAtlas = command === "impostor" && rest[0] === "embed";
+  if (command === "impostor" && rest.shift() !== "bake" && !embedAtlas)
     throw new UsageError("use impostor bake scene.shape -o scene.imp");
   const values = new Map<string, string>();
   const flags = new Set<string>();
@@ -711,7 +726,11 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
     ...(audition ? { candidates: files } : {}),
     ...(pair && second !== undefined ? { after: second } : {}),
   };
-  if (command === "impostor" && !/\.imp$/i.test(out ?? ""))
+  if (embedAtlas) {
+    if (!/\.shape$/i.test(out ?? ""))
+      throw new UsageError("impostor embed writes a .shape file");
+    options.embedAtlas = true;
+  } else if (command === "impostor" && !/\.imp$/i.test(out ?? ""))
     throw new UsageError("impostor bake writes a .imp file");
   const backend = text("backend");
   if (backend !== undefined) {
@@ -742,9 +761,59 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
   }
   const engine = text("engine");
   if (engine !== undefined) {
-    if (engine !== "builtin" && engine !== "cannon" && engine !== "physika")
-      throw new UsageError("--engine takes builtin, cannon or physika");
+    if (
+      engine !== "builtin" &&
+      engine !== "cannon" &&
+      engine !== "physika" &&
+      engine !== "buoyancy"
+    )
+      throw new UsageError(
+        "--engine takes builtin, cannon, buoyancy or physika",
+      );
     options.engine = engine;
+  }
+  for (const key of ["current", "vortex"] as const) {
+    const raw = text(key);
+    if (raw === undefined) continue;
+    if (options.engine !== "buoyancy")
+      throw new UsageError("--" + key + " needs --engine buoyancy");
+    const values = raw.split(",").map((v) => numberOf(key, v));
+    const [x, z, radius, speed] = values;
+    const flow = (options.waterFlow ??= {});
+    if (key === "current") {
+      if (
+        values.length !== 2 ||
+        x === undefined ||
+        z === undefined ||
+        Math.hypot(x, z) > 50
+      )
+        throw new UsageError("--current needs VX,VZ with speed up to 50 m/s");
+      flow.current = { vx: x, vz: z };
+    } else {
+      if (
+        values.length !== 4 ||
+        x === undefined ||
+        z === undefined ||
+        radius === undefined ||
+        speed === undefined ||
+        radius <= 0 ||
+        radius > 1e6 ||
+        Math.max(Math.abs(x), Math.abs(z)) > 1e6 ||
+        Math.abs(speed) > 50
+      )
+        throw new UsageError(
+          "--vortex needs X,Z,R,V within 1000000 m, positive radius and speed up to 50 m/s",
+        );
+      flow.vortex = { x, z, radius, speed };
+    }
+  }
+  const density = text("ball-density");
+  if (density !== undefined) {
+    if (engine !== "buoyancy")
+      throw new UsageError("--ball-density needs --engine buoyancy");
+    options.ballDensity = numberOf("ball-density", density);
+    if (options.ballDensity < 50 || options.ballDensity > 25000)
+      throw new UsageError("--ball-density is from 50 to 25000 kg/m³");
   }
   if (flags.has("inputs-only")) {
     if (engine !== undefined || text("preview") !== undefined)
@@ -757,6 +826,8 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
   if (preview !== undefined) {
     if (!/\.html$/i.test(preview))
       throw new UsageError("--preview needs an .html file");
+    if (command === "render" && !options.evidence)
+      throw new UsageError("render --preview needs --evidence");
     options.preview = preview;
     if (command === "benchmark") options.profile = true;
   }

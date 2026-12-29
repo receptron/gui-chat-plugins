@@ -104,3 +104,41 @@ it("preserves seeded multi-mesh copies in batches, shadows and unbatched draws",
   display.dispose();
   assert.equal(freed, 4);
 });
+
+it("keeps prototype colour, thin light, instance scale and wind seeds together", () => {
+  const shade =
+    "vec3 shade(vec3 p, vec3 n, vec3 base) { return base*(.4+.6*p.y); }";
+  const source = astToThreeJS(
+    parseShapeScript(
+      [
+        grove.replace(
+          "cone {",
+          `cone {
+ finish { translucency .5 }
+ glsl "${shade}"`,
+        ),
+        plot,
+      ].join("\n"),
+    ),
+  );
+  const display = createModelDisplay(source);
+  assert.equal(display.stats.instances, 72);
+  assert.equal(display.stats.batches, 2);
+  let found = 0;
+  display.object.traverse((o) => {
+    if (!(o instanceof THREE.InstancedMesh)) return;
+    const shader = { ...THREE.ShaderLib.standard, uniforms: {} } as Parameters<
+      THREE.Material["onBeforeCompile"]
+    >[0];
+    o.material.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+    if (!shader.uniforms.thinLight) return;
+    found++;
+    assert.equal(shader.uniforms.thinLight.value, 0.5);
+    assert.match(shader.vertexShader, /glslWorld \*= mat3\(instanceMatrix\)/);
+    assert.match(shader.fragmentShader, /vec3 shade\(/);
+    assert.equal(new Set(o.geometry.getAttribute("groveSeed").array).size, 36);
+    assert.ok(o.customDepthMaterial && o.customDistanceMaterial);
+  });
+  assert.equal(found, 1);
+  display.dispose();
+});

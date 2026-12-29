@@ -165,6 +165,7 @@ export function createVolumeRenderer(
     put("motion", [v.shear, v.lift, v.swirl]);
     put("controls", v.params);
     put("seed", v.seed);
+    if (v.advection) put("advection", v.advection);
     put("scatter", v.scattering);
     if (v.localLights) put("localGain", v.localLights);
     put("g", v.anisotropy);
@@ -192,7 +193,12 @@ export function createVolumeRenderer(
   ) {
     const key = JSON.stringify([
       compact,
-      list.map((v) => [isCloud(v) ? "cloud" : v.type, v.glsl, !!v.localLights]),
+      list.map((v) => [
+        isCloud(v) ? "cloud" : v.type,
+        v.glsl,
+        !!v.localLights,
+        !!v.advection,
+      ]),
     ]);
     let shader = shaders.get(key);
     if (!shader) {

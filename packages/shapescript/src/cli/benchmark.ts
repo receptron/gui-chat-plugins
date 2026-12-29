@@ -6,6 +6,8 @@
 // A frame's time is to its PNG in Node's hands, as `render` and `movie` wait
 // for it. Nothing is written.
 
+import { sceneInfoOf } from "../shapescript/toThreeJS";
+import { exposureAdvice } from "./exposureAdvice";
 import { describeTrend, meterTrend, type MeterTrend } from "./meterTrend";
 import type { FontFaces } from "../render/fonts";
 import { disposeObject3D } from "../shapescript/dispose";
@@ -71,6 +73,8 @@ export interface Bottleneck {
  *  really cost, shadow maps and effects with it. */
 export interface Drawing extends PageDrawStats {
   meterTrend?: MeterTrend;
+  suggestedExposureKeys?: string[];
+  trimmedExposureKeys?: string[];
   /** The draw calls instancing spares: `drawables` less `drawn`. */
   saved: number;
   /** The part of the model's objects drawn in runs, from 0 to 1. */
@@ -323,6 +327,7 @@ export async function benchmarkScript(
     options.textures,
     terrain,
   );
+  const lens = sceneInfoOf(model).postprocess;
   let report: CheckPassed;
   let build: BuildTimings;
   try {
@@ -360,6 +365,17 @@ export async function benchmarkScript(
     );
     render = timings;
     if (draws) drawing = drawingOf(draws);
+    if (lens && drawing?.profile && options.meter) {
+      const keys = exposureAdvice(drawing.profile, lens, report.duration);
+      if (keys) drawing.suggestedExposureKeys = keys;
+      const trimmed = exposureAdvice(
+        drawing.profile,
+        lens,
+        report.duration,
+        "trimmedMean",
+      );
+      if (trimmed) drawing.trimmedExposureKeys = trimmed;
+    }
   } catch (error) {
     renderError = (options.said ?? String)(error);
   }
@@ -479,6 +495,11 @@ export function describeBenchmark(
               ...(row.light.changeStops === null
                 ? []
                 : [row.light.changeStops.toFixed(2) + " stops"]),
+            ]
+          : []),
+        ...(row.programWork
+          ? [
+              `included: ${row.programWork.compiles} shader compiles, ${row.programWork.links} links, submission ${row.programWork.submissionMs.toFixed(2)} ms, link status ${row.programWork.linkStatusMs.toFixed(2)} ms`,
             ]
           : []),
         ...Object.entries(row.cpuMs).map(

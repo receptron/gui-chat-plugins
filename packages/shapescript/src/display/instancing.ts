@@ -28,6 +28,7 @@ import * as THREE from "three";
 import { LeafLOD, ScreenLOD } from "../shapescript/screenLod";
 export { setLodViewport } from "../shapescript/screenLod";
 import { ProjectedGroup } from "./projected";
+import { instanceSurface } from "../shapescript/glslMaterial";
 import { windBatch } from "../shapescript/scatterWind";
 import { createSharer } from "../export/share";
 import { refractionOf } from "../shapescript/refraction";
@@ -174,6 +175,7 @@ function plainMaterial(material: THREE.Material | THREE.Material[]): boolean {
     !material.alphaToCoverage &&
     (material.userData.impostor === true ||
       windBatch(material) !== undefined ||
+      instanceSurface(material) ||
       (!Object.hasOwn(material, "onBeforeCompile") &&
         !Object.hasOwn(material, "customProgramCacheKey")))
   );
@@ -271,15 +273,14 @@ function runsOf(
     const { geometry } = mesh;
     const alone = (sized.get(sizeOf(geometry))?.size ?? 1) === 1;
     const shape = alone ? geometry : sharer.geometry(geometry);
-    const materials = [mesh.material]
-      .flat()
-      .map((material) =>
-        idOf(
-          material.userData.impostor === true
-            ? material
-            : (windBatch(material)?.prototype ?? sharer.material(material)),
-        ),
-      );
+    const materials = [mesh.material].flat().map((material) =>
+      idOf(
+        // Shared shader instances must retain the very same uniforms.
+        material.userData.impostor === true || instanceSurface(material)
+          ? material
+          : (windBatch(material)?.prototype ?? sharer.material(material)),
+      ),
+    );
     const key = `${levels.has(mesh)}/${idOf(shape)}/${materials.join(",")}/${mesh.castShadow}/${mesh.receiveShadow}/${mesh.frustumCulled}`;
     const run = runs.get(key);
     if (run) run.push(mesh);

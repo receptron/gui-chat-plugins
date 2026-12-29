@@ -45,3 +45,61 @@ it("keeps full resolution for isolated stalls and normal 30 fps playback", () =>
     assert.equal(frames(28, 1000 / 30), 1);
   }
 });
+
+it("does not trade resolution for CPU stalls when the GPU has headroom", () => {
+  const quality = new LiveQuality();
+  let now = 0;
+  const play = (frames: number, ms: number, gpu: number, cadence = 1) => {
+    for (let i = 0; i < frames; i++)
+      quality.frame(
+        (now += ms),
+        "WebGL",
+        false,
+        i % cadence === 0 ? gpu : undefined,
+      );
+    return quality.scale;
+  };
+  assert.equal(play(72, 55, 4), 1);
+  assert.equal(play(30, 55, 36, 3), 0.75);
+  assert.match(quality.reason, /GPU time 36.0 ms/);
+  assert.equal(play(102, 16, 21), 0.75);
+  assert.equal(play(90, 16, 12), 1);
+  assert.equal(play(42, 55, 4, 10), 0.75);
+});
+
+it("reports holds, sample coverage and recovery even at unchanged resolution", () => {
+  const q = new LiveQuality();
+  let now = 0;
+  const feed = (count: number, dt: number, gpu?: number) => {
+    for (let i = 0; i < count; i++) q.frame((now += dt), "WebGPU", false, gpu);
+  };
+  feed(42, 50, 3);
+  assert.match(q.reason, /GPU has headroom.*WebGPU.*30\/30 over 40 ms.*3.0 ms/);
+  feed(30, 50);
+  assert.match(q.reason, /slow playback.*intervals only.*0\/5/);
+  feed(12, 16);
+  assert.match(q.reason, /slow playback/);
+  feed(60, 16, 9);
+  assert.equal(q.scale, 0.75);
+  assert.match(q.reason, /Recovery window 2 of 3.*30\/30 under 22 ms/);
+  feed(30, 16, 9);
+  assert.equal(q.scale, 1);
+  assert.match(q.reason, /smooth playback/);
+  q.frame((now += 16), "WebGPU", true);
+  assert.match(q.reason, /Waiting/);
+  feed(1, 16);
+  assert.match(q.reason, /Measuring/);
+});
+
+it("clears obsolete reasons on a pause, resize or backend change", () => {
+  const { frames, quality } = playback();
+  frames(42);
+  assert.match(quality.reason, /slow playback/);
+  quality.interrupt();
+  assert.match(quality.reason, /Measuring/);
+  frames(42);
+  frames(42);
+  assert.match(quality.reason, /Minimum resolution/);
+  frames(1, 16, false, "WebGPU");
+  assert.match(quality.reason, /Measuring/);
+});

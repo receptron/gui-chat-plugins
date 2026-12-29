@@ -1,5 +1,64 @@
 # Changelog
 
+## 8.89.0
+
+Publish and import [scatter, motion and behavior rules](docs/rules.md).
+Batch compatible repeated shader surfaces including wind deformation.
+Add opt-in WebGPU particle compute and preserve the scene behind titles
+with postprocessing in the browser View. WebGPU now evaluates bounded
+vertex displacement for untextured GLSL surfaces and their masked overlays.
+
+## 8.88.0
+
+Add opt-in [wind transport for smoke and steam](docs/plumes.md) to WebGL
+and WebGPU. Reuse [mesh definitions in rigid takes](docs/physika.md) and
+try the [moving sphere and cloth demo](docs/drape.md).
+
+## 8.87.0
+
+Convert [external rigid tracks](docs/physika.md) into animated ShapeScript
+with `rigid-import`. Compare full-frame and [trimmed exposure suggestions](docs/exposure.md)
+from the same frames. The MCP View explains automatic playback resolution
+changes and recovery.
+
+## 8.86.0
+
+Track visible pixels and foreground obstructions in a standalone
+[render report](docs/tiles.md). Benchmark reports rank CPU phases after
+warmup and link to their slowest frames. [Swarm obstacles](docs/swarm-steering.md)
+can move at a constant velocity.
+
+## 8.85.0
+
+Embed a precomputed [impostor atlas](docs/nursery.md) in a reusable model
+with the local CLI. Add swept [swarm collisions](docs/swarm-steering.md)
+against static spheres and a spatial index for [walk scenery](docs/world.md)
+to reduce the number of buildings checked during camera movement.
+
+## 8.84.0
+
+Trace foreground objects in occlusion probes, compare visibility across
+frames and verify repeated seeks with [render evidence](docs/tiles.md).
+Add optional [leaf fading](docs/thinning.md), [currents and vortices](docs/buoyancy.md)
+for buoyancy bakes and local [scenery streaming](docs/world.md) for large walks.
+
+## 8.83.0
+
+Report per-frame shader compile and link calls in WebGL profiles. Submission
+and link-status CPU times overlap the frame phases and exclude deferred work.
+Set reproducible [exposure ramps](docs/exposure.md) with `exposureKey`
+and obtain suggested keys from `benchmark --meter --json`.
+Float spheres alongside boxes with `--ball-density`. Support bridges on
+survey grids. Use optional WebGPU timestamps in MCP View Auto resolution.
+
+## 8.82.0
+
+Bake [buoyancy](docs/buoyancy.md) for multiple boxes on animated water.
+Skip gaps between requested times when reading local physics windows.
+Route above and below [bridges](docs/world.md) on explicit grids.
+Use asynchronous WebGL GPU timings in the MCP View's Auto resolution mode
+when available.
+
 ## 8.81.0
 
 Search timed world routes with safe waiting and detours via `world --schedule`.

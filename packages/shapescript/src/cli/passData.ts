@@ -52,6 +52,7 @@ export interface ObjectEntry {
   drawables: number;
   outsideFrustum?: boolean;
   occluded?: true;
+  occlusionSample?: { frontId: number; x: number; y: number };
 }
 
 export interface InspectedObject extends ObjectEntry {

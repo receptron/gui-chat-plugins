@@ -1,6 +1,7 @@
 import {
   mix,
   vec3,
+  vec4,
   materialColor,
   materialOpacity,
   materialEmissive,
@@ -9,6 +10,11 @@ import {
   faceDirection,
   float,
   modelScale,
+  modelWorldMatrix,
+  positionGeometry,
+  normalGeometry,
+  referenceAttribute,
+  Fn,
   modelViewMatrix,
   positionViewDirection,
   varying,
@@ -69,8 +75,8 @@ function compileLayer({ shade, info, params, stock, mask }, index, clock) {
 
 // A masked coat interpolates finish without cutting a hole through its
 // substrate. Unmasked layers multiply coverage and add light and height.
-function compose(layers, material, p, n) {
-  let rgb = materialColor.rgb,
+function compose(layers, material, p, n, tint = materialColor.rgb) {
+  let rgb = tint,
     height = float(0),
     opacity = materialOpacity;
   let rough = float(material.roughness),
@@ -119,13 +125,23 @@ export function colourShaders() {
       if (material.colorNode) return true;
       if (!stack && glslOverlayOf(material))
         throw Error("missing validated overlay stack");
-      const key = material.customProgramCacheKey();
+      const limit = material.userData.reliefLimit;
+      const program = material.customProgramCacheKey();
+      if (
+        limit &&
+        (material.map ||
+          material.positionNode ||
+          !program.endsWith(":displacement:none"))
+      )
+        throw Error("textured or combined vertex displacement needs WebGL");
+      const key = limit
+        ? program.slice(0, -":displacement:none".length)
+        : program;
       if (
         material.userData.glslShells ||
-        /:(marks|shell|strands|up)(:|$)/.test(key) ||
-        material.userData.reliefLimit
+        /:(marks|shell|strands|up)(:|$)/.test(key)
       )
-        throw Error("shells, strands, imprints and displacement need WebGL");
+        throw Error("shells, strands and imprints need WebGL");
       if (stack && !key.endsWith("}"))
         throw Error("procedural or textured overlay substrate needs WebGL");
       const base = stack
@@ -146,9 +162,69 @@ export function colourShaders() {
         });
       for (const [i, layer] of upper.entries())
         layers.push(compileLayer(layer, i + 1, clock));
-      const frame = modelScale.max(1e-6);
-      const p = positionLocal.mul(frame),
-        n = normalLocal.div(frame).normalize();
+      // WebGL evaluates colour at the original, unbent prototype point.
+      // Three's positionLocal already has the placement and bend applied.
+      // The same material can be drawn both ways. Select at compile
+      // time for each object, independently of traversal order.
+      const scale = Fn((builder) => {
+        if (!builder.object.isInstancedMesh) return modelScale.max(1e-6);
+        const world = modelWorldMatrix.mul(
+          referenceAttribute("instanceMatrix", "mat4"),
+        );
+        return vec3(
+          world[0].xyz.length(),
+          world[1].xyz.length(),
+          world[2].xyz.length(),
+        ).max(1e-6);
+      })();
+      const frame = varying(scale);
+      let restView = positionView;
+      if (limit) {
+        // Evaluate the same stack at the prototype vertex on every pass.
+        // Three applies positionNode after instancing, so only transform
+        // the offset as a direction. Keep the unshifted tangent plane.
+        const tint = uniform(material.color);
+        const bound = uniform(limit);
+        material.positionNode = Fn((builder) => {
+          const unit = normalGeometry.div(scale);
+          const normal = unit
+            .dot(unit)
+            .greaterThan(0)
+            .select(unit.normalize(), vec3(0, 0, 1));
+          const rise = compose(
+            layers,
+            material,
+            positionGeometry.mul(scale),
+            normal,
+            tint,
+          ).height;
+          const delta = normal
+            .mul(finite(rise, 0).clamp(bound.negate(), bound))
+            .div(scale);
+          const shift = builder.object.isInstancedMesh
+            ? referenceAttribute("instanceMatrix", "mat4").mul(vec4(delta, 0))
+                .xyz
+            : delta;
+          return positionLocal.add(shift);
+        })();
+        restView = varying(
+          Fn((builder) => {
+            const point = vec4(positionGeometry, 1);
+            const rest = builder.object.isInstancedMesh
+              ? referenceAttribute("instanceMatrix", "mat4").mul(point)
+              : point;
+            return modelViewMatrix.mul(rest).xyz;
+          })(),
+        );
+      }
+      const prototype = (geometry, local) =>
+        Fn((builder) =>
+          builder.object.isInstancedMesh || material.positionNode
+            ? geometry
+            : local,
+        )();
+      const p = prototype(positionGeometry, positionLocal).mul(frame),
+        n = prototype(normalGeometry, normalLocal).div(frame).normalize();
       const result = compose(layers, material, p, n);
       material.colorNode = result.rgb;
       if (layers.some((l) => l.info.mode !== 3)) {
@@ -165,7 +241,7 @@ export function colourShaders() {
               )
             : result.height[axis]();
         material.normalNode = bump(
-          positionView,
+          restView,
           normalView,
           slope("dFdx"),
           slope("dFdy"),

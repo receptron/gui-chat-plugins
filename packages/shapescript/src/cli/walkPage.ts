@@ -1,5 +1,6 @@
+import { walkScenery } from "./walkScenery";
 import * as T from "three";
-import { neighbors, restoreWalk, type World } from "./walk";
+import { adjacent, level, neighbors, restoreWalk, type World } from "./walk";
 
 export function openTrail(node: HTMLElement) {
   const { world: w, save } = JSON.parse(node.textContent ?? "") as {
@@ -50,183 +51,12 @@ export function openTrail(node: HTMLElement) {
   const point = (i: number) =>
     new T.Vector3(
       (i % w.w) * w.cell,
-      Number(w.y[i]),
-      Math.floor(i / w.w) * w.cell,
+      level(w, i),
+      Math.floor((i % w.cells.length) / w.w) * w.cell,
     );
-  const path = new Set(w.path),
-    trees = new Map<string, T.Group>();
-  const box = new T.BoxGeometry(),
-    cone = new T.ConeGeometry(1, 1, 7);
-  const roof = new T.ConeGeometry(1, 1, 4).rotateY(Math.PI / 4);
-  const materials = new Map<number, T.MeshStandardMaterial>();
-  function mesh(
-    root: T.Object3D,
-    c: number,
-    h: number,
-    width: number,
-    base: number,
-    taper = false,
-  ) {
-    const material =
-      materials.get(c) ??
-      new T.MeshStandardMaterial({ color: c, flatShading: true });
-    materials.set(c, material);
-    const m = new T.Mesh(taper ? cone : box, material);
-    m.position.y = base + h / 2;
-    m.scale.set(width, h, width);
-    root.add(m);
-    return m;
-  }
-  const baseHeight = Math.min(...w.y);
-  const covered = new Set(w.blocks?.covered);
-  const glass = new Map<number, T.CanvasTexture>();
-  for (const b of w.blocks?.buildings ?? []) {
-    const style = Math.abs(Math.floor(b.x * 7 + b.z * 11 + b.height)) % 5;
-    let map = glass.get(style);
-    if (!map) {
-      const canvas = document.createElement("canvas");
-      canvas.width = canvas.height = 128;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) throw Error("Canvas unavailable");
-      ctx.fillStyle = "#e4e3e0";
-      ctx.fillRect(0, 0, 128, 128);
-      const margin = style * 3 + 2;
-      const gradient = ctx.createLinearGradient(0, 14, 0, 105);
-      gradient.addColorStop(0, "#253345");
-      gradient.addColorStop(1, "#97c0d5");
-      ctx.fillStyle = gradient;
-      ctx.fillRect(margin, 12 + style * 3, 128 - margin * 2, 87 - style * 4);
-      ctx.fillStyle = "#526373";
-      ctx.fillRect(0, 121, 128, 7);
-      if (style % 2) ctx.fillRect(62, 12, 4, 86);
-      map = new T.CanvasTexture(canvas);
-      map.colorSpace = T.SRGBColorSpace;
-      map.wrapS = map.wrapT = T.RepeatWrapping;
-      glass.set(style, map);
-    }
-    const geom = new T.BoxGeometry(b.width, b.height, b.depth);
-    const uv = geom.getAttribute("uv");
-    for (let i = 0; i < uv.count; i++) {
-      const face = Math.floor(i / 4);
-      const cols = Math.max(
-        1,
-        Math.round((face < 2 ? b.depth : b.width) / (2 + style * 0.48)),
-      );
-      if (face === 2 || face === 3) uv.setXY(i, 0.5, 0.1);
-      else uv.setXY(i, uv.getX(i) * cols, uv.getY(i) * b.floors);
-    }
-    const block = new T.Mesh(
-      geom,
-      new T.MeshStandardMaterial({ color: b.color, map }),
-    );
-    block.position.set(b.x, b.base + b.height / 2, b.z);
-    scene.add(block);
-  }
-  for (let i = 0; i < w.cells.length; i++) {
-    const symbol = w.cells[i],
-      g = new T.Group();
-    g.position.copy(point(i));
-    scene.add(g);
-    const river = symbol === "~";
-    const depth = g.position.y - baseHeight + 3;
-    mesh(
-      g,
-      river ? 0x37778c : path.has(i) ? 0xd1a771 : i % 3 ? 0x74985c : 0x87a563,
-      depth,
-      w.cell,
-      -depth - (river ? 0.45 : 0),
-    );
-    if (symbol === "X" && !covered.has(i)) {
-      mesh(g, 0xe6c293, 3, w.cell * 0.84, 0);
-      mesh(g, 0x944c35, 2, w.cell * 0.68, 3, true).geometry = roof;
-      mesh(g, 0x6f5545, 1.6, 0.38, 3.35).position.x = w.cell * 0.23;
-      for (let d = 0; d < 4; d++) {
-        const face = new T.Group();
-        face.rotation.y = (d * Math.PI) / 2;
-        g.add(face);
-        const door = mesh(face, 0x584036, 1.9, 0.85, 0);
-        door.scale.z = 0.07;
-        door.position.z = w.cell * 0.42;
-        for (const sign of [-1, 1]) {
-          const frame = mesh(face, 0x573d30, 0.94, 0.61, 0.92);
-          frame.position.x = sign * w.cell * 0.26;
-          frame.position.z = w.cell * 0.42;
-          frame.scale.z = 0.08;
-          const pane = mesh(face, 0xffcf80, 0.78, 0.46, 1);
-          pane.position.x = frame.position.x;
-          pane.position.z = frame.position.z + 0.04;
-          pane.scale.z = 0.035;
-        }
-      }
-    }
-    if (symbol === "T") {
-      const tower = new T.Group();
-      g.add(tower);
-      tower.position.x = w.cell * 0.35;
-      mesh(tower, 0xffebc0, 8, 1.6, 0);
-      mesh(tower, 0xffaa32, 1.6, 1.9, 8);
-      mesh(tower, 0xaa4625, 2.8, 1.65, 9.6, true);
-    }
-    const id = w.trees[i];
-    if (id) {
-      const tree = new T.Group();
-      g.add(tree);
-      trees.set(id, tree);
-      const h = 4 + ((i * 17) % 13) / 4;
-      mesh(tree, 0x624535, h * 0.75, 0.32, 0);
-      for (let k = 0; k < 3; k++)
-        mesh(
-          tree,
-          [0x214d40, 0x32654c, 0x4d8559][k] ?? 0,
-          h * 0.58,
-          w.cell * (0.42 - 0.075 * k),
-          h * (0.16 + 0.18 * k),
-          true,
-        );
-    }
-  }
-  // Batch static geometry by shape and finish. Cutting hides only that tree's instances.
-  scene.updateMatrixWorld(true);
-  const batches = new Map<
-    string,
-    T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>[]
-  >();
-  const owners = new Map<T.Object3D, string>();
-  for (const [id, tree] of trees) owners.set(tree, id);
-  scene.traverse((o) => {
-    if (!(o instanceof T.Mesh)) return;
-    const key = o.geometry.uuid + o.material.uuid;
-    const list = batches.get(key) ?? [];
-    list.push(o);
-    batches.set(key, list);
-  });
-  const roots = new Map<
-    string,
-    Array<{ batch: T.InstancedMesh; index: number; original: T.Matrix4 }>
-  >();
-  for (const group of scene.children.slice())
-    if (group instanceof T.Group) scene.remove(group);
-  for (const list of batches.values()) {
-    const first = list[0];
-    if (!first) continue;
-    const batch = new T.InstancedMesh(
-      first.geometry,
-      first.material,
-      list.length,
-    );
-    batch.receiveShadow = true;
-    batch.castShadow = true;
-    list.forEach((m, index) => {
-      batch.setMatrixAt(index, m.matrixWorld);
-      const id = m.parent && owners.get(m.parent);
-      if (!id) return;
-      const records = roots.get(id) ?? [];
-      records.push({ batch, index, original: m.matrixWorld });
-      roots.set(id, records);
-    });
-    batch.computeBoundingSphere();
-    scene.add(batch);
-  }
+  const path = new Set(w.path);
+  const refreshScenery = walkScenery(w, scene, point);
+  if (span > 130) scene.background = scene.fog.color;
   if (w.collision) {
     const geometry = new T.BufferGeometry();
     geometry.setAttribute(
@@ -241,7 +71,6 @@ export function openTrail(node: HTMLElement) {
     walls.castShadow = walls.receiveShadow = true;
     scene.add(walls);
   }
-  const hidden = new T.Matrix4().makeScale(0, 0, 0);
   const info = document.getElementById("info");
   let auto = false,
     angle = (state.dir * Math.PI) / 2,
@@ -265,23 +94,15 @@ export function openTrail(node: HTMLElement) {
         state.removed.length +
         " 本";
     const removed = new Set(state.removed);
-    for (const [id, t] of trees) {
-      if (t.visible === removed.has(id)) {
-        t.visible = !removed.has(id);
-        for (const { batch, index, original } of roots.get(id) ?? []) {
-          batch.setMatrixAt(index, t.visible ? original : hidden);
-          batch.instanceMatrix.needsUpdate = true;
-        }
-        renderer.shadowMap.needsUpdate = true;
-      }
-    }
+    if (refreshScenery(state.at, removed))
+      renderer.shadowMap.needsUpdate = true;
     if (ctx) {
       for (let i = 0; i < w.cells.length; i++) {
         const id = w.trees[i];
         ctx.fillStyle =
           i === w.goal
             ? "#fe8d44"
-            : path.has(i)
+            : path.has(i) || path.has(i + w.cells.length)
               ? "#edd3a3"
               : w.cells[i] === "~"
                 ? "#5099b9"
@@ -295,7 +116,7 @@ export function openTrail(node: HTMLElement) {
       ctx.save();
       ctx.translate(
         (state.at % w.w) * 12 + 6,
-        Math.floor(state.at / w.w) * 12 + 6,
+        Math.floor((state.at % w.cells.length) / w.w) * 12 + 6,
       );
       ctx.rotate((state.dir * Math.PI) / 2);
       ctx.beginPath();
@@ -319,20 +140,21 @@ export function openTrail(node: HTMLElement) {
     )
       return;
     const d = (state.dir + (back ? 2 : 0)) % 4;
-    const next = state.at + ([-w.w, 1, w.w, -1][d] ?? 0);
+    const next = adjacent(w, state.at, d);
     if (!neighbors(w, state.at).includes(next)) {
       refresh("通行できません");
       return;
     }
     const id = w.trees[next];
-    if (id && trees.get(id)?.visible) {
+    if (id && !state.removed.includes(id)) {
       if (cut) state.removed.push(id);
       refresh(cut ? "木を伐採しました" : "前方に木があります");
       return;
     }
     if (!cut) {
       // Finish the previous segment before turning onto a swept edge.
-      if (w.collision) camera.position.copy(point(state.at)).y += 1.65;
+      if (w.collision || w.decks)
+        camera.position.copy(point(state.at)).y += 1.65;
       state.at = next;
     }
     refresh();
@@ -419,7 +241,9 @@ export function openTrail(node: HTMLElement) {
       const target = w.path[w.path.indexOf(state.at) + 1];
       if (target === undefined) auto = false;
       else {
-        const d = [-w.w, 1, w.w, -1].indexOf(target - state.at);
+        const d = [0, 1, 2, 3].findIndex(
+          (k) => adjacent(w, state.at, k) === target,
+        );
         turn += ((((d - state.dir + 5) % 4) - 1) * Math.PI) / 2;
         state.dir = d;
         move();

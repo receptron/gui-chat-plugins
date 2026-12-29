@@ -2,11 +2,12 @@
 
 Choose a solver with `bake-physics --engine`. Ordinary rendering without a take keeps its automatic choice of the built-in ball solver or cannon-es. Baking saves poses on a regular grid, so use a higher fps for fast contacts. Different solvers can give visibly different results even with identical inputs.
 
-| Engine            | Bodies                                        | Runtime during baking    |
-| ----------------- | --------------------------------------------- | ------------------------ |
-| builtin           | Balls and fixed boxes                         | Bundled                  |
-| cannon            | Balls and boxes, including hinges and springs | Bundled cannon-es        |
-| physika (default) | Balls and boxes without joints                | Local Python and Physika |
+| Engine                  | Bodies                                        | Runtime during baking    |
+| ----------------------- | --------------------------------------------- | ------------------------ |
+| builtin                 | Balls and fixed boxes                         | Bundled                  |
+| cannon                  | Balls and boxes, including hinges and springs | Bundled cannon-es        |
+| [buoyancy](buoyancy.md) | Balls and boxes on one water surface          | Bundled cannon-es        |
+| physika (default)       | Balls and boxes without joints                | Local Python and Physika |
 
 ```sh
 node dist/mulmo3d.mjs bake-physics demos/physics/engine-ramp.shape --engine builtin --fps 60 -o ramp.physics --preview ramp.html
@@ -128,19 +129,23 @@ Use the original .physics JSON for sharing.
 
 ```sh
 mulmo3d render flight.shape --physics flight.m3p --physics-window --time .75 -o sample.png
+mulmo3d render flight.shape --physics flight.m3p --physics-window --times 1.5,.75,1.5 -o samples
 ```
 
 This opt-in flag also works with inspect and movie. Times use the scene clock.
 The CLI checks the physics block start in a separate scene build, handles the
-motion blur shutter, and loads the interval from the earliest to latest requested
-time plus interpolation padding and the first and last chunks. Endpoints preserve
-the starting pose and timeline length. The CLI reports chunk counts and bytes
+motion blur shutter and includes interpolation padding and both endpoint chunks.
+Movies load a continuous interval. From 8.82, render with `--times` loads each
+required chunk once and skips gaps between requests. Images follow the order
+given, including repeated times. Endpoints preserve the starting pose and
+timeline length. The CLI reports chunk counts and bytes
 read on stderr. This reduces pose I/O for short selections in long takes. The
 extra build can cost more than reading the whole file for a short take.
 
 Only loaded chunks are verified. Run without the flag to check every chunk or
 to evaluate paths outside the requested interval, including whole-trajectory
-diagnostics. Internal sparse tracks cannot be uploaded or reused as a full take.
+diagnostics. Auto-framing and shadow bounds may change because they use only
+the retained poses. Internal sparse tracks cannot be uploaded or reused as a full take.
 
 ## Vertex replay (8.78+)
 
@@ -219,3 +224,92 @@ under `vertexCache`. Script resource accounting remains separate.
 
 Run `node scripts/experimental/verify-fabric.mjs dist/mulmo3d.mjs NEW_DIRECTORY`
 to exercise both backends, subject inspection and the offline viewer.
+
+## Import rigid motion from a local solver
+
+Export JSON with one fixed triangle mesh per body and one sample per tick.
+For example, save this as `take.json`.
+
+```json
+{
+  "version": 1,
+  "up": "+Z",
+  "fps": 2,
+  "bodies": [
+    {
+      "id": "1152921504606846976",
+      "vertices": [
+        [0, 0, 0],
+        [1, 0, 0],
+        [0, 0, 1]
+      ],
+      "faces": [[0, 1, 2]],
+      "poses": [null, [0, 0, 0, 0, 0, 0, 1], [1, 0, 0, 0, 0, 0, 1]]
+    }
+  ]
+}
+```
+
+```sh
+mulmo3d rigid-import take.json -o pieces.shape
+mulmo3d render pieces.shape --times 0,0.5,1,0.5 -o frames
+```
+
+Append the generated blocks to a scene with a camera and lights. Body
+names are `piece-<id>`. Supply unique text IDs of 1–64 ASCII letters,
+digits, hyphens or underscores to preserve large integers. Vertices are
+body-local XYZ positions. Faces use zero-based indices. A sample is either
+`null` for hidden or seven numbers for world XYZ followed by quaternion
+XYZW. Tick zero starts at zero seconds. All tracks have equal length and
+at least one visible pose. The converter maps +Z up to (X,Z,−Y) for
+vertices, positions and quaternion vector parts. Use +Y for data already
+converted to Y up. Rotations use unwrapped Euler keys with linear interpolation
+between ticks. Increase the sample rate for fast rotation.
+
+The CLI accepts 1–240 fps, 2–512 frames, up to 512 bodies and 100,000
+body samples including hidden ticks. The JSON limit is 20 MiB and the
+combined binary geometry limit is 16 MiB. Normal scene limits still apply.
+The CLI checks the generated scene before writing a new file. This local
+conversion omits solver state, materials and UVs. It does not read GLB
+or a solver's native checkpoints.
+
+### Reuse rigid geometry (8.88.0)
+
+For repeated pieces, put local geometry in a top-level `meshes` dictionary.
+Use a `mesh` key on each instance and keep its own ID and pose track.
+
+```json
+{
+  "version": 1,
+  "up": "+Y",
+  "fps": 2,
+  "meshes": {
+    "tile": {
+      "vertices": [
+        [0, 0, 0],
+        [1, 0, 0],
+        [0, 1, 0]
+      ],
+      "faces": [[0, 1, 2]]
+    }
+  },
+  "bodies": [
+    {
+      "id": "A",
+      "mesh": "tile",
+      "poses": [
+        [0, 0, 0, 0, 0, 0, 1],
+        [1, 0, 0, 0, 0, 0, 1]
+      ]
+    },
+    { "id": "B", "mesh": "tile", "poses": [null, [0, 1, 0, 0, 0, 0, 1]] }
+  ]
+}
+```
+
+Mesh keys follow the body ID character and length rules. Each body selects
+either a local key or its own vertices and faces. Both forms can appear in
+one take. The CLI emits one local `define` per referenced key, named
+`RigidMesh0`, `RigidMesh1` and so on in first-use order. Keep those names
+free in the destination scene. The 16 MiB geometry budget counts every
+instance after expansion. The dictionary only reduces file size.

@@ -95,3 +95,53 @@ it("refuses empty scenes, truncated, extended, corrupted and unrecognised bundle
     );
   assert.ok(maps(root).every((t) => !t.image.data));
 });
+
+it("installs embedded pixels lazily, falling back on stale or corrupted caches", async () => {
+  const { deflateRawSync } = await import("node:zlib");
+  const { impostorSources } = await import("../src/shapescript/impostor");
+  const { prepareImpostorCache } =
+    await import("../src/shapescript/impostorCache");
+  const cache = bakeImpostorBundle(build());
+  const packed = deflateRawSync(cache).toString("base64");
+  for (const [payload, edit] of [
+    [packed, false],
+    [packed, true],
+    ["AAAA", false],
+  ] as const) {
+    const prototype = edit ? block.replace(".28", ".31") : block;
+    const root = build(
+      prototype.replace("impostor {", 'impostor {\n atlas "' + payload + '"'),
+    );
+    let baked = 0,
+      loads = 0;
+    root.traverse((n) => {
+      if (!(n instanceof T.Mesh)) return;
+      const entry = impostorSources.get(n.material);
+      if (!entry) return;
+      assert.ok(entry.embedded);
+      assert.equal(entry.ready(), false);
+      entry.onBake = () => baked++;
+    });
+    await prepareImpostorCache(root, {
+      load: async () => {
+        loads++;
+        return [];
+      },
+      save: async () => {},
+    });
+    assert.equal(loads, 0);
+    assert.deepEqual(
+      bakeImpostorBundle(root),
+      edit ? bakeImpostorBundle(build(prototype)) : cache,
+    );
+    assert.equal(baked, edit || payload !== packed ? 1 : 0);
+  }
+  assert.throws(
+    () => build(block.replace("impostor {", 'impostor {\n atlas "####"')),
+    /atlas/,
+  );
+});
+
+it("keeps a model named atlas usable inside impostor", () => {
+  build("define atlas { cube {} }\nimpostor {\n atlas {}\n}");
+});

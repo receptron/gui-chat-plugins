@@ -75,6 +75,7 @@ it("counts top-origin tile coverage and requires uncovered pixels as evidence of
     pixels: 0,
     boundsPx: null,
     visibility: "occluded",
+    occlusionSample: { frontId: "front", x: 0, y: 1 },
   });
   assert.equal(samples.get("unknown")?.visibility, "inconclusive");
   f.check();

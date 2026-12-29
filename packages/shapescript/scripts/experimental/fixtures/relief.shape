@@ -1,0 +1,37 @@
+background .02 .04 .1
+camera {
+ position 0 .3 4
+ target 0 0 0
+ fov .16
+}
+light { color 1 1 1 .65 }
+light {
+ orientation 0 .25 .2
+ color 1 .93 .8 2
+}
+export define Stone material {
+ color .46 .24 .13
+ displacement .12
+ glsl "vec4 shade(vec3 p, vec3 n, vec3 base) {
+  return vec4(base,.025*sin(18.0*p.x));
+ }"
+}
+export define Coat material {
+ coverageMode mask
+ displacement .12
+ params .08 9 0 0
+ glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+  float a = smoothstep(-.5,.5,sin(params.y*p.y+time));
+  return Surface(vec3(.05,.45,.21),params.x,vec3(0.0),.65,.0,a);
+ }"
+}
+animate {
+ key 0 position 0 0 0
+ key 2 position 0 0 0
+ sphere {
+  size 1.6 1.1 1
+  detail 64
+  material Stone
+  overlay Coat
+ }
+}

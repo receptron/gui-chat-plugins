@@ -56,7 +56,16 @@ export async function withWebGPU(job, use, warn) {
         added.push(name);
       }
     }
-    stage = await openStage({ built, width, height, device });
+    const particleCompute = process.env.MULMO3D_PARTICLE_COMPUTE === "1";
+    stage = await openStage({ built, width, height, device, particleCompute });
+    if (particleCompute && stage.particles?.blocks)
+      warn(
+        "WebGPU particle compute: " +
+          stage.particles.computeBlocks +
+          " / " +
+          stage.particles.blocks +
+          " blocks\n",
+      );
     if (stage.waterCount && isFallbackAdapter)
       warn(
         "WebGPU preview: check water reflections against --backend webgl when running software Vulkan under CPU emulation.\n",

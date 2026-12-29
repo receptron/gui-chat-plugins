@@ -111,7 +111,7 @@ export async function prepareImpostorCache(
     )
       return;
     const entry = impostorSources.get(node.material);
-    if (!entry || entry.ready()) return;
+    if (!entry || entry.embedded || entry.ready()) return;
     seen.add(node.material);
     const { source, center, radius, resolution, views } = entry;
     const key = [resolution, views, fingerprint(source, center, radius)].join(

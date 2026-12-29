@@ -187,6 +187,7 @@ export function nature(
           rain,
           optics,
           simulation?.field.waves,
+          speed,
         )
       : sheet(width, height, tint, opacity, amplitude);
   if (simulation)

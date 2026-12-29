@@ -1,3 +1,5 @@
+import { rigidImport } from "./rigidImport";
+import { evidencePage } from "./evidencePage";
 import { tileDiff } from "./tileDiff";
 import { readVertexCache, vertexPack } from "./vertexPack";
 import { createVertexCache } from "./vertexCache";
@@ -22,6 +24,7 @@ import { runWorld } from "./world";
 //
 // Built by scripts/build-cli.mjs into the one file dist/mulmo3d.mjs.
 
+import { frameEvidence } from "./frameEvidence";
 import { runField } from "./field";
 import { reframe } from "./reframe";
 import { production } from "./production";
@@ -29,6 +32,7 @@ import { optimize } from "./optimize";
 import { checkShot } from "./shotEvidence";
 import { gi } from "./gi";
 import { material } from "./material";
+import { DEFAULT_BALL_DENSITY, waterProbe } from "./buoyancy";
 import { bakeMotion } from "./bakeMotion";
 import {
   bakeTimes,
@@ -61,7 +65,8 @@ import { pathToFileURL } from "node:url";
 import { fontDirectoryLoader, type FontFaces } from "../render/fonts";
 import { bakeImpostorBundle } from "../shapescript/impostorBundle";
 import { disposeObject3D } from "../shapescript/dispose";
-import { bindGeometry } from "../shapescript/parser";
+import { deflateRawSync } from "node:zlib";
+import { bindGeometry, embedAtlasSource } from "../shapescript/parser";
 import {
   geometryLiteral,
   MAX_GEOMETRY_BYTES,
@@ -512,11 +517,33 @@ async function bakePhysics(
     await refuseExisting(previewPath, options.preview);
   }
   let input: RigidScene | undefined;
-  sceneOf(scene.script, scene.fonts, scene.textures, scene.terrain, (body) => {
-    input = body;
-    return { paths: [], impacts: [], dropped: 0 };
-  });
+  let startTime = 0;
+  const model = buildScene(
+    scene.script,
+    scene.fonts,
+    undefined,
+    scene.textures,
+    scene.terrain,
+    false,
+    (body, start) => {
+      startTime = start ?? 0;
+      input = body;
+      return { paths: [], impacts: [], dropped: 0 };
+    },
+  );
+  let swell;
+  try {
+    if (options.engine === "buoyancy") swell = waterProbe(model, startTime);
+  } finally {
+    disposeObject3D(model);
+  }
   if (!input) throw new CliError("Expected a physics block");
+  if (options.ballDensity !== undefined && !input.balls.length)
+    throw new CliError("--ball-density needs at least one ball");
+  const density =
+    options.engine === "buoyancy" && input.balls.length
+      ? (options.ballDensity ?? DEFAULT_BALL_DENSITY)
+      : undefined;
   const times = bakeTimes(input, options.fps);
   const report = (bytes: Uint8Array, engine?: string, bodies?: number) => {
     const manifest = {
@@ -524,6 +551,8 @@ async function bakePhysics(
       kind: engine ? "physics" : "inputs",
       version: 1,
       engine,
+      ballDensityKgPerM3: density,
+      waterFlow: options.waterFlow,
       preview: options.preview,
       units: { length: "m", time: "s", up: "Y", rotation: "xyzw" },
       fps: options.fps,
@@ -555,7 +584,15 @@ async function bakePhysics(
     return 0;
   }
   const engine = options.engine ?? "physika";
-  const paths = await bakeMotion(input, engine, options.fps, times);
+  const paths = await bakeMotion(
+    input,
+    engine,
+    options.fps,
+    times,
+    swell,
+    density,
+    options.waterFlow,
+  );
   const physicsBake = encodePhysicsBake(input, paths, options.fps);
   const bytes = new TextEncoder().encode(physicsBake);
   await writeNew(out, shown, bytes);
@@ -632,6 +669,24 @@ async function render(
     const { png, depth } = await viewsOf(views).pass(time, pass, depthRange);
     return { png, note: depth ? `\tdepth ${depth[0]}..${depth[1]}` : "" };
   };
+  const compareEvidence = frameEvidence();
+  const preview = options.preview ? evidencePage() : undefined;
+  if (options.preview) {
+    const target = path.resolve(deps.cwd, options.preview);
+    if (target === out) throw new CliError("Choose a separate --preview file");
+    await refuseExisting(target, options.preview);
+  }
+  const finish = async () => {
+    if (preview && options.preview) {
+      await writeNew(
+        path.resolve(deps.cwd, options.preview),
+        options.preview,
+        preview.html(),
+      );
+      deps.stdout(options.preview + "\n");
+    }
+    return 0;
+  };
   const sidecar = (file: string) => file.slice(0, -4) + ".json";
   const preflight = async (file: string, label: string) => {
     await refuseExisting(file, label);
@@ -649,13 +704,17 @@ async function render(
       : undefined;
     await writeNew(file, label, png);
     if (inspection) {
+      const image = path.basename(label);
+      const pngSha256 = createHash("sha256").update(png).digest("hex");
       const record = {
         version: 1,
-        image: path.basename(label),
+        image,
         requestedTime: time,
-        pngSha256: createHash("sha256").update(png).digest("hex"),
+        pngSha256,
+        ...compareEvidence(inspection, time, image, pngSha256),
         ...inspection,
       };
+      preview?.add(record, png);
       await writeNew(
         sidecar(file),
         sidecar(label),
@@ -673,7 +732,7 @@ async function render(
       ({ note } = frame);
     });
     deps.stdout(`${shown}${note}\n`);
-    return 0;
+    return finish();
   }
   const { times } = options;
   const files = times.map(
@@ -697,7 +756,7 @@ async function render(
       deps.stdout(`${path.join(shown, file)}\t${times[index]}${note}\n`);
     }
   });
-  return 0;
+  return finish();
 }
 
 function viewsOf(views: FrameViews | undefined): FrameViews {
@@ -1522,7 +1581,38 @@ async function impostor(
     scene.terrain,
   );
   try {
-    await writeNew(out, shown, bakeImpostorBundle(root));
+    const bytes = bakeImpostorBundle(root);
+    if (options.embedAtlas) {
+      if (
+        new DataView(
+          bytes.buffer,
+          bytes.byteOffset,
+          bytes.byteLength,
+        ).getUint32(8, true) !== 1
+      )
+        throw new CliError("Embed one enabled prototype called once");
+      if (scene.parts?.length)
+        throw new CliError(
+          "Embed a self-contained local prototype before importing it",
+        );
+      const packed = embedAtlasSource(
+        scene.source,
+        deflateRawSync(bytes).toString("base64"),
+      );
+      if (Buffer.byteLength(packed) > 200000)
+        throw new CliError(
+          "Embedded source exceeds 200000 bytes. Reduce views or resolution, or use impostor bake.",
+        );
+      const check = buildScene(
+        packed,
+        scene.fonts,
+        undefined,
+        scene.textures,
+        scene.terrain,
+      );
+      disposeObject3D(check);
+      await writeNew(out, shown, Buffer.from(packed));
+    } else await writeNew(out, shown, bytes);
     deps.stdout(shown + "\n");
     return 0;
   } finally {
@@ -1572,6 +1662,10 @@ export async function run(
   try {
     const [word] = argv;
     if (!argv.includes("--help") && !argv.includes("-h")) {
+      if (word === "rigid-import") {
+        deps.stdout((await rigidImport(argv, deps.cwd)) + "\n");
+        return 0;
+      }
       if (word === "vertex-pack" || word === "tile-diff") {
         const result = await (word === "vertex-pack" ? vertexPack : tileDiff)(
           argv,
@@ -1699,17 +1793,25 @@ export async function run(
         },
       );
       if (offset === undefined) throw new CliError("Expected a physics block");
-      const times = parsed.times ?? [parsed.time ?? 0];
-      const movie = parsed.command === "movie";
-      const from = (movie ? parsed.start : Math.min(...times)) - offset;
-      const to =
-        (movie ? (parsed.end ?? Infinity) : Math.max(...times)) - offset;
+      const start = offset;
+      const shutter = (info.postprocess?.motionBlur ?? 0) / 24;
+      const intervals =
+        parsed.command === "movie"
+          ? [
+              {
+                from: parsed.start - start - shutter,
+                to: (parsed.end ?? Infinity) - start,
+              },
+            ]
+          : (parsed.times ?? [parsed.time ?? 0]).map((time) => ({
+              from: time - start - shutter,
+              to: time - start,
+            }));
       scene.physicsWindow = true;
       scene.physicsBake = await unpackPhysics(
         path.resolve(deps.cwd, parsed.physics),
         {
-          from: from - (info.postprocess?.motionBlur ? 1 / 24 : 0),
-          to,
+          intervals,
           report: (loaded, total, bytes) =>
             deps.stderr(
               "physics window: " +

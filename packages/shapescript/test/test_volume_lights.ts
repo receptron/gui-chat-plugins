@@ -67,3 +67,30 @@ it("samples two visible point lights in world space per pose", () => {
   update(scene, camera);
   assert.equal(uniforms.localCount.value, 0);
 });
+
+it("advects only opt-in built-in plumes with upward flow", () => {
+  for (const kind of ["smoke", "steam"]) {
+    const still = volume(kind, "advection 0");
+    assert.deepEqual(still, volume(kind, ""));
+    assert.doesNotMatch(traceShader([still]), /uniform float advection/);
+    const moving = volume(kind, "advection .7\n lift 1\n wind .1 -.2 0");
+    assert.equal(moving.advection, 0.7);
+    assert.match(traceShader([still, moving]), /uniform float advection1/);
+    assert.throws(
+      () => volume(kind, "advection 1\n lift .25\n wind 0 -.25 0"),
+      /positive lift/,
+    );
+    assert.throws(
+      () =>
+        volume(
+          kind,
+          'advection 1\n glsl "float densityAt(vec3 p, vec4 params, float time) { return 1.0; }"',
+        ),
+      /without glsl/,
+    );
+  }
+  for (const kind of ["fog", "cumulus"])
+    assert.throws(() => volume(kind, "advection 1"), /advection/);
+  for (const strength of [-0.1, 1.1])
+    assert.throws(() => volume("steam", "advection " + strength), /advection/);
+});

@@ -43,11 +43,18 @@ export function terrainEdges(
 ) {
   const blocked = Array<number>(w.cells.length).fill(0);
   let budget = 1000000;
-  function clear(i: number, j: number, dx: number, dz: number) {
+  function clear(i: number, j: number, dx: number, dz: number, deck?: number) {
     const x = originX + (i % w.w) * w.cell,
       z = originZ + Math.floor(i / w.w) * w.cell;
-    const bridge = w.cells[i] === "=" || w.cells[j] === "=";
-    const cuts = [0, 1];
+    if (
+      deck !== undefined &&
+      ((!w.decks?.[i] && s.surface(x, z) === 9) ||
+        (!w.decks?.[j] && s.surface(x + dx, z + dz) === 9))
+    )
+      throw Error("Overpass requires dry survey banks");
+    const bridge =
+      deck !== undefined || w.cells[i] === "=" || w.cells[j] === "=";
+    const cuts = deck === undefined ? [0, 1] : [0, 0.5, 1];
     if (!bridge) crossings(cuts, s.grid.surface, x, z, dx, dz, true);
     crossings(cuts, s.grid.height, x, z, dx, dz, false);
     budget -= cuts.length;
@@ -79,15 +86,38 @@ export function terrainEdges(
         lo = Math.min(lo, extreme);
         hi = Math.max(hi, extreme);
       }
-      if (hi - lo > w.step + 1e-9) return false;
+      if (deck === undefined) {
+        if (hi - lo > w.step + 1e-9) return false;
+      } else {
+        // The slab starts halfway to the first elevated cell. The bank
+        // can meet the walking surface, but must stay below the slab
+        // throughout its footprint. Keep extrema local to this patch.
+        const slab = w.decks?.[mid < 0.5 ? i : j];
+        if (hi > deck - (slab ? 0.2 : 0) + 1e-9)
+          throw Error("Overpass intersects terrain");
+        lo = hi = last;
+      }
       first = last;
       start = end;
     }
     return true;
   }
   function edge(i: number, j: number, dir: number) {
+    const a = w.decks?.[i],
+      b = w.decks?.[j];
+    const dx = dir === 1 ? w.cell : 0,
+      dz = dir === 2 ? w.cell : 0;
+    const n = w.cells.length;
+    const deck =
+      a?.next === (b ? n + j : j) ? a : b?.prev === i ? b : undefined;
+    if (deck) {
+      clear(i, j, dx, dz, deck.height);
+      // On an abutment the only connection along this edge is the deck.
+      // Between interior cells there may also be a road underneath.
+      if (!a || !b) return;
+    }
     if (/[X~]/.test(String(w.cells[i]) + w.cells[j])) return;
-    if (clear(i, j, dir === 1 ? w.cell : 0, dir === 2 ? w.cell : 0)) return;
+    if (clear(i, j, dx, dz)) return;
     blocked[i] = (blocked[i] ?? 0) | (1 << dir);
     blocked[j] = (blocked[j] ?? 0) | (1 << ((dir + 2) % 4));
   }

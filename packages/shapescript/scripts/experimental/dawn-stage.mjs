@@ -1,3 +1,4 @@
+import { exposureAt } from "../../src/display/exposure";
 import { overlayInk } from "./overlay-port.mjs";
 import { setLodViewport } from "../../src/shapescript/screenLod";
 import { prepareProbes } from "./probe-port.mjs";
@@ -74,6 +75,7 @@ export async function openStage({
   device,
   canvas,
   windShelter = false,
+  particleCompute = false,
   streamRoot,
   updateTitles,
 }) {
@@ -174,7 +176,13 @@ export async function openStage({
     }[info.postprocess.tone];
     if (tone !== undefined) renderer.toneMapping = tone;
     renderer.toneMappingExposure = info.postprocess.exposure ?? 1;
-    bloom = portBloom(renderer, width, height, info.postprocess);
+    bloom = portBloom(
+      renderer,
+      width,
+      height,
+      info.postprocess,
+      !!updateTitles,
+    );
     if (info.postprocess.fog) {
       scene.fog = new THREE.FogExp2(
         new THREE.Color(...(info.postprocess.fogColor ?? [0.65, 0.75, 0.85])),
@@ -187,6 +195,7 @@ export async function openStage({
       "samples",
       "tone",
       "exposure",
+      "exposureKeys",
       "ao",
       "bounce",
       "reach",
@@ -262,7 +271,14 @@ export async function openStage({
   // the first sift. A block it cannot draw as written stays, and is said.
   const particles =
     process.env.PARTICLE_PORT === "1"
-      ? portParticles(scene, { draftOf: glowDraftOf })
+      ? portParticles(scene, {
+          draftOf: glowDraftOf,
+          renderer:
+            particleCompute &&
+            device.limits.maxStorageBuffersPerShaderStage >= 4
+              ? renderer
+              : null,
+        })
       : null;
   for (const what of particles?.unsupported ?? [])
     gap(`particle port: not drawn: ${what}`);
@@ -307,11 +323,14 @@ export async function openStage({
       for (const one of [material].flat()) {
         if (one.isNodeMaterial) continue;
         try {
+          if (prepareWind(object, one, shelter)) {
+            shaders.prepare(one);
+            continue;
+          }
           if (
             prepareProbes(one) ||
             prepareSurvey(object, one, gap) ||
             prepareTurf(object, one, gap) ||
-            prepareWind(object, one, shelter) ||
             projectTexture(one) ||
             shaders.prepare(one) ||
             prepareNoise(one) ||
@@ -368,6 +387,8 @@ export async function openStage({
     const time = playback?.time ?? 0;
     shaders.seek(time);
     follow(time);
+    if (info.postprocess?.exposureKeys)
+      renderer.toneMappingExposure = exposureAt(info.postprocess, time);
     if (eye) {
       camera.position.copy(eye.position);
       camera.quaternion.copy(eye.quaternion);
@@ -391,6 +412,27 @@ export async function openStage({
   }
 
   return {
+    // The browser View opts into timing only around selected live frames.
+    // Offline Dawn renders never request or resolve timestamp queries.
+    timing:
+      canvas && device.features.has("timestamp-query")
+        ? {
+            track(enabled) {
+              renderer.backend.trackTimestamp = enabled;
+            },
+            async resolve() {
+              const backend = renderer.backend;
+              const pending = ["render", "compute"].filter(
+                (type) =>
+                  backend.timestampQueryPool[type]?.currentQueryIndex > 0,
+              );
+              const durations = await Promise.all(
+                pending.map((type) => renderer.resolveTimestampsAsync(type)),
+              );
+              return durations.reduce((sum, ms) => sum + ms, 0);
+            },
+          }
+        : undefined,
     /** Of opening: three's renderer, then the lights and their maps. */
     took: { renderer: started - began, lights: staged - started },
     waterCount: sea?.count ?? 0,
@@ -406,7 +448,11 @@ export async function openStage({
     samples: renderer.samples,
     /** What PARTICLE_PORT=1 took over: null without it. */
     particles: particles
-      ? { blocks: particles.blocks, particles: particles.particles }
+      ? {
+          blocks: particles.blocks,
+          particles: particles.particles,
+          computeBlocks: particles.computeBlocks,
+        }
       : null,
     fallbackReason: () => missing,
     gaps: () =>
@@ -432,7 +478,7 @@ export async function openStage({
         renderer.setSize(w, h, false);
         if (bloom) {
           bloom.dispose();
-          bloom = portBloom(renderer, w, h, info.postprocess);
+          bloom = portBloom(renderer, w, h, info.postprocess, !!updateTitles);
         }
       }
       if (lightingMode !== mode) {

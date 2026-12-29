@@ -565,7 +565,9 @@ export interface TransformNode {
   values: Vector3;
 }
 
+export type RuleKind = "scatter" | "motion" | "behavior";
 export interface DefineNode {
+  rule?: RuleKind;
   part?: "export" | "import";
   /** `define Frost shader { … }` (a part's may say `material`) or `define
    *  Borealis aurora { … }`: a value that reads nothing outside its braces.
@@ -1554,6 +1556,7 @@ export interface SwarmNode {
   separation?: AnimateLine;
   alignment?: AnimateLine;
   cohesion?: AnimateLine;
+  colliders?: { line: number; args: Expression[] }[];
   steer?: {
     line: number;
     mode: "guide" | "flee" | "avoid";
@@ -1652,7 +1655,9 @@ export interface TextNode {
 }
 
 export interface LodNode {
-  impostor?: Partial<Record<"pixels" | "resolution" | "views", Expression>>;
+  impostor?: Partial<
+    Record<"pixels" | "resolution" | "views" | "atlas", Expression>
+  >;
   pixels?: boolean;
   type: "lod";
   line: number;
@@ -1912,6 +1917,7 @@ export interface VolumeSpec {
   scattering: number;
   anisotropy: number;
   localLights?: number;
+  advection?: number;
   shear: number;
   lift: number;
   swirl: number;

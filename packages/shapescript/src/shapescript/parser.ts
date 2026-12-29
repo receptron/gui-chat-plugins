@@ -1,3 +1,4 @@
+import { validateRule } from "./rule";
 import { decodeGeometry } from "./binaryGeometry";
 import {
   Token,
@@ -9,6 +10,7 @@ import {
   IfNode,
   SwitchNode,
   DefineNode,
+  RuleKind,
   OptionNode,
   ExtrudeNode,
   DetailNode,
@@ -1051,6 +1053,7 @@ const SWARM_LINES = [
   "alignment",
   "cohesion",
   "steer",
+  "collider",
   "tail",
 ] as const;
 
@@ -1113,6 +1116,7 @@ export class Parser {
   private callable = new Set<string>(BUILT_IN_FUNCTION_NAMES);
   /** Custom block names, so a user-defined `light` is still invoked rather
    *  than skipped as the upstream light source. */
+  private rules = new Map<string, ScatterNode | SwarmNode | AnimateNode>();
   private partNames = new Set<string>();
   /** `define Name particles glow { … }`, `… water { … }`, `… clouds { … }`
    *  in scope, each expanded where `particles Name { … }` (or `water`,
@@ -2292,6 +2296,8 @@ export class Parser {
     const shaders = this.shaders;
     this.shaders = new Map(shaders);
     const callable = this.callable;
+    const rules = this.rules;
+    this.rules = new Map(rules);
     const partNames = this.partNames;
     this.partNames = new Set(partNames);
     const blocks = this.blocks;
@@ -2309,6 +2315,7 @@ export class Parser {
       this.effects = effects;
       this.callable = callable;
       this.shaders = shaders;
+      this.rules = rules;
       this.partNames = partNames;
       this.blocks = blocks;
       this.blockOptions = blockOptions;
@@ -2837,6 +2844,44 @@ export class Parser {
     // a part may say `material {`, which elsewhere stays the plain value.
     const word = this.current();
     const braced = this.peek().type === TokenType.LBRACE;
+    if (
+      part &&
+      braced &&
+      word.type !== TokenType.STRING &&
+      ["scatter", "motion", "behavior"].includes(String(word.value))
+    ) {
+      const rule = word.value as RuleKind;
+      if (
+        this.isTaken(name) ||
+        nameToken.type !== TokenType.IDENTIFIER ||
+        name === "Boids"
+      )
+        throw new ParseError(
+          "A rule needs a unique name other than Boids",
+          nameToken.line,
+          nameToken.column,
+        );
+      const node = this.scoped(() => {
+        this.rules.clear();
+        this.blocks.clear();
+        this.values.clear();
+        this.callable = new Set(BUILT_IN_FUNCTION_NAMES);
+        if (rule === "scatter") return this.parseScatter(true);
+        if (rule === "behavior") return this.parseSwarm(true);
+        return this.parseAnimate(true);
+      });
+      try {
+        validateRule(node);
+      } catch (e) {
+        throw new ParseError(
+          String(e instanceof Error ? e.message : e),
+          word.line,
+          word.column,
+        );
+      }
+      this.rules.set(name, node);
+      return { type: "define", name, part, rule };
+    }
     const shader =
       braced &&
       (this.isWord(word, "shader") ||
@@ -2880,6 +2925,7 @@ export class Parser {
       this.scoped(() => {
         this.shaders.clear();
         this.partNames = new Set();
+        this.rules.clear();
         this.blocks = new Set();
         this.values = new Set();
         this.callable = new Set(BUILT_IN_FUNCTION_NAMES);
@@ -3006,6 +3052,7 @@ export class Parser {
         if (part) {
           this.shaders.clear();
           this.partNames = new Set();
+          this.rules.clear();
           this.effects = new Map();
           this.blocks = new Set();
           this.values = new Set();
@@ -3129,6 +3176,7 @@ export class Parser {
     this.scoped(() => {
       this.shaders.clear();
       this.partNames = new Set();
+      this.rules.clear();
       this.blocks = new Set();
       this.values = new Set();
       this.callable = new Set(BUILT_IN_FUNCTION_NAMES);
@@ -5240,10 +5288,16 @@ export class Parser {
     const impostor: NonNullable<LodNode["impostor"]> = {};
     while (true) {
       const token = this.current();
-      const name = (["pixels", "resolution", "views"] as const).find((n) =>
-        this.isWord(token, n),
+      const name = (["pixels", "resolution", "views", "atlas"] as const).find(
+        (n) => this.isWord(token, n),
       );
       if (!name) break;
+      // An existing model named atlas can still be the prototype.
+      if (
+        name === "atlas" &&
+        this.tokens[this.pos + 1]?.type !== TokenType.STRING
+      )
+        break;
       if (impostor[name])
         throw new ParseError(
           "Duplicate impostor " + name,
@@ -6105,7 +6159,8 @@ export class Parser {
    *  builds what is scattered over; `position` and `orientation` place the
    *  result; every other line is a statement as in a `group`, and together
    *  they build what is copied. */
-  private parseScatter(): ScatterNode {
+  private parseScatter(template = false): ScatterNode {
+    let pattern: ScatterNode | undefined;
     const { line } = this.advance(); // consume 'scatter'
     this.expect(TokenType.LBRACE);
     this.skipNewlines();
@@ -6139,6 +6194,45 @@ export class Parser {
       });
     statements(node.children, () => {
       const token = this.current();
+      if (
+        template &&
+        ![
+          "count",
+          "density",
+          "seed",
+          "spacing",
+          "turn",
+          "size",
+          "align",
+          "altitude",
+          "slope",
+        ].includes(this.lineWord(token) ?? "")
+      )
+        throw new ParseError(
+          "A scatter rule contains only placement settings",
+          token.line,
+          token.column,
+        );
+      if (
+        !template &&
+        this.isWord(token, "pattern") &&
+        this.peek().type === TokenType.IDENTIFIER &&
+        !this.isTaken("pattern")
+      ) {
+        once(token, !!pattern, "pattern");
+        this.advance();
+        const alias = this.advance();
+        const rule = this.rules.get(String(alias.value));
+        if (rule?.type !== "scatter")
+          throw new ParseError(
+            "Expected a scatter rule",
+            alias.line,
+            alias.column,
+          );
+        pattern = rule;
+        this.expectEndOfStatement();
+        return true;
+      }
       if (
         this.isWord(token, "surface") &&
         this.peek().type === TokenType.LBRACE
@@ -6214,6 +6308,14 @@ export class Parser {
       return true;
     });
     this.expect(TokenType.RBRACE);
+    if (pattern) {
+      const defaults: ScatterNode = { ...pattern };
+      if (node.count || node.density) {
+        delete defaults.count;
+        delete defaults.density;
+      }
+      return { ...defaults, ...node };
+    }
     return node;
   }
 
@@ -6228,7 +6330,7 @@ export class Parser {
    *  `position`, `orientation` and `size` place the block where no key does;
    *  every other line is a statement as in a `group`, and together they build
    *  what the block carries. */
-  private parseAnimate(): AnimateNode {
+  private parseAnimate(template = false): AnimateNode {
     const { line } = this.advance(); // consume 'animate'
     const node: AnimateNode = {
       type: "animate",
@@ -6237,7 +6339,7 @@ export class Parser {
       properties: {},
       children: [],
     };
-    this.parseAnimateBody(node, "animate");
+    this.parseAnimateBody(node, "animate", template);
     return node;
   }
 
@@ -6246,7 +6348,9 @@ export class Parser {
   private parseAnimateBody(
     node: AnimateLines,
     block: "animate" | "bone",
+    template = false,
   ): void {
+    let applied = false;
     this.expect(TokenType.LBRACE);
     this.skipNewlines();
     this.scoped(() => {
@@ -6255,7 +6359,55 @@ export class Parser {
         this.current().type !== TokenType.EOF
       ) {
         const token = this.current();
-        if (this.isWord(token, "key")) {
+        const timeline =
+          this.isWord(token, "key") ||
+          this.isAnimateLine(token, "motion") ||
+          this.isAnimateLine(token, "duration") ||
+          this.isAnimateLine(token, "steps") ||
+          this.isWord(token, "ease");
+        if (template && !timeline)
+          throw new ParseError(
+            "A motion rule contains only animation lines",
+            token.line,
+            token.column,
+          );
+        if (applied && timeline)
+          throw new ParseError(
+            "Use a single motion rule or inline animation lines",
+            token.line,
+            token.column,
+          );
+        if (
+          !template &&
+          this.isAnimateLine(token, "motion") &&
+          this.peek().type === TokenType.IDENTIFIER &&
+          this.rules.has(String(this.peek().value))
+        ) {
+          this.advance();
+          const alias = this.advance();
+          const rule = this.rules.get(String(alias.value));
+          if (
+            rule?.type !== "animate" ||
+            node.keys.length ||
+            node.motion ||
+            node.duration ||
+            node.steps ||
+            node.ease ||
+            (block === "bone" && rule.keys.some((k) => k.visible))
+          )
+            throw new ParseError(
+              "Expected a single compatible motion rule",
+              alias.line,
+              alias.column,
+            );
+          node.keys = rule.keys.slice();
+          if (rule.motion) node.motion = { ...rule.motion };
+          if (rule.steps) node.steps = rule.steps;
+          if (rule.duration) node.duration = rule.duration;
+          if (rule.ease) node.ease = rule.ease;
+          applied = true;
+          this.expectEndOfStatement();
+        } else if (this.isWord(token, "key")) {
           node.keys.push(this.parseAnimateKey(block === "animate"));
           this.expectEndOfStatement();
         } else if (this.isAnimateLine(token, "motion")) {
@@ -7579,7 +7731,7 @@ export class Parser {
    *  on a line of its own. A statement of the script itself only: what a
    *  block, a loop or a condition holds is no place for one. What the values
    *  may be is the converter's to say. */
-  private parseSwarm(): SwarmNode {
+  private parseSwarm(template = false): SwarmNode {
     const word = this.advance(); // consume 'swarm'
     const refuse = (why: string, token: Token = word): ParseError =>
       new ParseError(why, token.line, token.column);
@@ -7589,14 +7741,14 @@ export class Parser {
       if (type === TokenType.LBRACE) depth++;
       else if (type === TokenType.RBRACE) depth--;
     }
-    if (depth !== 0)
+    if (!template && depth !== 0)
       throw refuse(
         "A `swarm` is a statement of the script itself: take it out of the block, loop or condition it is in",
       );
     const node: SwarmNode = {
       type: "swarm",
       line: word.line,
-      name: String(this.advance().value),
+      name: template ? "" : String(this.advance().value),
     };
     const lines = node as unknown as Record<string, unknown>;
     const onLine = (token: Token): boolean =>
@@ -7618,12 +7770,42 @@ export class Parser {
           `A \`swarm\` has the lines ${SWARM_LINES.map((each) => `\`${each}\``).join(", ")}${said === undefined ? "" : `, not \`${said}\``}`,
           token,
         );
+      if (
+        template &&
+        ![
+          "perception",
+          "spacing",
+          "separation",
+          "alignment",
+          "cohesion",
+          "steer",
+        ].includes(known)
+      )
+        throw refuse(
+          "A behavior rule contains Boids coefficients and steer lines only",
+          token,
+        );
       if (known !== "steer" && lines[known] !== undefined)
         throw refuse(`A \`swarm\` takes one \`${known}\``, token);
       this.advance();
       if (!onLine(token))
         throw refuse(`A \`swarm\`'s \`${known}\` needs its value`, token);
-      if (known === "steer") {
+      if (known === "collider") {
+        const args: Expression[] = [];
+        this.withValueList(true, () => {
+          while (onLine(token) && args.length < 8 && this.startsValue())
+            args.push(this.parseExpression());
+        });
+        if ((args.length !== 5 && args.length !== 8) || onLine(token))
+          throw refuse(
+            "collider expects x y z radius bounce [vx vy vz]",
+            token,
+          );
+        const list = (node.colliders ??= []);
+        if (list.length >= 8)
+          throw refuse("At most 8 collider lines per swarm", token);
+        list.push({ line: token.line, args });
+      } else if (known === "steer") {
         const mode = this.lineWord(this.advance());
         if (mode !== "guide" && mode !== "flee" && mode !== "avoid")
           throw refuse("Use steer guide, steer flee or steer avoid", token);
@@ -7718,6 +7900,21 @@ export class Parser {
       this.skipNewlines();
     }
     this.expect(TokenType.RBRACE);
+    if (node.behavior && node.behavior.name !== "Boids") {
+      const defaults = this.rules.get(node.behavior.name);
+      if (defaults) {
+        if (defaults.type !== "swarm") throw refuse("Expected a behavior rule");
+        const steer = [...(defaults.steer ?? []), ...(node.steer ?? [])];
+        if (steer.length > 8)
+          throw refuse("At most 8 steer lines including behavior defaults");
+        return {
+          ...defaults,
+          ...node,
+          behavior: { line: node.behavior.line, name: "Boids" },
+          ...(steer.length ? { steer } : {}),
+        };
+      }
+    }
     return node;
   }
 
@@ -8904,6 +9101,24 @@ function holdsUnsafeEffectLines(inner: Token[]): boolean {
   );
 }
 
+// Use token locations so comments, nested comments and string literals
+// cannot divert the insertion into an unrelated block.
+export function embedAtlasSource(source: string, encoded: string) {
+  const { tokens, at } = partTokens(source);
+  let pos: number | undefined;
+  for (const [i, t] of tokens.entries()) {
+    if (t.type === TokenType.STRING || t.value !== "impostor") continue;
+    const brace = tokens[i + 1];
+    if (brace?.type !== TokenType.LBRACE) continue;
+    if (pos !== undefined) throw Error("Embed one impostor block at a time");
+    pos = at(brace) + 1;
+  }
+  if (pos === undefined) throw Error("Expected a local impostor block");
+  return (
+    source.slice(0, pos) + '\n atlas "' + encoded + '"\n' + source.slice(pos)
+  );
+}
+
 function partTokens(source: string) {
   const tokens = new Lexer(source).tokenize();
   const offsets = [0];
@@ -8983,6 +9198,7 @@ export function partDirectives(
   const exports: {
     name: string;
     block: string;
+    rule?: RuleKind;
     shader?: "material" | "aurora" | EffectKind;
     /** `export define Tower generator { … }`. Its `block` is the braces
      *  alone, as a shape's is: it is imported as any block. */
@@ -9026,7 +9242,7 @@ export function partDirectives(
       // `shader {`, `material {`, `aurora {`, `water {`, `clouds {` or
       // `particles KIND {`: the block has its keyword.
       const word =
-        /^(shader|material|aurora|particles|water|surface|clouds|volume)$/.exec(
+        /^(shader|material|aurora|particles|water|surface|clouds|volume|scatter|motion|behavior)$/.exec(
           String(alias?.value),
         )?.[0];
       const kept = word === "particles" ? 5 : 4;
@@ -9055,14 +9271,17 @@ export function partDirectives(
             name: String(name.value),
             block: source.slice(at(opens), at(end) + 1),
             ...(generator ? { generator: true as const } : {}),
-            ...(typed
-              ? {
-                  shader:
-                    word === "shader" || word === "material"
-                      ? ("material" as const)
-                      : (word as "aurora" | EffectKind),
-                }
-              : {}),
+            ...(typed &&
+            (word === "scatter" || word === "motion" || word === "behavior")
+              ? { rule: word as RuleKind }
+              : typed
+                ? {
+                    shader:
+                      word === "shader" || word === "material"
+                        ? ("material" as const)
+                        : (word as "aurora" | EffectKind),
+                  }
+                : {}),
             ...(typed &&
             /^(particles|water|surface|clouds|volume)$/.test(word) &&
             holdsUnsafeEffectLines(tokens.slice(skip, j))

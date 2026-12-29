@@ -19,7 +19,7 @@ const groups: Record<string, Entry[]> = {
   Environment: [
     [
       "impostor",
-      "Mulmo3D 8.57.0+. Wrap an opaque static model in impostor. Use pixels for the projected bounding diameter below which an atlas replaces geometry. Resolution is per tile (16–256), views is the grid side (2–9), product at most 1024. Use inside scatter to share the atlas. No textured or animated source.",
+      "Mulmo3D 8.57.0+. Wrap an opaque static model in impostor. Use pixels for the projected bounding diameter below which an atlas replaces geometry. Resolution is per tile (16–256), views is the grid side (2–9), product at most 1024. Use inside scatter to share the atlas. No textured or animated source. In 8.85.0+ use the local CLI impostor embed part.shape -o packed.shape to include a precomputed atlas in a small shared part.",
       "遠景 森 林 植生 樹木 軽量化 森林 インポスター LOD billboard impostor trees scatter",
       "impostor {\n pixels 64\n resolution 96\n views 9\n tree {\n  type oak\n  height 5\n  seed 37\n }\n}",
     ],
@@ -68,14 +68,14 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "volume",
-      "Mulmo3D 8.51.0+. Bounded clouds, fog, steam or smoke with depth occlusion. In 8.58.0+ set localLights 1 in fog, steam or smoke for scattering from up to two point lights (strength 0–8, default 0). For clouds use sky and a volume with type cumulus, cumulonimbus, cirrus, lenticular, mammatus, stratocumulus, supercell or sea. The clouds keyword is for playback only. Use root-level loops to repeat volumes. Keep boxes tight since more than twelve overlapping volumes use approximate depth ordering. Choose quality low, medium, high or cinematic. Optional glsl takes one checked float densityAt(vec3 p, vec4 params, float time). p is relative to the volume center in scene units with wind * time subtracted. Set all four params together. From 8.53.0 also accept float densityAt(vec3 p, vec3 uvw, vec3 size, vec4 params, float time, float seed). uvw = p / size + .5. Try fbm(uvw * 4.0 + seed). Use six arguments and a cloud type for cached solar self-shadowing. Wind and direct time dependence can require cache updates. For static clouds set wind 0 0 0 and keep time out of the result. Publish as a shader and import with volume Alias { ... }.",
+      "Mulmo3D 8.51.0+. Bounded clouds, fog, steam or smoke with depth occlusion. In 8.88.0+ use advection 1 on built-in smoke or steam with positive lift plus vertical wind for a wind-bent plume. Set swirl .35 and noiseScale .5 for rolling detail. In 8.58.0+ set localLights 1 in fog, steam or smoke for scattering from up to two point lights (strength 0–8, default 0). For clouds use sky and a volume with type cumulus, cumulonimbus, cirrus, lenticular, mammatus, stratocumulus, supercell or sea. The clouds keyword is for playback only. Use root-level loops to repeat volumes. Keep boxes tight since more than twelve overlapping volumes use approximate depth ordering. Choose quality low, medium, high or cinematic. Optional glsl takes one checked float densityAt(vec3 p, vec4 params, float time). p is relative to the volume center in scene units with wind * time subtracted. Set all four params together. From 8.53.0 also accept float densityAt(vec3 p, vec3 uvw, vec3 size, vec4 params, float time, float seed). uvw = p / size + .5. Try fbm(uvw * 4.0 + seed). Use six arguments and a cloud type for cached solar self-shadowing. Wind and direct time dependence can require cache updates. For static clouds set wind 0 0 0 and keep time out of the result. Publish as a shader and import with volume Alias { ... }.",
       "雲 入道雲 筋雲 ウロコ雲 うろこ雲 cloud cumulus cirrus cirrocumulus 巻雲 積雲 積乱雲 雲海 層積雲 レンズ雲 乳房雲 スーパーセル cumulonimbus lenticular mammatus stratocumulus supercell clouds 体積レンダリング 朝霧 霧 煙 湯気 volumetric densityAt 自己遮蔽 noise3D worley3D fbm curlNoise ridgeNoise turbulence fog steam smoke mist",
       "sky { sun -.45 .35 -1 }\nvolume {\n type cumulus\n position 0 6 -14\n size 28 14 24\n seed 42\n}\nexport define MorningMist volume {\n type fog\n density .15\n falloff .8\n wind .2 0 0\n}\nvolume MorningMist {\n position 0 1 0\n size 20 4 20\n}\nsphere { position 0 .5 0 }",
     ],
     [
       "tree",
-      "Trees and forests. Mulmo3D 8.57.0+ supports age 0–1 (maturity), pruning 0–1, season spring, summer, autumn or winter. Oak and birch shed leaves in winter. Keep animated trees outside impostor. In 8.58.0+ leafPixels 3 thins distant foliage (0–64, default 0).",
-      "樹木 木 森 松 樹齢 leafPixels 間引き 剪定 紅葉 季節 age pruning season autumn trees forest oak pine kiawe キアヴェ",
+      "Trees and forests. Mulmo3D 8.57.0+ supports age 0–1 (maturity), pruning 0–1, season spring, summer, autumn or winter. Oak and birch shed leaves in winter. Keep animated trees outside impostor. In 8.58.0+ leafPixels 3 thins distant foliage (0–64, default 0). With positive leafPixels, leafFade 1 narrows leaves before removal in 8.84.0+. Use on prominent trees due to extra memory and draw calls.",
+      "樹木 木 森 松 樹齢 leafFade leafPixels 間引き 剪定 紅葉 季節 age pruning season autumn trees forest oak pine kiawe キアヴェ",
       "tree { type oak }",
     ],
     [
@@ -116,7 +116,7 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "scatter",
-      "Copies on a surface. From 8.48.0, replace count with density N for candidates per unit area across all faces. The count is rounded down before masks and minSpacing. Zero density gives no copies.",
+      "Copies on a surface. In 8.89+ publish placement defaults independently with export define Grove scatter { count 40 }, part.kind scatter. Use pattern Grove on its own line inside scatter and supply the surface and model. Caller settings override defaults. From 8.48.0, replace count with density N for candidates per unit area across all faces. The count is rounded down before masks and minSpacing. Zero density gives no copies.",
       "散布 分布 density 標高 傾斜 密度 Field. In 8.32+, accept takes a probability or boolean and scaleBy takes a positive factor. Both read site, elevation, slopeDegrees, siteNormal and siteId in the scatter block.",
       "scatter {\ncount 12\nsurface { sphere }\nsphere { size .1 }\n}",
     ],
@@ -136,13 +136,19 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "motion",
-      "Formula over time",
+      "Formula over time. In 8.89+ publish transform keys or timed sin/cos/abs formulas as part.kind motion with export define Rise motion { ... }. Use motion Rise alone on a line inside animate, with the model outside the rule.",
       "時間式",
       "animate {\nduration 3\nmotion position sin(time) 0 0\nsphere\n}",
     ],
     [
+      "behavior",
+      "8.89+ publish a Boids preset independently with part.kind behavior. Include perception, spacing, separation, alignment, cohesion or steer lines targeting coordinates. Assign it using behavior NAME inside swarm. Caller coefficients override defaults.",
+      "行動 群れ 規則 部品 公開 swarm flock steer behavior",
+      "export define Flock behavior { cohesion .9\n alignment 1.3 }\ndefine Dart { cube { size .05 } }\nswarm Flight { model Dart\n behavior Flock }",
+    ],
+    [
       "swarm",
-      'Mulmo3D 8.31.0+ moves copies of a static model (+X forward, +Y up) with built-in Boids. 8.59.0+ accepts up to eight steer lines inside swarm. Use steer guide X Y Z radius strength [vx vy vz], steer flee or steer avoid. Optional velocity in m/s. To steer relative to an earlier swarm, use its quoted name instead of XYZ, without velocity. Avoid is predictive steering and can still collide. Up to four top-level swarms, 500 members total and 20 seconds each. The spawn box sets initial positions only. Optional tail "tail" swings a named shape. Defaults: perception 1.2, spacing .35, separation 4, alignment 1.2, cohesion .8.',
+      'Mulmo3D 8.31.0+ moves copies of a static model (+X forward, +Y up) with built-in Boids. 8.59.0+ accepts up to eight steer lines inside swarm. Use steer guide X Y Z radius strength [vx vy vz], steer flee or steer avoid. Optional velocity in m/s. To steer relative to an earlier swarm, use its quoted name instead of XYZ, without velocity. Avoid is predictive steering and can still collide. In 8.85.0+ add up to eight collider X Y Z RADIUS BOUNCE lines for solid stationary spheres (bounce 0–1). In 8.86.0+ append VX VY VZ for a moving sphere with constant velocity at most maxSpeed. Up to four top-level swarms, 500 members total and 20 seconds each. The spawn box sets initial positions only. Optional tail "tail" swings a named shape. Defaults: perception 1.2, spacing .35, separation 4, alignment 1.2, cohesion .8.',
       "群れ 魚群 小魚 群泳 鳥 flock school fish boids neighbors steering",
       "define Dart {\ncube { size .2 .045 .05 }\n}\nswarm Flight {\nmodel Dart\ncount 80\nseed 42\nspawn box(4 4 4)\nduration 8\nbehavior Boids\n}",
     ],
@@ -230,8 +236,8 @@ const groups: Record<string, Entry[]> = {
     [
       "postprocess",
       "Exposure, tone mapping and film grade (look, vignette, grain, motionBlur)",
-      "露出 後処理 ポストプロセス ポストエフェクト tone exposure contrast saturation コントラスト 彩度",
-      "postprocess {\ntone aces\nexposure .9\ncontrast 1.1\nsaturation .9\n}\nsphere",
+      "露出 後処理 ポストプロセス ポストエフェクト tone exposure exposureKey 露出補正 contrast saturation コントラスト 彩度",
+      "postprocess {\ntone aces\nexposure .9\nexposureKey 2 .55\ncontrast 1.1\nsaturation .9\n}\nsphere",
     ],
     [
       "look",

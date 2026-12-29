@@ -1,7 +1,7 @@
 // Experiment: `particles glow` and `particles trail` of
 // `src/shapescript/glow.ts` as a node material, for three's WebGPURenderer
-// (the Dawn stage beside this file). Nothing in `src/` imports this and it is
-// not built, tested or published.
+// (the Dawn stage beside this file). An optional compute pass evaluates
+// the motion once per instance before projecting its four corners.
 //
 //   const particles = portParticles(scene, { draftOf: glowDraftOf });
 //   …
@@ -45,6 +45,7 @@ import {
   floor,
   fract,
   instanceIndex,
+  instancedArray,
   max,
   min,
   mix,
@@ -249,7 +250,7 @@ const SHARED = [
 ];
 
 /** One block: the mesh and material in place of `points`, or a throw. */
-function portBlock(points, draft) {
+function portBlock(points, draft, renderer) {
   const old = points.material;
   const from = old.uniforms;
   const count = points.geometry.getAttribute("position").count;
@@ -286,20 +287,48 @@ function portBlock(points, draft) {
   const terminal = read("terminal");
   const field = read("field");
 
-  const start = attribute("start", "vec3");
-  const push = attribute("push", "vec3");
   const tint = attribute("tint", "vec3");
-  const origin = attribute("origin", "vec3");
-  const birth = attribute("birth", "float");
   const diameter = attribute("pointDiameter", "float");
   const corner = attribute("position", "vec3").xy;
-
+  // Storage vec4s keep a 16-byte stride. Keep the engine's triples intact.
+  const buffers = [];
+  function input(name, fourth) {
+    if (!renderer) return attribute(name, "vec3");
+    const source = geometry.getAttribute(name);
+    const extra = fourth && geometry.getAttribute(fourth);
+    const node = instancedArray(count, "vec4").toReadOnly();
+    const packed = node.value;
+    geometry.setAttribute("storage_" + name, packed);
+    let last = -1,
+      other = -1;
+    buffers.push(() => {
+      if (source.version === last && extra?.version === other) return;
+      last = source.version;
+      other = extra?.version;
+      for (let j = 0; j < count; j++)
+        packed.setXYZW(
+          j,
+          source.getX(j),
+          source.getY(j),
+          source.getZ(j),
+          extra?.getX(j) ?? 0,
+        );
+      packed.needsUpdate = true;
+    });
+    const item = node.element(instanceIndex);
+    return fourth ? item : item.xyz;
+  }
+  const start = input("start");
+  const push = input("push");
+  const emitter = input("origin", "birth");
+  const origin = renderer ? emitter.xyz : emitter;
+  const birth = renderer ? emitter.w : attribute("birth", "float");
   // float age=time-birth; if(period>0.0)age=mod(age,period);
   const born = time.sub(birth);
   const age = select(period.greaterThan(0), mod(born, period), born).toVar(
     "age",
   );
-  const expired = age.lessThan(0).or(age.greaterThanEqual(life));
+
   // float i=float(gl_VertexID): a Points' vertex is this quad's instance.
   const i = float(instanceIndex);
 
@@ -337,10 +366,27 @@ function portBlock(points, draft) {
   );
   // p*=exp(clamp(-attraction*age,-20.,20.));
   p = p.mul(exp(clamp(attraction.negate().mul(age), -20, 20)));
+  // Store world-independent centre and age once, then use a normal
+  // instance attribute in every view. No CPU readback or vertex storage.
+  let position = centre.add(origin).add(p);
+  let elapsed = age;
+  let kernel;
+  if (renderer) {
+    const output = instancedArray(count, "vec4");
+    geometry.setAttribute("storage_result", output.value);
+    const result = vec4(position, age);
+    kernel = Fn(() => {
+      output.element(instanceIndex).assign(result);
+    })().compute(count);
+    const sample = output.toAttribute();
+    elapsed = sample.w;
+    position = sample.xyz;
+  }
+  const expired = elapsed.lessThan(0).or(elapsed.greaterThanEqual(life));
   // gl_Position=projectionMatrix*modelViewMatrix*vec4(centre+origin+p,1.);
   const clip = cameraProjectionMatrix
     .mul(modelViewMatrix)
-    .mul(vec4(centre.add(origin).add(p), 1))
+    .mul(vec4(position, 1))
     .toVar("clip");
   // float size=pointDiameter*viewportHeight*projectionMatrix[1][1]*0.5/max(gl_Position.w,0.00001);
   const size = diameter
@@ -360,7 +406,7 @@ function portBlock(points, draft) {
   // shade=vec4(tint,alpha*min(1.,size));
   const alpha = select(
     fade.greaterThan(0),
-    min(1, life.sub(age).div(fade.mul(life))),
+    min(1, life.sub(elapsed).div(fade.mul(life))),
     float(1),
   );
   const shade = varying(vec4(tint, alpha.mul(min(1, size))));
@@ -409,7 +455,7 @@ function portBlock(points, draft) {
   mesh.position.copy(points.position);
   mesh.quaternion.copy(points.quaternion);
   mesh.scale.copy(points.scale);
-  return { points, mesh, material, geometry, shared, count };
+  return { points, mesh, material, geometry, shared, count, buffers, kernel };
 }
 
 /**
@@ -422,7 +468,7 @@ function portBlock(points, draft) {
  * were ported), `unsupported` (a line for each block left as it was, with
  * why) and `dispose()`, which puts the engine's Points back.
  */
-export function portParticles(scene, { draftOf }) {
+export function portParticles(scene, { draftOf, renderer }) {
   const found = [];
   scene.traverse((object) => {
     if (isGlow(object) && object.parent) found.push(object);
@@ -439,7 +485,7 @@ export function portParticles(scene, { draftOf }) {
       continue;
     }
     try {
-      ported.push(portBlock(points, draft));
+      ported.push(portBlock(points, draft, renderer));
     } catch (error) {
       unsupported.push(`${where}: ${error.message}`);
     }
@@ -455,6 +501,9 @@ export function portParticles(scene, { draftOf }) {
     mesh.userData.portOf = points;
   }
 
+  const kernels = ported.flatMap((block) =>
+    block.kernel ? [block.kernel] : [],
+  );
   const update = () => {
     for (const { shared } of ported)
       for (const each of shared)
@@ -462,14 +511,20 @@ export function portParticles(scene, { draftOf }) {
           each.version = each.source.version;
           each.copy.needsUpdate = true;
         }
+    if (kernels.length) {
+      for (const { buffers } of ported) for (const sync of buffers) sync();
+      renderer.compute(kernels);
+    }
   };
   return Object.assign(update, {
+    computeBlocks: kernels.length,
     blocks: ported.length,
     particles: ported.reduce((sum, { count }) => sum + count, 0),
     meshes: ported.map(({ mesh }) => mesh),
     unsupported,
     /** The engine disposes its own Points, geometry and material. */
     dispose() {
+      for (const kernel of kernels) kernel.dispose();
       for (const { points, mesh, material, geometry } of ported) {
         const { parent } = mesh;
         if (parent) {

@@ -16,6 +16,7 @@ export type ImpostorSource = {
   views: number;
   ensure: () => Atlas;
   onBake?: () => void;
+  embedded?: () => void;
   ready: () => boolean;
   upload: (atlas: Atlas) => void;
 };
@@ -71,6 +72,10 @@ export class ImpostorBudget {
     };
     const ensure = () => {
       if (ready) return ready;
+      if (!Array.isArray(far.material)) {
+        impostorSources.get(far.material)?.embedded?.();
+        if (ready) return ready;
+      }
       const atlas = bakeImpostor(source, center, radius, resolution, views);
       upload(atlas);
       if (!Array.isArray(far.material))
