@@ -4932,6 +4932,14 @@ particles glow {
   emission and 0 for bursts). `vortex` rotates offsets about Y in radians per
   second. `attraction` contracts offsets exponentially per second, with negative
   values expanding them. These are visual effects without particle collisions.
+- `forceField 1 0 0 4 .7 2` adds a localized horizontal whirl to any particle
+  kind after other motion. Supply a fixed world centre X Y Z (each ±10000),
+  sphere radius (.001 to 10000), pull (±100 per second, negative repels)
+  and spin (±1000 rad/s about Y, positive turns +X toward +Z). At distance
+  d inside radius R, weight w = (1 − d²/R²)². At particle age t rotate by
+  spin × t × w and multiply horizontal offsets by 1 − w × q/(1 + |q|),
+  where q = pull × t. Outside the sphere nothing changes. This visual warp
+  needs no history, preserves height and stops at landing. Use one per block.
 - For glow and trail, `scale 0.01 0.06` varies the diameter between the two
   bounds (0.001 to 100). `brightness 0.1 2` varies the multiplier on the linear
   colour (0 to 64). One number fixes either field. The seed makes the ranges

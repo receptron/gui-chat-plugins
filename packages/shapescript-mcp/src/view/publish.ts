@@ -6,7 +6,7 @@ import type { FileBridge } from "./mapFile";
 export type Publication = {
   parts?: string[];
   shaderParts?: string[];
-  /** What each of `shaderParts` is ("material", "aurora", "particles",
+  /** What each of `shaderParts` is ("material", "aurora", "particles", "effect",
    *  "water", "surface", "clouds", "volume"). Absent from a server from before. */
   shaderTypes?: Record<string, string>;
   ruleTypes?: Record<string, string>;
@@ -277,6 +277,7 @@ export function publishDialog(
   const types = new Map([...Object.entries(info.shaderTypes ?? {}), ...rules]);
   const effects = new Map([
     ["material", tr("material", "マテリアル")],
+    ["effect", tr("compound effect", "複合エフェクト")],
     ["particles", tr("particles", "パーティクル")],
     ["surface", tr("optical surface", "光学面")],
     ["water", tr("water", "水面")],

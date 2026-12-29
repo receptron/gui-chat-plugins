@@ -2188,6 +2188,7 @@ export class Converter {
    *  bursts are put in seconds once the jingle's beat is known. */
   private readonly particleDrafts: {
     where: string;
+    delay: number;
     draft: Omit<ParticlesDraft, "bursts">;
     bursts: { time: number; unit?: "beat" | "bar"; line: number }[];
   }[] = [];
@@ -5824,6 +5825,11 @@ export class Converter {
     });
   }
 
+  private readonly compoundSettings = new WeakMap<
+    NonNullable<ParticlesNode["instance"]>,
+    { offset: number[]; delay: number }
+  >();
+
   /** A `particles` block, its numbers read where it is written: what it
    *  does not say is its kind's (`PARTICLE_DEFAULTS`). Its bursts are put in
    *  seconds at the end (`finishParticles`). */
@@ -5975,7 +5981,27 @@ export class Converter {
         else if (name === "count")
           draft.count = one(1, glow ? MAX_GLOW : MAX_PARTICLES, true);
         else if (name === "position") draft.position = three(10_000);
-        else if (name === "area") draft.area = three(10_000);
+        else if (name === "forcefield") {
+          const [x, y, z, radius, pull, spin, ...rest] = numbers();
+          if (
+            x === undefined ||
+            y === undefined ||
+            z === undefined ||
+            Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) > 10000 ||
+            radius === undefined ||
+            radius < 0.001 ||
+            radius > 10000 ||
+            pull === undefined ||
+            Math.abs(pull) > 100 ||
+            spin === undefined ||
+            Math.abs(spin) > 1000 ||
+            rest.length
+          )
+            throw said(
+              "needs x y z (±10000), radius .001..10000, pull ±100 and spin ±1000",
+            );
+          if (pull || spin) draft.forceField = { x, y, z, radius, pull, spin };
+        } else if (name === "area") draft.area = three(10_000);
         else if (name === "velocity") draft.velocity = three(1_000);
         else if (name === "wind") draft.wind = three(1_000);
         else if (name === "speed") draft.speed = one(0, 1_000);
@@ -5988,8 +6014,8 @@ export class Converter {
         else
           throw said(
             glow
-              ? "is not a glow or trail option. Use rate or burst and count, seed, position, emitter, radius, area, surface, follow, motion position, velocity, speed, gravity, wind, drag, vortex, attraction, life, scale, brightness, noise, fade, blend or color"
-              : "is not a line of it: it takes burst, count, seed, position, area, velocity, speed, gravity, wind, drag, spin, life, scale, floor and color",
+              ? "is not a glow or trail option. Use rate or burst and count, seed, position, emitter, radius, area, surface, follow, motion position, velocity, speed, gravity, wind, drag, vortex, attraction, forceField, life, scale, brightness, noise, fade, blend or color"
+              : "is not a line of it: it takes burst, count, seed, position, area, velocity, speed, gravity, wind, drag, spin, forceField, life, scale, floor and color",
           );
       }
     } catch (error) {
@@ -6029,7 +6055,53 @@ export class Converter {
     }
     if (colors.length > 0) draft.colors = colors;
     if (bursts.length === 0) bursts.push({ time: 0, line: node.line ?? 0 });
-    return { where, draft, bursts };
+    let delay = 0;
+    if (node.instance) {
+      let settings = this.compoundSettings.get(node.instance);
+      if (!settings) {
+        settings = { offset: [0, 0, 0], delay: 0 };
+        for (const line of node.instance) {
+          const values = line.values.flatMap((v) =>
+            this.evaluator.evaluate(v),
+          ) as number[];
+          const shift = line.name === "position";
+          if (
+            values.length !== (shift ? 3 : 1) ||
+            values.some(
+              (v) =>
+                !Number.isFinite(v) ||
+                (shift ? Math.abs(v) > 10000 : v < 0 || v > 100000),
+            )
+          )
+            throw refuse(
+              "invalid effect " + line.name + " at line " + line.line,
+            );
+          if (shift) settings.offset = values;
+          else settings.delay = values[0] ?? 0;
+        }
+        this.compoundSettings.set(node.instance, settings);
+      }
+      delay = settings.delay;
+      const offset = settings.offset;
+      const translate = (v: number, i: number) => {
+        const result = v + (offset[i] ?? 0);
+        if (Math.abs(result) > 10000)
+          throw refuse("translated position exceeds 10000");
+        return result;
+      };
+      draft.position = draft.position.map(
+        translate,
+      ) as ParticlesDraft["position"];
+      const field = draft.forceField;
+      if (field)
+        draft.forceField = {
+          ...field,
+          x: translate(field.x, 0),
+          y: translate(field.y, 1),
+          z: translate(field.z, 2),
+        };
+    }
+    return { where, draft, bursts, delay };
   }
 
   /** The seconds of a time written in seconds, or in the jingle's beats or
@@ -6056,37 +6128,39 @@ export class Converter {
     if (this.particleDrafts.length === 0) return [];
     let total = 0,
       glowing = 0;
-    const drafts = this.particleDrafts.map(({ where, draft, bursts }) => {
-      const seconds = bursts
-        .map(({ time, unit }) => this.stageSeconds(time, unit))
-        .sort((a, b) => a - b);
-      if (draft.kind === "glow" || draft.kind === "trail") {
-        if (draft.follow && draft.count * seconds.length > 32768)
+    const drafts = this.particleDrafts.map(
+      ({ where, draft, bursts, delay }) => {
+        const seconds = bursts
+          .map(({ time, unit }) => this.stageSeconds(time, unit) + delay)
+          .sort((a, b) => a - b);
+        if (draft.kind === "glow" || draft.kind === "trail") {
+          if (draft.follow && draft.count * seconds.length > 32768)
+            throw new Error(
+              where + ": follow supports up to 32768 particles per block",
+            );
+          glowing += draft.count * seconds.length;
+          if (glowing > MAX_GLOW)
+            throw new Error(
+              where +
+                ": at most " +
+                MAX_GLOW +
+                " glow and trail particles together; reduce count, bursts, rate or life",
+            );
+        } else total += draft.count * seconds.length;
+        if (total > MAX_PARTICLES)
           throw new Error(
-            where + ": follow supports up to 32768 particles per block",
+            `${where}: the model's particles come to ${total} (\`count\` a \`burst\`), and the most is ${MAX_PARTICLES} — fewer, or fewer bursts`,
           );
-        glowing += draft.count * seconds.length;
-        if (glowing > MAX_GLOW)
-          throw new Error(
-            where +
-              ": at most " +
-              MAX_GLOW +
-              " glow and trail particles together; reduce count, bursts, rate or life",
+        const late = seconds.filter(
+          (time) => duration > 0 && time > duration + 1e-9,
+        );
+        if (late.length > 0)
+          this.warn(
+            `${where}: its burst at ${readable(late[0] ?? 0)} s is after the motion ends at ${readable(duration)} s, and is never seen`,
           );
-      } else total += draft.count * seconds.length;
-      if (total > MAX_PARTICLES)
-        throw new Error(
-          `${where}: the model's particles come to ${total} (\`count\` a \`burst\`), and the most is ${MAX_PARTICLES} — fewer, or fewer bursts`,
-        );
-      const late = seconds.filter(
-        (time) => duration > 0 && time > duration + 1e-9,
-      );
-      if (late.length > 0)
-        this.warn(
-          `${where}: its burst at ${readable(late[0] ?? 0)} s is after the motion ends at ${readable(duration)} s, and is never seen`,
-        );
-      return { ...draft, bursts: seconds };
-    });
+        return { ...draft, bursts: seconds };
+      },
+    );
     return [setParticles(root, drafts, tracks)];
   }
 

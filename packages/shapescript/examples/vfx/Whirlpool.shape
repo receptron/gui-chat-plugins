@@ -1,0 +1,40 @@
+// Two horizontal filaments fold around a shared centre. View from above.
+export define Whirlpool effect {
+ particles glow {
+  count 3600
+  life 3
+  area 6 .07 .093
+  position 0 0 .21
+  seed 732
+  scale .01 .036
+  brightness .6 1.7
+  color .006 .21 1
+  color .036 .76 1
+  forceField 0 0 0 2.7 .6 10
+ }
+ particles glow {
+  count 3600
+  life 3
+  area 6 .07 .093
+  position 0 0 -.21
+  seed 42
+  scale .009 .035
+  brightness .6 1.7
+  color 1 .06 .04
+  color 1 .45 .08
+  forceField 0 0 0 2.7 .6 10
+ }
+}
+background .002 .003 .012
+camera {
+ position 0 7 2.5
+ target 0 0 0
+ fov .18
+}
+postprocess {
+ tone aces
+ bloom .45
+ threshold .78
+ radius .5
+}
+effect Whirlpool {}

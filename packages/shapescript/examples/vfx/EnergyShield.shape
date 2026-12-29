@@ -1,0 +1,42 @@
+// EnergyShield. The scan moves upward, wrapping once every two seconds.
+export define EnergyShield material {
+ color .035 .59 1
+ coverageMode blend
+ params 4 .045 .5 3
+ glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+  vec2 uv = vec2(p.x+.21*p.z,p.y+.1*p.z)*params.x;
+  vec2 tile = vec2(1.0,1.73205);
+  vec2 a = mod(uv,tile)-.5*tile;
+  vec2 b = mod(uv+.5*tile,tile)-.5*tile;
+  vec2 q = abs(mix(a,b,step(dot(b,b),dot(a,a))));
+  float d = max(q.x,dot(q,vec2(.5,.866025)));
+  float line = smoothstep(.5-params.y,.5,d);
+  float band = abs(fract(.4*p.y-time*params.z+.5)-.5);
+  float pulse = 1.0-smoothstep(.0,.16,band);
+  float rim = 1.0-smoothstep(.0,.48,abs(n.z));
+  float energy = .07+.93*rim+.42*line+pulse*(.65+line);
+  return Surface(base*.05,0.0,params.w*energy*base,.25,.12,.13+.4*line+.33*pulse+.59*rim);
+ }"
+}
+background .002 .005 .021
+camera {
+ position 0 .32 6
+ target 0 0 0
+ fov .18
+}
+postprocess {
+ tone aces
+ bloom .75
+ threshold .82
+ radius .48
+ samples 4
+}
+animate {
+ key 0 position 0 0 0
+ key 4 position 0 0 0
+ sphere {
+  detail 96
+  size 2.85
+  material EnergyShield
+ }
+}

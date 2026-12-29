@@ -15,6 +15,14 @@ export interface GlowOptions {
   radius?: number;
   vortex?: number;
   attraction?: number;
+  forceField?: {
+    x: number;
+    y: number;
+    z: number;
+    radius: number;
+    pull: number;
+    spin: number;
+  };
   fade?: number;
   blend?: "normal" | "additive";
   rate?: number;
@@ -269,6 +277,7 @@ export function drawGlow(
     height = { value: 1 };
   const terminal = new THREE.Vector3(...d.wind);
   terminal.y -= d.gravity / d.drag;
+  const f = d.forceField;
   const material = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -288,6 +297,10 @@ export function drawGlow(
       salt: { value: (d.seed % 4096) * 0.137 },
       vortex: { value: d.vortex ?? 0 },
       attraction: { value: d.attraction ?? 0 },
+      ...(f && {
+        fieldCentre: { value: new THREE.Vector3(f.x, f.y, f.z) },
+        fieldRates: { value: new THREE.Vector3(f.radius, f.pull, f.spin) },
+      }),
     },
     vertexShader: `
       attribute vec3 tint,push,origin;
@@ -295,6 +308,7 @@ export function drawGlow(
       attribute float birth,pointDiameter;
       uniform float time,period,life,fade,drag,viewportHeight,vortex,attraction;
       uniform vec3 centre,terminal;
+      ${f ? "uniform vec3 fieldCentre,fieldRates;" : ""}
       varying vec4 shade;
       void main(){
         float age=time-birth;
@@ -307,7 +321,20 @@ export function drawGlow(
         float angle=vortex*age;
         p.xz=mat2(cos(angle),sin(angle),-sin(angle),cos(angle))*p.xz;
         p*=exp(clamp(-attraction*age,-20.,20.));
-        vec4 eye=modelViewMatrix*vec4(centre+origin+p,1.);
+        vec3 world=centre+origin+p;
+        ${
+          f
+            ? `
+          vec3 delta=world-fieldCentre;
+          float w=max(0.,1.-dot(delta,delta)/(fieldRates.x*fieldRates.x));
+          float a=fieldRates.z*age*w*w;
+          float q=fieldRates.y*age;
+          float gain=1.-w*w*q/(1.+abs(q));
+          world.xz+=gain*(mat2(cos(a),sin(a),-sin(a),cos(a))*delta.xz)-delta.xz;
+        `
+            : ""
+        }
+        vec4 eye=modelViewMatrix*vec4(world,1.);
         gl_Position=projectionMatrix*eye;
         float size=pointDiameter*viewportHeight*projectionMatrix[1][1]*0.5/max(gl_Position.w,0.00001);
         gl_PointSize=clamp(size,1.,128.);

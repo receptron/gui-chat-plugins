@@ -949,7 +949,7 @@ const AURORA_FIELDS =
 /** The effect blocks a `define` may hold for later: `define Spray particles
  *  glow { … }`, `define Surf water { … }`, `define Mist clouds { … }`. */
 export type EffectKind =
-  "particles" | "water" | "surface" | "clouds" | "volume";
+  "particles" | "water" | "surface" | "clouds" | "volume" | "effect";
 /** The most lines one effect definition holds, and the most that all the
  *  uses of definitions in one script may come to. */
 export const MAX_EFFECT_LINES = 64;
@@ -3134,6 +3134,7 @@ export class Parser {
   private effectWord(word: Token): EffectKind | undefined {
     const next = this.peek();
     for (const effect of [
+      "effect",
       "particles",
       "water",
       "surface",
@@ -3191,6 +3192,39 @@ export class Parser {
           );
         node.kind = String(kind.value);
         node.lines = this.parseParticleLines();
+      } else if (effect === "effect") {
+        this.expect(TokenType.LBRACE);
+        this.skipNewlines();
+        node.emitters = [];
+        let cost = 0;
+        while (this.isParticlesBlock(this.current())) {
+          const emitter = this.parseParticles();
+          if (
+            !["glow", "stars", "confetti"].includes(emitter.kind) ||
+            emitter.lines.some(
+              (l) => l.name === "surface" || l.name === "follow",
+            )
+          )
+            throw refuse(
+              "An effect needs self-contained glow, stars or confetti emitters",
+            );
+          cost += 1 + emitter.lines.length;
+          if (cost > MAX_EFFECT_LINES)
+            throw refuse(
+              "An effect holds up to " +
+                MAX_EFFECT_LINES +
+                " emitter headers and lines",
+            );
+          node.emitters.push(emitter);
+          this.expectEndOfStatement();
+          this.skipNewlines();
+        }
+        if (!node.emitters.length || this.current().type !== TokenType.RBRACE)
+          throw refuse(
+            "An effect contains only particles blocks",
+            this.current(),
+          );
+        this.advance();
       } else node.fields = this.parseSceneFields(effect);
     });
     const lines = node.lines ?? node.fields ?? [];
@@ -3227,6 +3261,8 @@ export class Parser {
       throw refuse(
         `\`${found.name}\` is a \`${found.shader}\` definition: write \`${found.shader} ${found.name} { … }\`, not \`${word} ${found.name}\``,
       );
+    for (const emitter of found.emitters ?? [])
+      this.expanded += 1 + emitter.lines.length;
     this.expanded += (found.lines ?? found.fields ?? []).length + 1;
     if (this.expanded > MAX_EFFECT_EXPANSION)
       throw refuse(
@@ -8942,11 +8978,36 @@ export class Parser {
     const nodes: SceneNode[] = [];
 
     while (this.current().type !== TokenType.EOF) {
+      this.skipNewlines();
+      const token = this.current();
+      if (token.type === TokenType.EOF) break;
+      if (
+        this.isWord(token, "effect") &&
+        !this.isTaken("effect") &&
+        this.peek().type === TokenType.IDENTIFIER &&
+        this.peek(2).type === TokenType.LBRACE
+      ) {
+        this.advance();
+        const definition = this.useEffect("effect", this.advance());
+        const instance = this.parseParticleLines();
+        const seen = new Set<string>();
+        for (const line of instance) {
+          if (!["position", "delay"].includes(line.name) || seen.has(line.name))
+            throw new ParseError(
+              "Use position and delay at most once in an effect",
+              line.line,
+              1,
+            );
+          seen.add(line.name);
+        }
+        for (const emitter of definition.emitters ?? [])
+          nodes.push({ ...emitter, instance });
+        this.expectEndOfStatement();
+        continue;
+      }
       const posBefore = this.pos;
       const node = this.parseStatementLine();
-      if (node) {
-        nodes.push(node);
-      }
+      if (node) nodes.push(node);
       this.skipNewlines();
       if (node === null) this.refuseStalledToken(posBefore);
     }
@@ -9246,7 +9307,7 @@ export function partDirectives(
       // `shader {`, `material {`, `aurora {`, `water {`, `clouds {` or
       // `particles KIND {`: the block has its keyword.
       const word =
-        /^(shader|material|aurora|particles|water|surface|clouds|volume|scatter|motion|behavior)$/.exec(
+        /^(shader|material|aurora|particles|water|surface|clouds|volume|effect|scatter|motion|behavior)$/.exec(
           String(alias?.value),
         )?.[0];
       const kept = word === "particles" ? 5 : 4;

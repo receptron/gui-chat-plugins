@@ -33,6 +33,7 @@ group {
 }
 particles trail {
  follow "comet"
+ forceField 4 0 0 3 -.4 -1
  rate 4
  life 1
  blend normal

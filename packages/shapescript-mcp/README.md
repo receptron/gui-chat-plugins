@@ -1509,6 +1509,29 @@ In the scene, the function takes the place of a `grain` or a `noise` on the
 same material, a surface with a `texture` keeps its picture, and exports show
 the material's plain colour.
 
+From 8.93.0, publish several particle emitters together as one shader part
+with subtype `effect`. Give `share_shapescript` the part
+`{"name":"Blast","kind":"shader"}` after approval. Search with
+`{"kind":"shader","query":"effect"}`. Import the exact version returned by
+`get_part` and place each instance with its own position offset and optional `delay` in seconds.
+Use glow, stars or confetti. Keep follow targets and trails outside the effect.
+
+```shapescript
+export define Blast effect {
+  particles glow {
+    count 40
+    life 1
+    speed 2
+  }
+  particles glow {
+    count 8
+    life 2
+    speed .5
+  }
+}
+effect Blast { position 0 1 0 }
+```
+
 Particle systems, water, optical surfaces and volumes can also be published as shaders.
 Use the matching keyword and an empty block to keep all defaults.
 Specify only the fields that should change in this scene. Each publication
@@ -1645,7 +1668,7 @@ help name its commands to search and fetch. Such a deployment should answer
 
 `search_parts` and `get_part` answer each part with `kind` (`"shape"`, `"generator"`, `"material"` or
 `"shader"`) and, for a shader, `shader` (`"material"`, `"aurora"`,
-`"particles"`, `"water"`, `"surface"`, `"volume"` or legacy `"clouds"`). `search_parts` takes an optional
+`"particles"`, `"effect"`, `"water"`, `"surface"`, `"volume"` or legacy `"clouds"`). `search_parts` takes an optional
 `kind` to find only one of them, and the subtype is among the words a `query`
 is matched against (`{query: "water", kind: "shader"}`). Parts from
 before have no `shader` and are shapes. `get_part` answers a shader with its
@@ -1681,7 +1704,7 @@ a street and a park made from one such definition.
 A shown model's `publish` lists every export in `parts`, and the shaders among
 them again in `shaderParts`, for the Publish dialog to tell them apart, with
 what each is in `shaderTypes` (`{"Spray": "particles"}`): the dialog says
-materials, particles, water, optical surfaces and volumes by name, and "shader" of an aurora or
+materials, particles, compound effects, water, optical surfaces and volumes by name, and "shader" of an aurora or
 a name it has no type for (a server from before sends none). As with
 any part, updating the work without `part` takes it out of the catalog: saved
 scenes keep the definition they were built with, and its name stays its first

@@ -153,10 +153,22 @@ const groups: Record<string, Entry[]> = {
       "define Dart {\ncube { size .2 .045 .05 }\n}\nswarm Flight {\nmodel Dart\ncount 80\nseed 42\nspawn box(4 4 4)\nduration 8\nbehavior Boids\n}",
     ],
     [
+      "effect",
+      "8.93+ group particle emitters into one reusable part. Use glow, stars or confetti. Each instance accepts position X Y Z and delay SECONDS on separate lines. Share with part.kind shader, then search_parts with kind shader and query effect.",
+      "複合エフェクト 粒子 火花 パーティクル compound emitters vfx sparks",
+      "export define Blast effect {\n particles glow {\n count 40\n life 1\n speed 2\n }\n particles glow {\n count 8\n life 2\n speed .5\n }\n}\neffect Blast { position 0 1 0 }",
+    ],
+    [
       "particles",
       "Bursts and emitters. Reusable as a part: export define Spray particles glow { ... }, then particles Spray { position 0 1 0 }",
       "粒子 火花 花火 パーティクル sparks fireworks 発光",
       "particles glow { count 80 }",
+    ],
+    [
+      "forceField",
+      "8.93+ in a particles block. World centre X Y Z, radius, pull per second (negative repels), spin in rad/s. Warps XZ around Y with spherical falloff. An effect instance translates the centre too.",
+      "粒子 渦 引力 斥力 whirl vortex attraction repulsion",
+      "particles glow {\n count 2200\n area 4 .1 .1\n forceField .5 0 0 2 .4 7\n}",
     ],
     [
       "particles glow",

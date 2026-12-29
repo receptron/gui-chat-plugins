@@ -1,0 +1,25 @@
+# Mulmo3D reusable visual effects
+
+Reference [12 demos](https://x.com/nagi_aiwatch/status/2137854143179989061). Use original ShapeScript and engine code. Check attribution and licenses per upstream before importing code. Keep simulation, baking and rendering on the client. MCP stores and validates source and metadata.
+
+## Status in 8.93.0 development
+
+The [gallery](examples/vfx/README.md) contains six released presets and two compound examples. All six pinned versions were read back from the catalog. Compound publication was tested with a local database. Wait for production support before sharing Starfall or Whirlpool. The field is an analytic horizontal warp around a 3D centre. Hydrodynamics and collision response remain future work.
+
+## First delivery
+
+- Author independent, version-pinnable effects using existing particle and material exports. Start with a shield, a spark burst and a spiral. Test standalone previews, parameter overrides, two instances and round trips through the part resolver. Provide a visual index and explain timing, cost and coordinate conventions.
+- Add analytic force fields to particle motion. Share semantics between the CPU reference and WebGPU. Check zero strength, finite output at the centre, direction, deterministic seeking and fallback.
+- Prototype a compound effect that groups multiple emitters under one name. Preserve existing part kinds and never let an effect change the host camera or scene settings. Exercise validation and reopening before enabling publication.
+
+## Next increments
+
+1. Expand compound effects to geometry, volumes and local lights with bounded lifetime and local transforms. Add explicit start, impact and end events. Combine fire jet, barrier and sparks without hard-coded names (03, 04, 12).
+2. Extend particle flow with attraction, morph targets, curl and self-shadowing (06, 07, 10). Benchmark 10k, 100k and 750k separately on hardware and SwiftShader. Record frame time, memory, quality and seek error.
+3. Prototype bounded GPU advection, pressure and obstacles (01, 03). Use fixed steps, checkpoint budgets and an offline bake path. Compare direct seek with sequential playback.
+4. Explore rolling breakers, foam and underwater transmission (02), volumetric aurora (09) and stylized wind (11). Reuse water, volume and vegetation systems.
+5. Separate reversible local debris baking from a painterly post pass (05). Test reverse playback and stable brush strokes. Evaluate cloth tearing and burn masks (08) separately.
+
+## Library rollout
+
+Curate lightning, campfire, smoke, galaxy, splash, portal and dissolve next. Document controls, preview, renderer support and measured costs for each. Publish only with author approval. Verify pinned imports in CLI and View. Do not publish demo assets as part of engine tests.

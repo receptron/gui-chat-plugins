@@ -369,6 +369,20 @@ function portBlock(points, draft, renderer) {
   // Store world-independent centre and age once, then use a normal
   // instance attribute in every view. No CPU readback or vertex storage.
   let position = centre.add(origin).add(p);
+  if (draft.forceField) {
+    const rates = read("fieldRates");
+    const delta = position.sub(read("fieldCentre")).toVar("fieldDelta");
+    const w = max(0, dot(delta, delta).div(rates.x.mul(rates.x)).oneMinus());
+    const a = rates.z.mul(age).mul(w).mul(w);
+    const q = rates.y.mul(age);
+    const gain = w.mul(w).mul(q).div(abs(q).add(1)).oneMinus();
+    const turn = vec3(
+      cos(a).mul(delta.x).sub(sin(a).mul(delta.z)),
+      0,
+      sin(a).mul(delta.x).add(cos(a).mul(delta.z)),
+    );
+    position = position.add(turn.mul(gain).sub(vec3(delta.x, 0, delta.z)));
+  }
   let elapsed = age;
   let kernel;
   if (renderer) {
