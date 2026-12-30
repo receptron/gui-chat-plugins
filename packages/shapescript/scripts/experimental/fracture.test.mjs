@@ -114,7 +114,7 @@ test("custom cells conserve plate area, winding and center of mass", () => {
     }
   }
 });
-test("custom outline rejects malformed, tiny, concave and self-crossing boundaries", () => {
+test("custom outline rejects malformed, tiny and self-crossing boundaries", () => {
   const star = [0, 2, 4, 1, 3].map((i) => pentagon[i]);
   for (const outline of [
     null,
@@ -131,7 +131,7 @@ test("custom outline rejects malformed, tiny, concave and self-crossing boundari
       [0, 0],
       [1, 0],
       [1, 1],
-      [0.5, 0.4],
+      [0.5, 0],
       [0, 1],
     ],
     star,
@@ -198,4 +198,68 @@ test("blast origin changes trajectories and preserves starting poses and shapes"
     bakeFracture({ count: 4 }),
     bakeFracture({ count: 4, origin: [0.5, 0.5] }),
   );
+});
+
+// The vertex mean lies in the gap between the arms.
+const fork = [
+  [0, 0],
+  [1, 0],
+  [1, 1],
+  [0.75, 1],
+  [0.75, 0.25],
+  [0.25, 0.25],
+  [0.25, 1],
+  [0, 1],
+];
+
+test("concave plates conserve area and first moments without bridging a notch", () => {
+  for (const count of [3, 24, 64]) {
+    let state = 576;
+    const cells = fractureCells(
+      8,
+      4,
+      0.2,
+      count,
+      () =>
+        (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296,
+      fork,
+    );
+    assert.equal(cells.length, count);
+    assert.ok(Math.abs(cells.reduce((s, c) => s + c.area, 0) - 20) < 1e-9);
+    assert.ok(Math.abs(cells.reduce((s, c) => s + c.area * c.x, 0)) < 1e-9);
+    assert.ok(
+      Math.abs(cells.reduce((s, c) => s + c.area * c.y, 0) - 34) < 1e-9,
+    );
+    for (const { x, y, profile, shape } of cells) {
+      for (const [i, [a, b]] of profile.entries()) {
+        assert.deepEqual(shape.vertices[i].toArray(), [a, b, -0.1]);
+        const [c, d] = profile[(i + 1) % profile.length];
+        for (const [u, v] of profile)
+          assert.ok((c - a) * (v - b) - (d - b) * (u - a) >= -1e-10);
+        for (let j = 0; j <= 32; j++) {
+          const px = x + a + ((c - a) * j) / 32,
+            py = y + b + ((d - b) * j) / 32;
+          assert.ok(Math.abs(px) <= 4 && py >= 0 && py <= 4);
+          assert.ok(Math.abs(px) >= 2 || py <= 1);
+        }
+      }
+    }
+  }
+});
+
+test("concave winding, origin and body limits", () => {
+  const settings = { outline: fork, count: 7, seconds: 1, fps: 6 };
+  const script = bakeFracture(settings);
+  assert.equal(
+    script,
+    bakeFracture({ ...settings, outline: fork.slice().reverse() }),
+  );
+  assert.equal(script.match(/animate \{/g).length, 7);
+  assert.doesNotMatch(script, /NaN|Infinity/);
+  assert.throws(() => bakeFracture({ ...settings, count: 2 }), /count/);
+  assert.throws(
+    () => bakeFracture({ ...settings, origin: [0.5, 0.5] }),
+    /fracture origin/,
+  );
+  assert.doesNotThrow(() => bakeFracture({ ...settings, origin: [0.25, 0.8] }));
 });

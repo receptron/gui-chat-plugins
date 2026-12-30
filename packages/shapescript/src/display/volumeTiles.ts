@@ -1,3 +1,4 @@
+import { plumeFields } from "./plumeReplay";
 import { volumeClock } from "./volumeTime";
 import * as T from "three";
 import type { VolumeSpec } from "../shapescript/types";
@@ -53,6 +54,10 @@ export function visibleVolumes(
       const lod = span < 0.06 ? 0 : span < 0.15 ? 1 : span < 0.3 ? 2 : 3;
       const spec =
         levels.indexOf(v.quality) > lod ? { ...v, quality: levels[lod] } : v;
+      if (spec !== v) {
+        const baked = plumeFields.get(v);
+        if (baked) plumeFields.set(spec, baked);
+      }
       return [
         {
           spec,

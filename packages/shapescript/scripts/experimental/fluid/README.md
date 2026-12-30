@@ -66,3 +66,6 @@ node standalone.mjs --cache /tmp/wind.plm "$settings" > /tmp/wind.html
 ```
 
 `wind` sets horizontal force along X and Z in multiples of upward buoyancy, default [0,0], maximum vector length 1. `sphere` gives X, Y, Z and radius in a centered unit cube, default [0,0,0,0.13]. The radius must be 0.04–0.25, the entire sphere must fit, and its bottom must be at or above Y = −0.30 to leave room for the jet. PLM1 stores density alone. Repeat the sphere setting when packaging the player, or match its location and radius in your own scene.
+
+For direct playback of the density inside a smoke or steam volume, see
+[Replay a density grid in a scene](Replay.md).

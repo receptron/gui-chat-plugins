@@ -119,6 +119,7 @@ export interface MaterialValue {
   coverageMode?: "blend" | "opaque" | "cutout" | "mask";
   /** Maximum vertex offset in scene units. */
   displacement?: number;
+  surfaceStrands?: boolean;
   maxWidth?: number;
   grow?: string;
   segments?: number;
@@ -1339,6 +1340,7 @@ export class Evaluator {
       material.displacement = expr.properties.displacement;
     if (expr.properties.shells) {
       material.shells = expr.properties.shells;
+      if (expr.properties.surfaceStrands) material.surfaceStrands = true;
       if (expr.properties.maxWidth)
         material.maxWidth = expr.properties.maxWidth;
       if (expr.properties.grow) material.grow = expr.properties.grow;

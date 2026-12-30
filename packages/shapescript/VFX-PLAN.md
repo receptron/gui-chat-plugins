@@ -2,6 +2,15 @@
 
 Reference [12 demos](https://x.com/nagi_aiwatch/status/2137854143179989061). Use original ShapeScript and engine code. Check attribution and licenses per upstream before importing code. Keep simulation, baking and rendering on the client. MCP stores and validates source and metadata.
 
+## Status in 8.107.0 development
+
+[Direct replay](scripts/experimental/fluid/Replay.md) now samples a local PLM1
+in a smoke or steam volume on both renderers. [CrownFall](demos/physics/CrownFall.shape)
+covers concave slab outlines. [Ricochet](demos/physics/Ricochet.shape) uses the
+8.106 sound feature to drive noise and sparks from the same recorded collisions.
+Arbitrary 3D solid fracture, stress propagation, public density assets and live
+particle shadows remain open.
+
 ## Status in 8.105.0 development
 
 [Jade](scripts/experimental/fluid/EmberCells.md) runs the plume solver through the CLI and supports local restyling of saved density. Playback uses vertex caches. Particle morphs can use 2–8 shadow samples. Static shading attributes share one WebGPU vertex buffer. General volume playback and live shadow projection remain open.

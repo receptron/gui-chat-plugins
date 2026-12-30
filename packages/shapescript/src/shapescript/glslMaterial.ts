@@ -1,3 +1,4 @@
+import { surfaceRoots } from "./surfaceStrands";
 import { imprintKernel, type Imprint } from "./imprints";
 // A surface's own colour function: `glsl "vec3 shade(vec3 p, vec3 n, vec3 base) { … }"`.
 //
@@ -372,7 +373,7 @@ export function applyGlsl(
     shell?.[3]
       ? GLSL_COLOUR.replace(
           GLSL_NORMAL,
-          "\nvec3 glslNormal=vec3(0.,1.,0.);",
+          "\nvec3 glslNormal=normalize(vGlslNormal);",
         ).replace("vec3 glslShaded", "Surface glslShaded")
       : mode === 3
         ? GLSL_COLOUR
@@ -446,7 +447,7 @@ export function applyGlsl(
     shiftShell(shader, shell);
   };
   material.customProgramCacheKey = () =>
-    `${GLSL_PROGRAM}:${shade}${marks ? ":marks" : ""}${projection ?? ""}${mask ? ":solid" : ""}${cutout ? ":cutout" : ""}${shell?.[3] ? ":strands" + (shell[4] ?? "") : shell ? ":shell" : ""}${up ? ":up" : ""}`;
+    `${GLSL_PROGRAM}:${shade}${marks ? ":marks" : ""}${projection ?? ""}${mask ? ":solid" : ""}${cutout ? ":cutout" : ""}${shell?.[3] ? ":strands:" + (shell[4] ?? "") : shell ? ":shell" : ""}${up ? ":up" : ""}`;
   if (
     plain &&
     !material.map &&
@@ -921,7 +922,7 @@ function makeCutoutShadows(
   `;
   for (const shadow of [depth, distance]) {
     shadow.customProgramCacheKey = () =>
-      `${GLSL_PROGRAM}:cutout-shadow:${base.flatShading}:${shade}${shell?.[3] ? ":strands" + (shell[4] ?? "") : shell ? ":shell" : ""}${up ? ":up" : ""}`;
+      `${GLSL_PROGRAM}:cutout-shadow:${base.flatShading}:${shade}${shell?.[3] ? ":strands:" + (shell[4] ?? "") : shell ? ":shell" : ""}${up ? ":up" : ""}`;
     shadow.onBeforeCompile = (shader) => {
       shader.uniforms.glslParams = params;
       shader.uniforms.glslTime = clock;
@@ -996,7 +997,7 @@ const GROW_VERTEX = `
    bend=direction*min(peak,glslLimits.x/length(direction));
  }
  transformed.xz *= isnan(blade.w)||isinf(blade.w)?0.:clamp(blade.w,0.,glslLimits.y)/glslLimits.y;
- transformed += bend/glslFrame;
+ transformed += transpose(strandFrame)*bend;
 `;
 
 function ribbons(
@@ -1062,9 +1063,17 @@ function shiftShell(
       )
       .replace(
         GLSL_VERTEX,
-        GLSL_VERTEX +
-          "\nvShell=uv.y; vGlslPosition=instanceMatrix[3].xyz*glslFrame; vGlslNormal=vec3(0.,1.,0.);\n" +
-          (grow ? GROW_VERTEX : ""),
+        // Instance axes rotate a strand in physical units. Undo scale in
+        // the parent axes before Three applies the instance transform.
+        `
+ mat3 strandFrame=mat3(instanceMatrix);
+ vec3 glslFrame=max(vec3(length(modelMatrix[0].xyz),length(modelMatrix[1].xyz),length(modelMatrix[2].xyz)),vec3(1e-6));
+ vShell=uv.y;
+ vGlslPosition=instanceMatrix[3].xyz*glslFrame;
+ vGlslNormal=strandFrame[1];
+ ${grow ? GROW_VERTEX : ""}
+ transformed=transpose(strandFrame)*((strandFrame*transformed)/glslFrame);
+ `,
       );
   } else
     shader.vertexShader = shader.vertexShader
@@ -1114,18 +1123,29 @@ export function drawShells(
       throw new Error(
         "shells need a static mesh with normals and a single material",
       );
-    const [requested, h, up, far, near, width, source, segments = 1, bend = 0] =
-      base.userData.glslShells as readonly [
-        number,
-        number,
-        boolean,
-        number,
-        number,
-        number,
-        string?,
-        number?,
-        number?,
-      ];
+    const [
+      requested,
+      h,
+      up,
+      far,
+      near,
+      width,
+      source,
+      segments = 1,
+      bend = 0,
+      surface = false,
+    ] = base.userData.glslShells as readonly [
+      number,
+      number,
+      boolean,
+      number,
+      number,
+      number,
+      string?,
+      number?,
+      number?,
+      boolean?,
+    ];
     const grow = source ? validateGrow(source) : undefined;
     if (
       !Number.isInteger(segments) ||
@@ -1136,7 +1156,13 @@ export function drawShells(
     )
       throw Error("Invalid strand limits");
     const rate = glslParamsOf(base)?.[0] ?? 0;
-    if (width && (!(g instanceof THREE.BoxGeometry) || !up || rate < 1))
+    if (width && surface && !(rate >= 1))
+      throw Error("strands surface needs params.x >= 1");
+    if (
+      width &&
+      !surface &&
+      (!(g instanceof THREE.BoxGeometry) || !up || rate < 1)
+    )
       throw Error(
         "strands gridXZ needs a cube, surfaceMask up and params.x >= 1",
       );
@@ -1205,7 +1231,11 @@ export function drawShells(
           x1 = Math.ceil(bounds.max.x * x * rate - 0.5),
           z0 = Math.ceil(bounds.min.z * z * rate - 0.5),
           z1 = Math.ceil(bounds.max.z * z * rate - 0.5);
-        count = (x1 - x0) * (z1 - z0);
+        const frames =
+          surface && valid && batches
+            ? surfaceRoots(g, new THREE.Vector3(x, y, z), rate, up, roots)
+            : undefined;
+        count = frames ? frames.length : (x1 - x0) * (z1 - z0);
         const segmented = !!grow || segments > 1;
         const tc = count * (segmented ? 4 * segments : 2),
           vc = count * (segmented ? 4 * (segments + 1) : 6);
@@ -1221,7 +1251,7 @@ export function drawShells(
           )
         ) {
           warn(
-            "strands gridXZ: empty grid or scene budget exceeded (50000 roots), keeping shells",
+            `strands ${surface ? "surface" : "gridXZ"}: empty grid or scene budget exceeded (50000 roots), keeping shells`,
           );
         } else {
           batches--;
@@ -1229,30 +1259,30 @@ export function drawShells(
           triangles -= tc;
           vertices -= vc;
           const geo = segmented
-            ? ribbons(segments, width / x, h / y, width / z, !!grow)
+            ? ribbons(segments, width, h, width, !!grow)
             : new THREE.BufferGeometry();
           if (!segmented) {
             geo.setAttribute(
               "position",
               new THREE.Float32BufferAttribute(
                 [
-                  -width / x,
+                  -width,
                   0,
                   0,
-                  width / x,
-                  0,
-                  0,
-                  0,
-                  h / y,
+                  width,
                   0,
                   0,
                   0,
-                  -width / z,
+                  h,
                   0,
                   0,
-                  width / z,
                   0,
-                  h / y,
+                  -width,
+                  0,
+                  0,
+                  width,
+                  0,
+                  h,
                   0,
                 ],
                 3,
@@ -1274,7 +1304,7 @@ export function drawShells(
             );
           }
           const mat = copy.clone();
-          if (grow) mat.flatShading = true;
+          if (grow || surface) mat.flatShading = true;
           mat.side = THREE.DoubleSide;
           applyGlsl(mat, shade, glslParamsOf(base), glslClock(group), true, [
             1,
@@ -1285,20 +1315,23 @@ export function drawShells(
             bend,
             width,
           ]);
-          // Crossed triangles use the original grid centre throughout their height.
+          // The root stays fixed throughout the height of both ribbons.
           blades = new THREE.InstancedMesh(geo, mat, count);
           const matrix = new THREE.Matrix4();
           let i = 0;
-          for (let a = x0; a < x1; a++)
-            for (let b = z0; b < z1; b++)
-              blades.setMatrixAt(
-                i++,
-                matrix.makeTranslation(
-                  (a + 0.5) / (rate * x),
-                  bounds.max.y,
-                  (b + 0.5) / (rate * z),
-                ),
-              );
+          if (frames)
+            for (const frame of frames) blades.setMatrixAt(i++, frame);
+          else
+            for (let a = x0; a < x1; a++)
+              for (let b = z0; b < z1; b++)
+                blades.setMatrixAt(
+                  i++,
+                  matrix.makeTranslation(
+                    (a + 0.5) / (rate * x),
+                    bounds.max.y,
+                    (b + 0.5) / (rate * z),
+                  ),
+                );
           blades.frustumCulled = false;
           blades.castShadow = child.castShadow;
           blades.receiveShadow = child.receiveShadow;

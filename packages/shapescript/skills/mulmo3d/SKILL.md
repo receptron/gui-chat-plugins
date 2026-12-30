@@ -183,6 +183,18 @@ All three take `--frames N` (2 to 32; default 8, or 16 for `analyze-motion`) or 
 
 Loop: change one thing, `check`, `compare` against the copy from before the change, and keep the edit only if the picture improved.
 
+### Grow fibres on curved meshes (8.107.0+)
+
+Use WebGL and `strands surface` for fur or velvet on a static mesh with
+normals. In the Tufts example below, replace `strands gridXZ` with
+`strands surface`, use `sphere { material Tufts }` and use `p` in place
+of `p.xz` in the coverage pattern (change `vec2 cell` to `vec3 cell`).
+Set `params.x` to at least 1. Its square controls roots per square scene
+unit. The optional `surfaceMask up` keeps roots where local normal Y exceeds
+0.5. Both `grow` and `shade` receive the interpolated root normal.
+Check for shell fallback above the 50,000-root budget. WebGPU previews
+cannot reproduce these shaders.
+
 ### Animate strand tips and revisit suspect frames (8.41.0+)
 
 Use `strands gridXZ` on a cube with `surfaceMask up` as below. Add these
@@ -582,6 +594,8 @@ Keep `drops * radius² * lifetime <= 1` (defaults 0, .22 and 1.2).
 For `k = sqrt(drops * lifetime)`, keep `ceil(width * k) * ceil(height * k) <= 16384`.
 Publish a root optical plane with kind `shader`. The GLSL return type `Surface`
 belongs to a separate material feature.
+
+**Local plume replay (8.107+).** For a simulated plume use `fluid-bake wind.json -o wind.plm` with local Dawn. Example settings are `{"grid":48,"frames":180,"wind":[0.45,0.1]}`. Place one smoke or steam volume without glsl or advection, with duration 6 for 180 frames at 30 Hz. Use `render scene.shape --volume-cache wind.plm -o Mist.html` for offline WebGL playback. PNGs and movies support both backends. The cache cannot travel through present or share. Preview the procedural fallback separately before presenting the source.
 
 **Volumetric atmosphere (8.51.0+).** Use `volume` with an explicit cloud type and set the sun with `sky`.
 The old `clouds` keyword is for playback only.

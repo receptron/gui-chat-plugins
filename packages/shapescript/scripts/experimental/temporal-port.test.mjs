@@ -1,15 +1,24 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { OrthographicCamera, PerspectiveCamera, RenderTarget } from "three";
+import {
+  OrthographicCamera,
+  PerspectiveCamera,
+  DepthTexture,
+  RenderTarget,
+} from "three";
 import { texture } from "three/tsl";
 import { temporalPass } from "./temporal-port.mjs";
 
-function setup(camera) {
+function setup(camera, samples = 0) {
   const target = (w, h) => new RenderTarget(w, h);
   const input = target(160, 90);
   const source = texture(input.texture);
-  const stage = {};
-  const pass = temporalPass(input, source, 0.6, target, () => stage);
+  input.depthTexture = new DepthTexture(160, 90);
+  input.samples = samples;
+  const stage = { material: {} };
+  const pass = temporalPass(input, source, 0.6, target, () => stage, input, {
+    initRenderTarget() {},
+  });
   const offset = camera.isPerspectiveCamera ? 8 : 12;
   function draw(time, previous, failed = false) {
     const p = camera.projectionMatrix.clone();
@@ -47,7 +56,7 @@ test("continuous playback alternates buffers and cycles four quarter-pixel offse
   }
 });
 
-test("seeks, camera changes, dropped frames and failed draws invalidate history", () => {
+test("seeks, camera cuts, dropped frames and failed draws invalidate history", () => {
   const camera = new PerspectiveCamera();
   const { draw } = setup(camera);
   const still = [0, 0];
@@ -65,4 +74,29 @@ test("seeks, camera changes, dropped frames and failed draws invalidate history"
   assert.deepEqual(draw(1, 0.9), still);
   assert.deepEqual(draw(1, 1), still);
   assert.deepEqual(draw(0.1, 1), still);
+});
+
+test("small pans, rotations and zooms keep history until a camera cut", () => {
+  for (const camera of [new PerspectiveCamera(), new OrthographicCamera()]) {
+    const { draw } = setup(camera);
+    draw(0.1, 0);
+    camera.position.x = 0.05;
+    assert.notDeepEqual(draw(0.2, 0.1), [0, 0]);
+    camera.rotation.y = 0.01;
+    assert.notDeepEqual(draw(0.3, 0.2), [0, 0]);
+    camera.zoom = 1.01;
+    camera.updateProjectionMatrix();
+    assert.notDeepEqual(draw(0.4, 0.3), [0, 0]);
+    camera.rotation.y = 0.6;
+    assert.deepEqual(draw(0.5, 0.4), [0, 0]);
+  }
+});
+
+test("moving MSAA keeps the coverage pattern fixed until the camera stops", () => {
+  const camera = new PerspectiveCamera();
+  const { draw } = setup(camera, 4);
+  draw(0.1, 0);
+  camera.position.y = 0.01;
+  assert.deepEqual(draw(0.2, 0.1), [0, 0]);
+  assert.notDeepEqual(draw(0.3, 0.2), [0, 0]);
 });

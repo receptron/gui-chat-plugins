@@ -1,5 +1,14 @@
 # Changelog
 
+## 8.107.0
+
+Replay a [local plume](scripts/experimental/fluid/Replay.md) as a volume with
+`--volume-cache` in WebGL and WebGPU. Grow [curved fibres](docs/surface-strands.md)
+with `strands surface` in WebGL. WebGPU temporal filtering now reprojects moving
+views and rejects stale depth. The local fracture baker accepts simple concave
+slab outlines. See [CrownFall](demos/physics/CrownFall.shape) and the
+[impact sound and particle example](demos/physics/Ricochet.shape).
+
 ## 8.106.0
 
 Create short synthesized sound effects in ShapeScript or find and import a published sound part. Schedule them by time or trigger them on physics impacts. View, WAV and movie output use the same local mix.

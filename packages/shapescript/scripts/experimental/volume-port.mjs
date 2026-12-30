@@ -51,6 +51,10 @@ import {
 
 // Reuse the seeded CPU scaffold and noise atlas. March in world units,
 // stopping at the opaque depth reconstructed with WebGPU's [0,1] NDC.
+import {
+  createPlumeTexture,
+  plumeFields,
+} from "../../src/display/plumeReplay.ts";
 import { volumeClock } from "../../src/display/volumeTime.ts";
 import { densityWGSL } from "./wgsl-shade.mjs";
 import { densityInfo } from "../../src/shapescript/glsl.ts";
@@ -165,14 +169,18 @@ fn marchCloud(uv:vec2f, sceneDepth:${depthType}, inv:mat4x4f, eye:mat4x4f, clip:
    if(inside@){
     let x=(point-centre@)/extent@;
     ${
-      v.glsl
+      plumeFields.has(v)
         ? `
+    let rho=3.*textureSampleLevel(form@,fs@,x+.5,0.).r;
+    let sampleValue=vec4f(vec3f(.60,.69,.80)+light@*(.45+phase@)*visibility(point,sun@,extent@.y,sceneDepth,clip,inv),1.)*rho;`
+        : v.glsl
+          ? `
     let p=x*extent@-speed@*t@;
     let value=densityAt@(${densityInfo(v.glsl).extended ? "p,p/extent@+.5,extent@,params@,t@,seed@" : "p,params@,t@"});
     let wall=max(abs(x.x),max(abs(x.y),abs(x.z)));
     let rho=select(0.,clamp(value,0.,32.),abs(value)<=3.4028234e38)*(1.-smoothstep(.425,.5,wall));
     let sampleValue=vec4f(vec3f(.60,.69,.80)+light@*(.45+phase@)*visibility(point,sun@,extent@.y,sceneDepth,clip,inv),1.)*rho;`
-        : `
+          : `
     let sampleValue=sampleMedium(x,dist,form@,fs@,solar@,cells,cs,extent@,speed@,motion@,offset@,t@,erosion@,g@,detail@,seed@,light@,mu@,phase@,point,sun@,sceneDepth,clip,inv);`
     }
     ${points.sample(v)}
@@ -338,9 +346,13 @@ export function portVolumes(renderer, scene, specs, gap, notice = gap) {
           offset: new Vector3().setScalar(v.seed * 0.193),
         }
       : buildCloudForm(v.type, v.seed);
-    const field = kind
-      ? new Data3DTexture(data, 1, 1, 1)
-      : new Data3DTexture(data, 112, 80, 112);
+    const baked = plumeFields.get(v);
+    const plume = baked ? createPlumeTexture(baked) : undefined;
+    const field = plume
+      ? plume.texture
+      : kind
+        ? new Data3DTexture(data, 1, 1, 1)
+        : new Data3DTexture(data, 112, 80, 112);
     if (!kind && field.image.data.length !== 112 * 80 * 112)
       throw Error("Cloud scaffold dimensions changed");
     field.minFilter = field.magFilter = LinearFilter;
@@ -355,6 +367,7 @@ export function portVolumes(renderer, scene, specs, gap, notice = gap) {
     const form = texture3D(maps?.field ?? field),
       clock = uniform(volumeClock(v, 0));
     layers.push({
+      plume,
       clock,
       field: maps?.field ?? field,
       light: maps?.light,
@@ -455,7 +468,10 @@ export function portVolumes(renderer, scene, specs, gap, notice = gap) {
       else entry.value.set(0, 0, 0, 0);
     },
     seek(time, camera) {
-      for (const { clock, v } of layers) clock.value = volumeClock(v, time);
+      for (const { plume, clock, v } of layers) {
+        clock.value = volumeClock(v, time);
+        if (clock.value >= 0) plume?.seek(clock.value);
+      }
       for (const update of updates) update(scene, camera);
     },
     dispose() {

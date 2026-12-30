@@ -1,7 +1,7 @@
 import { LiveGpuTimer } from "./liveGpuTimer";
 import { LiveQuality } from "./liveQuality";
 import { physicsOptions } from "../modelAsset";
-import { gpuSwitch, previewUrl } from "./gpu";
+import { gpuSwitch, layeredMaterialBlock, previewUrl } from "./gpu";
 import { streamParts, type StreamView } from "./stream";
 import { castVoice } from "../characters";
 // The model on screen: a Three.js scene the user turns, with the engine's own
@@ -499,7 +499,7 @@ export function makeStage(holder: HTMLElement): Stage {
               ? "external model"
               : info.dialogue
                 ? "dialogue"
-                : undefined,
+                : layeredMaterialBlock(group),
           () =>
             streamed?.update(
               camera,

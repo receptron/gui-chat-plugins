@@ -1,4 +1,4 @@
-import type { PerspectiveCamera } from "three";
+import type { InstancedMesh, Object3D, PerspectiveCamera } from "three";
 import { LiveWebGpuTimer, type WebGpuTiming } from "./liveWebGpuTimer";
 type Stage = {
   timing?: WebGpuTiming;
@@ -30,6 +30,28 @@ type Module = {
 declare const __GPU_VIEW_URL__: string;
 export const previewUrl =
   typeof __GPU_VIEW_URL__ === "string" ? __GPU_VIEW_URL__ : "";
+
+// Check the generated instances, including inactive LODs. Searching the
+// source would also block unused shader definitions and miss imported parts.
+// These are the same shader key tags the WGSL translator rejects.
+export function layeredMaterialBlock(model: Object3D): string | undefined {
+  let blocked: string | undefined;
+  model.traverse((node) => {
+    const mesh = node as InstancedMesh;
+    if (blocked || !mesh.isInstancedMesh) return;
+    for (const material of [mesh.material].flat()) {
+      const key = material.customProgramCacheKey();
+      if (
+        key.startsWith("shapescript-glsl-") &&
+        /:(?:shell|strands)(?:$|:)/.test(key)
+      ) {
+        blocked = "Shell and strand rendering";
+        break;
+      }
+    }
+  });
+  return blocked;
+}
 
 // A missing API is a property of this browsing context. Do not infer a GPU
 // driver or scene failure until an adapter was actually requested.

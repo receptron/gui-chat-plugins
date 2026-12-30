@@ -1646,6 +1646,7 @@ type MaterialState = {
         string,
         number,
         number,
+        boolean,
       ]
     | undefined;
   /** The four numbers a five-argument function is given (`params`): of this
@@ -7837,6 +7838,7 @@ export class Converter {
         state.shells[6],
         state.shells[7],
         state.shells[8],
+        state.shells[9],
       ];
     }
     // (Likewise: a block's own option of the name is an expression.)
@@ -8262,6 +8264,7 @@ export class Converter {
           material.grow ?? "",
           material.segments ?? 1,
           material.maxBend ?? 0,
+          !!material.surfaceStrands,
         ];
       state.params = material.params;
       state.stock = material.stock;

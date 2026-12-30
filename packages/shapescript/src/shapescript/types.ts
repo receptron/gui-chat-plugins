@@ -145,6 +145,7 @@ export interface MaterialProperties {
   coverageMode?: "blend" | "opaque" | "cutout" | "mask";
   /** Maximum vertex offset in scene units. */
   displacement?: number;
+  surfaceStrands?: boolean;
   maxWidth?: number;
   grow?: string;
   segments?: number;

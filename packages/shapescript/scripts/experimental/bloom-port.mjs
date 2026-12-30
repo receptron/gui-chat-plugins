@@ -100,7 +100,7 @@ export function portBloom(
   let imageSource = hdr;
   const focus = uniform(1);
   const inverse = uniform(new Matrix4());
-  if (options.aperture || indirect || options.waterFog?.[0]) {
+  if (temporalWeight || options.aperture || indirect || options.waterFog?.[0]) {
     // Match viewportDepthTexture used by the volume pass (depth24plus).
     hdr.depthTexture = new DepthTexture(width, height, UnsignedIntType);
   }
@@ -214,7 +214,15 @@ fn waterExtinction(pixel:vec2f, depth:${depthType}, src:texture_2d<f32>, inv:mat
   const source = texture(imageSource.texture, uv());
 
   const temporal = temporalWeight
-    ? temporalPass(imageSource, source, temporalWeight, target, addPass)
+    ? temporalPass(
+        imageSource,
+        source,
+        temporalWeight,
+        target,
+        addPass,
+        hdr,
+        renderer,
+      )
     : null;
   let light = source.rgb;
   if (options.painterly > 0) {
