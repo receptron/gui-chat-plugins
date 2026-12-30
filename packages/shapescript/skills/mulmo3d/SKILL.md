@@ -706,7 +706,7 @@ and `turbulence` (one `vec3` to a float in 0–1). Warp coordinates with
 Cloud techniques adapted from [Cloud Lab](https://github.com/lovisdotio/cloud-lab/tree/ca81df1)
 by Lovis Odin (MIT).
 
-**Characters.** `rig humanoid { name "hero" / height 1.7 }` (the slash is a newline), `rig anime { animeHead { } }` or a `vrm`. Name each one, stand its feet on the ground, light the face with the key and keep the eyes in the upper third. A `vrm` is not drawn by the CLI: review framing with a rig stand-in and say that the avatar itself was not seen. Run `analyze-motion --subject hero` to confirm the lead stays in frame.
+**Characters.** Name each rig. Use `rig humanoid` or `rig anime`. CLI cannot draw VRM. Check framing with a stand-in and disclose it. In 8.110+ try `export define Hi motion { face { key 1 expression smile weight .7 } }` then `rig anime { perform Hi }`. Combine face, dance and life once each. Look up life and reach. Run `acting-review scene.shape --subject hero --times 0,1` with a camera.
 
 **Particles.** `particles glow { … }` at the root, against a dark background: `rate` (or `count` with `burst`), `life`, `scale .01 .04`, `brightness .2 1`, `color`, `gravity`, `wind`, `drag`, `seed`. Start sparse and dim, and add `bloom .4` in `postprocess` only after that. `particles trail { follow "comet" }` follows a named `animate` block. `check` warns when a repeating piece shows its reset.
 

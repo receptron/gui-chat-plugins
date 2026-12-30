@@ -1122,7 +1122,10 @@ export class Parser {
   private callable = new Set<string>(BUILT_IN_FUNCTION_NAMES);
   /** Custom block names, so a user-defined `light` is still invoked rather
    *  than skipped as the upstream light source. */
-  private rules = new Map<string, ScatterNode | SwarmNode | AnimateNode>();
+  private rules = new Map<
+    string,
+    ScatterNode | SwarmNode | AnimateNode | RigNode
+  >();
   private partNames = new Set<string>();
   /** `define Name particles glow { … }`, `… water { … }`, `… clouds { … }`
    *  in scope, each expanded where `particles Name { … }` (or `water`,
@@ -2912,6 +2915,38 @@ export class Parser {
         this.callable = new Set(BUILT_IN_FUNCTION_NAMES);
         if (rule === "scatter") return this.parseScatter(true);
         if (rule === "behavior") return this.parseSwarm(true);
+        let i = this.pos + 2;
+        while (this.at(i).type === TokenType.NEWLINE) i++;
+        if (["dance", "face", "life"].some((k) => this.isWord(this.at(i), k))) {
+          this.advance();
+          this.expect(TokenType.LBRACE);
+          const actor: RigNode = {
+            type: "rig",
+            kind: "anime",
+            options: {},
+            children: [],
+            properties: {},
+          };
+          this.skipNewlines();
+          while (this.current().type !== TokenType.RBRACE) {
+            const t = this.current();
+            if (this.isWord(t, "face") && !actor.face)
+              actor.face = this.parseRigFace();
+            else if (this.isWord(t, "dance") && !actor.dance)
+              actor.dance = this.parseRigDance();
+            else if (this.isWord(t, "life") && !actor.life)
+              actor.life = this.parseRigLife();
+            else
+              throw new ParseError(
+                "An acting motion accepts one face, dance and life block each",
+                t.line,
+                t.column,
+              );
+            this.skipNewlines();
+          }
+          this.advance();
+          return actor;
+        }
         return this.parseAnimate(true);
       });
       try {
@@ -2924,7 +2959,13 @@ export class Parser {
         );
       }
       this.rules.set(name, node);
-      return { type: "define", name, part, rule };
+      return {
+        type: "define",
+        name,
+        part,
+        rule,
+        ...(node.type === "rig" ? { acting: true as const } : {}),
+      };
     }
     const shader =
       braced &&
@@ -6838,7 +6879,33 @@ export class Parser {
         const option = RIG_OPTIONS.find((each) =>
           this.isAnimateLine(token, each),
         );
-        if (option) {
+        if (
+          this.isWord(token, "perform") &&
+          this.peek().line === token.line &&
+          !this.isTaken("perform")
+        ) {
+          this.advance();
+          const alias = this.expect(TokenType.IDENTIFIER);
+          const acting = this.rules.get(String(alias.value));
+          if (kind !== "anime" || acting?.type !== "rig")
+            throw wrong(
+              "perform needs a face, dance or life motion on rig anime",
+              token,
+            );
+          if (
+            (acting.face && node.face) ||
+            (acting.life && node.life) ||
+            (acting.dance && node.dance)
+          )
+            throw wrong(
+              "An acting motion duplicates a face, dance or life block",
+              token,
+            );
+          if (acting.face) node.face = acting.face;
+          if (acting.dance) node.dance = acting.dance;
+          if (acting.life) node.life = acting.life;
+          this.expectEndOfStatement();
+        } else if (option) {
           this.advance();
           if (node.options[option] !== undefined)
             throw wrong(`\`rig\` takes one \`${option}\``, token);
@@ -6870,6 +6937,18 @@ export class Parser {
               token,
             );
           node.dance = this.parseRigDance();
+          this.skipNewlines();
+        } else if (
+          this.isWord(token, "life") &&
+          this.peek().type === TokenType.LBRACE &&
+          !this.isTaken("life")
+        ) {
+          if (kind !== "anime" || node.life)
+            throw wrong(
+              "life needs a rig anime and may appear only once",
+              token,
+            );
+          node.life = this.parseRigLife();
           this.skipNewlines();
         } else if (
           this.isWord(token, "face") &&
@@ -6906,6 +6985,38 @@ export class Parser {
             throw wrong("A `rig` has one `gaze`, and this is another", token);
           // (A `vrm`'s line, word for word; it ends its own statement.)
           node.gaze = this.parseVrmGaze();
+        } else if (
+          (this.isWord(token, "reach") || this.isWord(token, "plant")) &&
+          this.peek().line === token.line &&
+          !this.isTaken(String(token.value))
+        ) {
+          const reach = this.isWord(token, "reach");
+          this.advance();
+          const side = this.current();
+          const right = this.isWord(side, "right");
+          if (!right && !this.isWord(side, "left"))
+            throw wrong("Choose left or right for a limb contact", side);
+          this.advance();
+          const ik: IkNode = {
+            type: "ik",
+            contact: reach ? "reach" : "plant",
+            line: token.line,
+            name: [
+              {
+                type: "string",
+                value: (reach ? "hand " : "foot ") + (right ? "right" : "left"),
+              },
+            ],
+            commands: [],
+          };
+          ik.commands = this.parseIkBody(ik);
+          ik.pole ??= {
+            line: token.line,
+            values: (reach ? [-1, -0.45, right ? 0.32 : -0.32] : [1, 0, 0]).map(
+              (value) => ({ type: "number" as const, value }),
+            ),
+          };
+          node.children.push(ik);
         } else if (this.isWord(token, "bare") && !this.isTaken("bare")) {
           if (node.bare) throw wrong("`rig` takes one `bare`", token);
           this.advance();
@@ -7010,6 +7121,40 @@ export class Parser {
     return node;
   }
 
+  private parseRigLife(): NonNullable<RigNode["life"]> {
+    this.advance();
+    const result: NonNullable<RigNode["life"]> = {};
+    this.expect(TokenType.LBRACE);
+    this.skipNewlines();
+    const names = [
+      "seed",
+      "breathing",
+      "blink",
+      "eyeMotion",
+      "weightShift",
+      "secondaryMotion",
+    ] as const;
+    while (this.current().type !== TokenType.RBRACE) {
+      const token = this.current();
+      const key = names.find(
+        (name) =>
+          token.type !== TokenType.STRING &&
+          String(token.value).toLowerCase() === name.toLowerCase(),
+      );
+      if (!key || result[key])
+        throw new ParseError(
+          "life accepts one line each for " + names.join(", "),
+          token.line,
+          token.column,
+        );
+      this.advance();
+      result[key] = { line: token.line, value: this.parsePathValue() };
+      this.expectEndOfStatement();
+      this.skipNewlines();
+    }
+    this.advance();
+    return result;
+  }
   /** `face { blink every 3; key bar 2 expression happy mouth a; key beat 9
    *  wink left }`: its words read here alone, as a `dance`'s are. A `vrm`'s
    *  takes its own expressions, and no `hands`. */
@@ -7042,11 +7187,10 @@ export class Parser {
       this.advance();
       return found;
     };
-    // A `vrm`'s alone: `weight W`, right after an expression's or a mouth's name.
+    // `weight W`, right after an expression's or a mouth's name.
     const weight = (line: number): Expression | undefined => {
       const token = this.current();
-      if (!vrm || token.line !== line || said(token) !== "weight")
-        return undefined;
+      if (token.line !== line || said(token) !== "weight") return undefined;
       this.advance();
       if (this.current().line !== line || !this.startsValue())
         throw wrong("`weight` needs a number from 0 to 1", token);
@@ -7115,7 +7259,7 @@ export class Parser {
             if (key.mouth) throw twice();
             this.advance();
             key.mouth = pick(ANIME_MOUTHS, "mouth", at);
-            const share = weight(token.line);
+            const share = vrm ? weight(token.line) : undefined;
             if (share) key.mouthWeight = share;
           } else if (name === "wink") {
             if (key.wink) throw twice();

@@ -1744,6 +1744,12 @@ export async function run(
         await runField(argv.slice(1), deps.cwd, deps.stdout);
         return 0;
       }
+      if (word === "acting-review") {
+        const { actingReview } = await import("./actingReview");
+        const report = await actingReview(argv, deps.cwd);
+        deps.stdout(JSON.stringify(report, null, 2) + "\n");
+        return report.ok ? 0 : 1;
+      }
       if (word === "direct") {
         const { direct } = await import("./direct");
         if (!given.frames) await loadWebGPU(deps);

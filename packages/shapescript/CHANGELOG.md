@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.110.0
+
+- [Anime portraits](docs/portrait.md) add optional cheek, jaw, pupil, skin gloss and build controls.
+- [Acting](docs/acting.md) combines weighted expressions, seeded idle motion and dance as reusable motion parts with `perform`.
+- [Rig contacts](docs/rig-contacts.md) add wrist and foot locks. The local `acting-review` command checks face framing, head direction and solver slip.
+
 ## 8.109.0
 
 - Compare camera and lighting alternatives with [direct](docs/direct.md) and review every requested time before adopting a take.

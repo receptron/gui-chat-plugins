@@ -1,0 +1,60 @@
+// Lean into a handrail, grasp it briefly and release.
+camera {
+ position 2.7 1.3 3.6
+ target .12 .88 0
+ fov .15
+}
+background .38 .5 .61
+light { color 1 1 1 .38 }
+light {
+ orientation 0 .28 .18
+ color 1 .84 .64 .56
+}
+cube {
+ position 0 -.04 0
+ size 3 .08 2.5
+ color .24 .27 .32
+}
+cube {
+ position .1 .025 -.14
+ size .65 .05 .22
+ color .41 .45 .51
+}
+group {
+ color .64 .22 .045
+ metallicity .45
+ cylinder {
+  position .315 1.033 0
+  orientation 0 0 .5
+  size .029 1.5 .029
+ }
+ for z in (-.68 .68) {
+  cylinder {
+   position .315 .515 z
+   size .035 1.03 .035
+  }
+ }
+}
+rig anime {
+ name "Passenger"
+ height 1.6
+ outfit "casual"
+ color .047 .18 .2
+ hair .1 .048 .03
+ animeHead { hair bob }
+ face {
+  key 0 hands relaxed
+  key .85 hands open right
+  key 1.15 hands fist right
+  key 1.93 hands open right
+  key 2.7 hands relaxed
+ }
+ reach right {
+  fk 0 .2
+  lock 1 2 position .31 1.1 .19
+  fk 2.8 3
+ }
+ plant left {
+  lock 0 3 position 0 .05 -.083
+ }
+}

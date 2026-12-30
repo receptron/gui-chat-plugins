@@ -490,6 +490,8 @@ import {
   type AnimeMouth,
 } from "./anime";
 import { animeSwings } from "./animeBones";
+import { rigContacts } from "./rigContacts";
+import { animeLife, lifeEyes } from "./animeLife";
 import { animeGazeLook, animeGazeRig } from "./animeGaze";
 import {
   MOST_PICTURE_HEADS,
@@ -11893,10 +11895,22 @@ export class Converter {
         `has an \`animeHead\` (line ${node.head.line}), which only a \`rig anime\` has`,
       );
     const headSpec = node.head ? this.animeHeadSpec(node.head) : undefined;
+    const contacts = rigContacts(node, layout);
+    const life =
+      node.life && facePlan
+        ? animeLife(
+            node.life,
+            (e) => this.evaluator.evaluateToNumber(e),
+            facePlan,
+            !!node.face?.blink,
+            moved,
+          )
+        : undefined;
+    const acting = life?.motion ?? moved;
     const keyed =
       facePlan && facePlan.hands.length > 0
-        ? animeHands(layout, facePlan, moved)
-        : moved;
+        ? animeHands(layout, facePlan, acting)
+        : acting;
 
     // The bones a `gaze` turns are bones that move, so the skins bend at them
     // (the neck's, and the chest's where the torso follows with a `lag`).
@@ -11915,7 +11929,7 @@ export class Converter {
         type: "skeleton",
         ...(line === undefined ? {} : { line }),
         properties,
-        children: [...this.rigBones(layout, posed, line), ...node.children],
+        children: [...this.rigBones(layout, posed, line), ...contacts.children],
       },
       {
         where,
@@ -11926,6 +11940,7 @@ export class Converter {
           ...(danced ? { dance: danced.dance } : {}),
         },
         iks: layout.legs.flatMap(({ foot, pole }): IkDraft[] => {
+          if (contacts.planted.has(foot)) return [];
           const spans = keyed?.spans.get(foot);
           return keyed && spans
             ? [
@@ -11976,7 +11991,7 @@ export class Converter {
                 facePlan ?? this.animeFace(node, 0),
                 swing,
                 headSpec,
-                gazing ? gazeFace : undefined,
+                gazing || life ? gazeFace : undefined,
               ),
               line,
             );
@@ -12034,7 +12049,7 @@ export class Converter {
     );
     // Standing still with nothing of the script's in it, all that moves is its
     // face and what swings with that.
-    if (kind === "anime" && !moved && node.children.length === 0)
+    if (kind === "anime" && !life && !moved && node.children.length === 0)
       for (const track of this.tracks.slice(before))
         this.idleFaceTracks.add(track);
     if (anime) {
@@ -12042,6 +12057,8 @@ export class Converter {
         .at(-1)
         ?.bones.find((each) => each.name === "head")?.object;
       if (head) this.rigHeads.set(group, head);
+      if (head && life && !gazing)
+        this.naturalEffects.push(lifeEyes(head, gazeFace, life));
     }
     if (gazing) this.gazeRig(group, gazing, gazeFace, where);
     if (placing && danced && named !== undefined && this.formation) {
@@ -12146,7 +12163,17 @@ export class Converter {
         throw new Error(
           `${where}: its \`key\` (line ${key.line}) needs a time of 0 or more, not ${time}`,
         );
-      return { ...key, seconds: this.stageSeconds(time, key.unit) };
+      const weight = key.expressionWeight
+        ? this.evaluator.evaluateToNumber(key.expressionWeight)
+        : undefined;
+      if (weight !== undefined && !(weight >= 0 && weight <= 1))
+        throw Error(
+          where +
+            " key line " +
+            key.line +
+            ": expected expression weight from 0 to 1",
+        );
+      return { ...key, seconds: this.stageSeconds(time, key.unit), weight };
     });
     if (keys.length > MAX_POSE_KEYS)
       throw new ShapeScriptLimitError(
@@ -12182,7 +12209,13 @@ export class Converter {
       ),
       expressions: sorted.flatMap((key) =>
         key.expression
-          ? [{ time: key.seconds, name: key.expression as AnimeExpression }]
+          ? [
+              {
+                time: key.seconds,
+                name: key.expression as AnimeExpression,
+                ...(key.weight === undefined ? {} : { weight: key.weight }),
+              },
+            ]
           : [],
       ),
       mouths: this.spokenMouths(
