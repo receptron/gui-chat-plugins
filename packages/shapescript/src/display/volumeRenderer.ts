@@ -1,3 +1,4 @@
+import { createPlumeTexture, plumeFields, type Plume } from "./plumeReplay";
 import { volumeClock, sameVolumeWindows } from "./volumeTime";
 import * as T from "three";
 import type { VolumeSpec } from "../shapescript/types";
@@ -148,6 +149,7 @@ export function createVolumeRenderer(
     output,
     combine,
   );
+  const plumes = new Map<Plume, ReturnType<typeof createPlumeTexture>>();
   const cache = createVolumeCache(renderer, draw);
   const shaders = new Map<string, T.ShaderMaterial>();
   const volumePass = { value: 0 };
@@ -173,6 +175,17 @@ export function createVolumeRenderer(
     put("detail", [v.noiseScale, v.falloff, v.seed * 0.193]);
     put("sigma", isCloud(v) && !v.glsl ? scale / v.size[1] : v.density);
     put("clock", volumeClock(v, time));
+    const baked = plumeFields.get(v);
+    if (baked) {
+      let plume = plumes.get(baked);
+      if (!plume) {
+        plume = createPlumeTexture(baked);
+        plumes.set(baked, plume);
+        resources.push(plume.texture);
+      }
+      plume.seek(volumeClock(v, time));
+      put("plume", plume.texture);
+    }
     if (!isCloud(v)) return;
     const maps = cache.get(v);
     u.flowNoise = { value: maps.flowNoise };
@@ -199,6 +212,7 @@ export function createVolumeRenderer(
         v.glsl,
         !!v.localLights,
         !!v.advection,
+        plumeFields.has(v),
       ]),
     ]);
     let shader = shaders.get(key);
@@ -259,7 +273,11 @@ export function createVolumeRenderer(
         .map(({ spec }) => quality[spec.quality])
         .reduce((a, b) => (a[1] > b[1] ? a : b));
       const clouds = visible.map((e) => e.spec).filter(isCloud);
-      compact = clouds.reduce((n, v) => n + (v.glsl ? 1 : 2), 3) > units;
+      compact =
+        clouds.reduce(
+          (n, v) => n + (v.glsl ? 1 : 2),
+          3 + visible.filter(({ spec }) => plumeFields.has(spec)).length,
+        ) > units;
       cache.begin(clouds, time, compact);
       clouds.forEach((v) => cache.get(v));
       const tiled = visible.length > limit;

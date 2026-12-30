@@ -53,6 +53,7 @@ import {
 } from "../display/postprocess";
 import { encodeGray16Png, encodeRgbaPng } from "../export/png";
 import { describeWarnings, isMotionWarning } from "../shapescript/diagnostics";
+import { bindPlume } from "../display/plumeReplay";
 import { applyImpostorBundle } from "../shapescript/impostorBundle";
 import { disposeObject3D } from "../shapescript/dispose";
 import {
@@ -93,6 +94,7 @@ export interface PageJob {
   vertexCache?: string;
   physicsWindow?: boolean;
   physicsBake?: string;
+  volumePieces?: number;
   impostorPieces?: number;
   meter?: boolean | "preview";
   profile?: boolean;
@@ -309,7 +311,7 @@ export function drawStatsOf(
 export interface MulmoPage {
   /** Keeps a piece of a survey's bytes, as base64, for the next `open`. */
   hold(piece: string): void;
-  open(job: PageJob): Promise<PageOpened>;
+  open(job: PageJob, embeddedPlume?: Uint8Array): Promise<PageOpened>;
   /** One frame at `time` seconds (kept within the motion), as a PNG data
    *  URL. */
   present(time: number): void;
@@ -393,6 +395,7 @@ function makeStage(
   pictures: Record<string, TextureAsset> | undefined,
   survey: Survey | undefined,
   impostors?: Uint8Array,
+  volumeCache?: Uint8Array,
 ): PageOpened & Stage {
   const text = job.physicsBake;
   const model = astToThreeJS(parseShapeScript(job.script), {
@@ -419,6 +422,7 @@ function makeStage(
     }
   }
   const info = sceneInfoOf(model);
+  if (volumeCache) bindPlume(info.volumes, volumeCache);
   const overlays: readonly Overlay[] = info.overlays ?? [];
   const warnings = stageWarnings(info);
   if (overlays.some((overlay) => overlay.image !== undefined))
@@ -935,8 +939,13 @@ const page: MulmoPage = {
   hold(piece) {
     held.push(Uint8Array.from(atob(piece), (letter) => letter.charCodeAt(0)));
   },
-  async open(job) {
+  async open(job, embeddedPlume) {
     page.close();
+    const volumeCache =
+      embeddedPlume ??
+      (job.volumePieces
+        ? joinBytes(held.splice(0, job.volumePieces))
+        : undefined);
     const pieces = held;
     held = [];
     const urls =
@@ -956,6 +965,7 @@ const page: MulmoPage = {
       job.impostorPieces
         ? joinBytes(pieces.slice(0, job.impostorPieces))
         : undefined,
+      volumeCache,
     );
     stage = made;
     return { duration: made.duration, warnings: made.warnings };

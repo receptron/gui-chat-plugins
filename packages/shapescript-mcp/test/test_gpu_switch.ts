@@ -1,6 +1,16 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
-import { gpuFailure, gpuUnavailable } from "../src/view/gpu";
+import {
+  astToThreeJS,
+  disposeObject3D,
+  parseShapeScript,
+} from "@gui-chat-plugin/shapescript";
+import { features } from "../src/catalog";
+import {
+  gpuFailure,
+  gpuUnavailable,
+  hasLayeredMaterial,
+} from "../src/view/gpu";
 
 it("separates secure context, missing API, and scene restrictions before loading WebGPU", () => {
   assert.equal(gpuUnavailable(undefined, true, true, true), undefined);
@@ -27,4 +37,26 @@ it("attributes WebGPU errors to the failing phase and preserves the diagnostic",
   assert.match(gpuFailure("start", new Error("pipeline")), /startup.*pipeline/);
   assert.match(gpuFailure("device", "lost"), /device.*lost/);
   assert.match(gpuFailure("draw", "invalid state"), /draw.*invalid state/);
+});
+
+it("prefers WebGPU for generated shells and strands while allowing unused definitions", () => {
+  for (const name of ["strands surface", "strands gridXZ", "glsl shells"]) {
+    const source = features.find((f) => f.name === name)?.example;
+    assert.ok(source);
+    const group = astToThreeJS(parseShapeScript(source));
+    try {
+      assert.equal(hasLayeredMaterial(group), true);
+    } finally {
+      disposeObject3D(group);
+    }
+  }
+  const velvet = features.find((f) => f.name === "strands surface")?.example;
+  assert.ok(velvet);
+  const unused = velvet.replace("material Velvet", "color .8 .3 .2");
+  const group = astToThreeJS(parseShapeScript(unused));
+  try {
+    assert.equal(hasLayeredMaterial(group), false);
+  } finally {
+    disposeObject3D(group);
+  }
 });

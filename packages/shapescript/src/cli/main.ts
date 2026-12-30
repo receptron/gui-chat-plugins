@@ -1,3 +1,5 @@
+import { readBounded } from "./readBounded";
+import { MAX_PLUME_BYTES, bindPlume } from "../display/plumeReplay";
 import { rigidImport } from "./rigidImport";
 import { evidencePage } from "./evidencePage";
 import { tileDiff } from "./tileDiff";
@@ -152,6 +154,7 @@ export type WithFrames = (
     vertexCache?: string;
     physicsWindow?: boolean;
     physicsBake?: string;
+    volumeCache?: Uint8Array;
     impostors?: Uint8Array;
   },
   use: (
@@ -247,6 +250,7 @@ interface Scene {
   vertexCache?: string;
   physicsWindow?: boolean;
   physicsBake?: string;
+  volumeCache?: Uint8Array;
   impostors?: Uint8Array;
   /** The script, with each import as its part's block. */
   script: string;
@@ -364,6 +368,12 @@ async function readScene(
   if (linked?.terrain) scene.terrain = linked.terrain.survey;
   else if (options.terrain !== undefined)
     scene.terrain = await readTerrain(options.terrain, deps);
+  if (options.volumeCache !== undefined)
+    scene.volumeCache = await readBounded(
+      path.resolve(cwd, options.volumeCache),
+      MAX_PLUME_BYTES,
+      "PLM1",
+    );
   if (options.vertexCache !== undefined) {
     const file = path.resolve(cwd, options.vertexCache);
     scene.vertexCache = await readVertexCache(file);
@@ -429,6 +439,7 @@ const frameOptions = (
   ...(scene.physicsBake !== undefined
     ? { physicsBake: scene.physicsBake }
     : {}),
+  ...(scene.volumeCache ? { volumeCache: scene.volumeCache } : {}),
   ...(scene.impostors ? { impostors: scene.impostors } : {}),
 });
 
@@ -498,6 +509,7 @@ function replayInfo(scene: Scene) {
             text,
           ),
   );
+  if (scene.volumeCache) bindPlume(result.info.volumes, scene.volumeCache);
   result.duration = Math.max(result.duration, scene.vertexDuration ?? 0);
   return result;
 }
@@ -654,6 +666,7 @@ async function render(
       credits(scene),
       /\.gz$/i.test(options.vertexCache ?? "") ||
         /\.m3p$/i.test(options.physics ?? ""),
+      scene.volumeCache,
     );
     await writeNew(out, shown, new TextEncoder().encode(html));
     deps.stdout(shown + "\n");

@@ -30,6 +30,7 @@ type Browser = Awaited<ReturnType<Puppeteer["launch"]>>;
 type Page = Awaited<ReturnType<Browser["newPage"]>>;
 
 export interface FramesOptions {
+  volumeCache?: Uint8Array;
   vertexCache?: string;
   physicsWindow?: boolean;
   physicsBake?: string;
@@ -457,6 +458,9 @@ export async function withFrames(
       height,
       ...(fonts ? { fonts } : {}),
       ...(texture ? { texture } : {}),
+      ...(options.volumeCache
+        ? { volumePieces: Math.ceil(options.volumeCache.length / HELD_PIECE) }
+        : {}),
       ...(options.impostors
         ? { impostorPieces: Math.ceil(options.impostors.length / HELD_PIECE) }
         : {}),
@@ -473,6 +477,7 @@ export async function withFrames(
     try {
       // Transfer the atlas, then survey heights and classes, in bounded pieces.
       for (const { buffer, byteOffset, byteLength } of [
+        ...(options.volumeCache ? [options.volumeCache] : []),
         ...(options.impostors ? [options.impostors] : []),
         ...(terrain ? [terrain.heights, terrain.mask] : []),
       ])

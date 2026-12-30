@@ -1,4 +1,5 @@
 import { densityNoise } from "./densityNoise";
+import { plumeFields } from "./plumeReplay";
 import { densityInfo, normalizeDensity } from "../shapescript/glsl";
 import type { VolumeSpec } from "../shapescript/types";
 
@@ -111,6 +112,7 @@ export function bakeDensity(source: string) {
 }
 
 function medium(v: VolumeSpec, compact: boolean) {
+  const baked = plumeFields.has(v);
   const extended = densitySignature(v)?.extended;
   const custom = v.glsl ? densityFunction(v.glsl) : "";
   const packed = compact && !custom;
@@ -147,14 +149,16 @@ function medium(v: VolumeSpec, compact: boolean) {
  vec3 q=p/extent@+.5;
  float edge=max(max(abs(q.x-.5),abs(q.y-.5)),abs(q.z-.5));
  ${
-   custom
-     ? extended
-       ? "float rho=customDensity@(p);"
-       : `float rho=densityAt@(p-speed@*clock@,controls@,clock@);
+   baked
+     ? "float rho=3.*textureLod(plume@,q,0.).r;"
+     : custom
+       ? extended
+         ? "float rho=customDensity@(p);"
+         : `float rho=densityAt@(p-speed@*clock@,controls@,clock@);
  if(isnan(rho)||isinf(rho))return;
  rho=clamp(rho,0.,32.);`
-     : v.advection
-       ? `
+       : v.advection
+         ? `
  // Backtrace the source footprint through a divergence-free lateral
  // velocity field. Integrate a fixed number of steps at any seek time.
  float rise=motion@.y+speed@.y;
@@ -175,7 +179,7 @@ function medium(v: VolumeSpec, compact: boolean) {
  float width=mix(1.,.45+.9*f,advection@);
  float rho=(.09+1.6*smoothstep(.2,.74,f))*exp(-q.y*detail@.y)*exp(-dot(radial,radial)*mix(150.,12.,q.y)/width);
  `
-       : `
+         : `
  vec3 local=p-speed@*clock@;
  local.y-=motion@.y*clock@;
  local.x+=motion@.x*p.y+motion@.z*sin(local.y+clock@);
@@ -184,7 +188,7 @@ function medium(v: VolumeSpec, compact: boolean) {
  float rho=${v.type === "fog" ? "exp(-detail@.y*q.y*4.)*(.32+1.36*f)" : `(.12+1.32*smoothstep(.16,.74,f))*exp(-q.y*detail@.y)*exp(-dot(q.xz-.5,q.xz-.5)*mix(85.,8.,q.y))`};
  `
  }
- ${extended ? "" : "rho*=1.-smoothstep(.425,.5,edge);"}
+ ${extended || baked ? "" : "rho*=1.-smoothstep(.425,.5,edge);"}
  if(rho<.0001)return;
  vec3 radiance=vec3(.60,.69,.80)+sunColor*(.45+phase@)*lightVisibility(point,extent@.y);
  ${v.localLights ? "radiance+=localGain@*pointRadiance(point,rayDir,g@,rho*sigma@);" : ""}
@@ -192,6 +196,7 @@ function medium(v: VolumeSpec, compact: boolean) {
   return `
  uniform vec3 centre@,extent@,speed@,motion@,tint@,detail@;
  uniform float clock@,sigma@,scatter@,g@;
+ ${baked ? "uniform sampler3D plume@;" : ""}
  ${v.advection ? "uniform float advection@;" : ""}
  ${v.localLights ? "uniform float localGain@;" : ""}
  uniform vec4 controls@;

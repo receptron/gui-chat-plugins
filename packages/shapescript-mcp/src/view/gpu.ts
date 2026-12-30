@@ -1,4 +1,4 @@
-import type { PerspectiveCamera } from "three";
+import type { InstancedMesh, Object3D, PerspectiveCamera } from "three";
 import { LiveWebGpuTimer, type WebGpuTiming } from "./liveWebGpuTimer";
 type Stage = {
   timing?: WebGpuTiming;
@@ -30,6 +30,28 @@ type Module = {
 declare const __GPU_VIEW_URL__: string;
 export const previewUrl =
   typeof __GPU_VIEW_URL__ === "string" ? __GPU_VIEW_URL__ : "";
+
+// Check the generated instances, including inactive LODs. Searching the
+// source would also match unused shader definitions and miss imported parts.
+// These are the same shader key tags used for the WGSL geometry path.
+export function hasLayeredMaterial(model: Object3D): boolean {
+  let found = false;
+  model.traverse((node) => {
+    const mesh = node as InstancedMesh;
+    if (found || !mesh.isInstancedMesh) return;
+    for (const material of [mesh.material].flat()) {
+      const key = material.customProgramCacheKey();
+      if (
+        key.startsWith("shapescript-glsl-") &&
+        /:(?:shell|strands)(?:$|:)/.test(key)
+      ) {
+        found = true;
+        break;
+      }
+    }
+  });
+  return found;
+}
 
 // A missing API is a property of this browsing context. Do not infer a GPU
 // driver or scene failure until an adapter was actually requested.
@@ -69,6 +91,7 @@ export function gpuSwitch(
   options: object,
   blocked: string | undefined,
   updateStream: () => void,
+  preferGPU = false,
 ) {
   const button = document.createElement("button");
   button.type = "button";
@@ -146,6 +169,8 @@ export function gpuSwitch(
       fail(gpuFailure(phase, e));
     }
   };
+  // Keep the first WebGL frame visible until the GPU queue completes.
+  if (preferGPU && !unavailable) button.click();
   return {
     timeMs: () => gpuMs,
     draw(

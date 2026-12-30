@@ -122,6 +122,7 @@ export interface CliOptions {
   bundleGeometry?: string;
   textures?: Record<string, string>;
   physics?: string;
+  volumeCache?: string;
   vertexCache?: string;
   replayHtml?: boolean;
   physicsWindow?: boolean;
@@ -341,6 +342,7 @@ Options:
                        experimental WebGPU preview uses Node and the webgpu
                        package without Chromium. Use the matching
                        mulmo3d-webgpu.mjs. Passes and impostors require WebGL.
+  --volume-cache FILE  Replay a local PLM1 density bake in one smoke or steam volume (render, inspect, movie).
   --vertex-cache FILE  Use local fixed-topology frames with check, render, inspect, movie, storyboard or analyze-motion.
   --current VX,VZ    World-space water flow in m/s for --engine buoyancy.
   --vortex X,Z,R,V   Swirl at X,Z reaching signed speed V m/s at radius R metres.
@@ -409,6 +411,7 @@ const VALUED: Record<string, readonly Command[]> = {
   vortex: ["bake-physics"],
   "ball-density": ["bake-physics"],
   preview: ["bake-physics", "benchmark", "render"],
+  "volume-cache": ["render", "inspect", "movie"],
   "vertex-cache": [
     "check",
     "render",
@@ -835,6 +838,8 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
     options.preview = preview;
     if (command === "benchmark") options.profile = true;
   }
+  const volumeCache = text("volume-cache");
+  if (volumeCache !== undefined) options.volumeCache = volumeCache;
   const vertexCache = text("vertex-cache");
   if (vertexCache !== undefined) options.vertexCache = vertexCache;
   const physics = text("physics");
@@ -927,7 +932,7 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
     if (time !== undefined && times !== undefined)
       throw new UsageError("give --time or --times, not both");
     if (
-      (options.vertexCache || options.physics) &&
+      (options.volumeCache || options.vertexCache || options.physics) &&
       /[.]html$/i.test(out ?? "")
     ) {
       if (

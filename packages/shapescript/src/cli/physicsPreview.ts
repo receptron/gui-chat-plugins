@@ -7,6 +7,7 @@ export function physicsPreview(
   job: PageJob,
   credits: string[],
   compress = false,
+  volumeCache?: Uint8Array,
 ): string {
   const embedded = { ...job };
   const compressed: Partial<Record<"vertexCache" | "physicsBake", string>> = {};
@@ -22,6 +23,7 @@ export function physicsPreview(
     }
   }
   const data = JSON.stringify({
+    ...(volumeCache ? { plume: gzipSync(volumeCache).toString("base64") } : {}),
     job: embedded,
     credits,
     compressed,
@@ -43,7 +45,7 @@ footer{max-width:90vw;white-space:pre-wrap;color:#b6cad6}
 <script>${browserBundle().replace(/<\/script/gi, "<\\/script")}</script>
 <script>
 (async()=>{
-const {job,credits,compressed}=JSON.parse(document.getElementById("take").textContent);
+const {job,credits,compressed,plume}=JSON.parse(document.getElementById("take").textContent);
 for(const key of ["vertexCache","physicsBake"]){
   if(!compressed[key]) continue;
   if(typeof DecompressionStream==="undefined") throw Error("This replay needs gzip support. Use a recent browser or export again with uncompressed input.");
@@ -51,7 +53,13 @@ for(const key of ["vertexCache","physicsBake"]){
   const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
   job[key]=await new Response(stream).text();
 }
-const {duration,warnings}=await window.mulmo3d.open(job);
+let density;
+if(plume){
+  const bytes=Uint8Array.from(atob(plume),c=>c.charCodeAt(0));
+  const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+  density=new Uint8Array(await new Response(stream).arrayBuffer());
+}
+const {duration,warnings}=await window.mulmo3d.open(job,density);
 document.body.insertAdjacentHTML("afterbegin","<header>MULMO3D <small>PHYSICS · LOCAL REPLAY</small></header>");
 document.body.insertAdjacentHTML("beforeend",'<nav><button>Play</button><input aria-label="Time" type="range" step="any" min="0"><output></output><select aria-label="Speed"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></nav><footer></footer>');
 const get=s=>document.querySelector(s), bar=get("input"), btn=get("button"), speed=get("select");

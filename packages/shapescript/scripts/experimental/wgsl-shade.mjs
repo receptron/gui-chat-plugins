@@ -4,6 +4,7 @@ import {
   shadeTokens,
   densityTokens,
   deformTokens,
+  validateGrow,
 } from "../../src/shapescript/glsl.ts";
 
 const type = (n) => (n === 1 ? "f32" : `vec${n}f`);
@@ -17,6 +18,11 @@ export function densityWGSL(source) {
 }
 export function deformWGSL(source) {
   return lower(deformTokens(source));
+}
+export function growWGSL(source) {
+  // Only split the canonical form. Its numbers always have a decimal
+  // point, so a separate dot is unambiguously a swizzle.
+  return lower(validateGrow(source).match(/\d+\.\d+|\w+|\S/g));
 }
 function lower(tokens) {
   const surface = tokens[0] === "Surface";

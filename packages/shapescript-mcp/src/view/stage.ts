@@ -1,7 +1,7 @@
 import { LiveGpuTimer } from "./liveGpuTimer";
 import { LiveQuality } from "./liveQuality";
 import { physicsOptions } from "../modelAsset";
-import { gpuSwitch, previewUrl } from "./gpu";
+import { gpuSwitch, hasLayeredMaterial, previewUrl } from "./gpu";
 import { streamParts, type StreamView } from "./stream";
 import { castVoice } from "../characters";
 // The model on screen: a Three.js scene the user turns, with the engine's own
@@ -505,6 +505,7 @@ export function makeStage(holder: HTMLElement): Stage {
               camera,
               playback?.playing ? playback.time : undefined,
             ),
+          hasLayeredMaterial(group),
         );
       lettering = info.overlays ?? [];
       for (const c of lettering) {

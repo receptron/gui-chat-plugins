@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { Body, ConvexPolyhedron, Plane, Vec3, World } from "cannon-es";
+import { ShapeUtils, Vector2 } from "three";
 import { replayDebris } from "./debris.mjs";
 
 function bisect(polygon, [x, y], [u, v]) {
@@ -77,6 +78,77 @@ const point = (v) =>
   v.length === 2 &&
   [v[0], v[1]].every((t) => Number.isFinite(t) && t >= 0 && t <= 1);
 
+function signedArea(ring) {
+  return ring.reduce(
+    (sum, a, i) => sum + cross([0, 0], a, ring[(i + 1) % ring.length]) / 2,
+    0,
+  );
+}
+
+function convex(ring) {
+  return ring.every(
+    (a, i) =>
+      cross(a, ring[(i + 1) % ring.length], ring[(i + 2) % ring.length]) >
+      1e-12,
+  );
+}
+
+// A vertex on a nonincident edge is also a self-intersection.
+function intersects(a, b, c, d) {
+  for (let i = 0; i < 2; i++)
+    if (
+      Math.max(a[i], b[i]) < Math.min(c[i], d[i]) ||
+      Math.max(c[i], d[i]) < Math.min(a[i], b[i])
+    )
+      return false;
+  return (
+    cross(a, b, c) * cross(a, b, d) <= 0 && cross(c, d, a) * cross(c, d, b) <= 0
+  );
+}
+
+// Remove a shared diagonal only when the combined rim stays strictly convex.
+// This leaves real seams where a single convex collider would span a notch.
+function mergeRegions(a, b) {
+  for (const [i, p] of a.entries()) {
+    const j = b.indexOf(p);
+    if (j < 0 || a[(i + 1) % a.length] !== b.at(j - 1)) continue;
+    const rim = [
+      ...a.slice(i + 1),
+      ...a.slice(0, i + 1),
+      ...b.slice(j + 1),
+      ...b.slice(0, j),
+    ];
+    rim.pop(); // second copy of the other endpoint
+    if (convex(rim)) return rim;
+  }
+}
+
+function regionsFor(ring) {
+  if (convex(ring)) return [ring];
+  const parts = ShapeUtils.triangulateShape(
+    ring.map(([x, y]) => new Vector2(x, y)),
+    [],
+  ).map((indices) => indices.map((i) => ring[i]));
+  if (
+    !parts.length ||
+    parts.some((part) => !convex(part)) ||
+    Math.abs(parts.reduce((s, p) => s + signedArea(p), 0) - signedArea(ring)) >
+      1e-10
+  )
+    throw Error("Degenerate fracture outline");
+  for (let i = 0; i < parts.length; i++) {
+    for (let j = i + 1; j < parts.length; j++) {
+      const merged = mergeRegions(parts[i], parts[j]);
+      if (merged) {
+        parts[i] = merged;
+        parts.splice(j, 1);
+        j = i;
+      }
+    }
+  }
+  return parts;
+}
+
 // Coordinates are fractions of size from the lower left corner of the plate.
 function plate(
   outline = [
@@ -94,30 +166,40 @@ function plate(
     !Array.from(outline).every(point)
   )
     throw Error("Invalid fracture outline: expected 3 to 32 points in [0,1]²");
-  const ring =
-    cross(...outline.slice(0, 3)) < 0 ? outline.slice().reverse() : outline;
-  const n = ring.length;
-  const center =
-    origin === undefined
-      ? [0, 1].map((i) => ring.reduce((sum, p) => sum + p[i], 0) / n)
-      : origin;
-  if (!point(center)) throw Error("Invalid fracture origin");
-  let area = 0;
-  for (let i = 0; i < n; i++) {
-    const j = (i + 1) % n;
-    // Checking every vertex against every edge also rejects star polygons.
-    for (let k = 0; k < n; k++)
-      if (k !== i && k !== j && cross(ring[i], ring[j], ring[k]) < 1e-6)
-        throw Error(
-          "Expected a strictly convex fracture outline with distinct corners",
-        );
-    if (cross(ring[i], ring[j], center) < -1e-12)
-      throw Error("Outside fracture origin");
-    area += cross(ring[i], ring[j], center) / 2;
-  }
-  if (area < 0.01 - 1e-12)
+  const area = signedArea(outline);
+  if (Math.abs(area) < 0.01 - 1e-12)
     throw Error("Invalid fracture outline too small (minimum 1% of plate)");
-  return { ring, center };
+  const ring = area < 0 ? outline.slice().reverse() : outline;
+  const n = ring.length;
+  for (const [i, a] of ring.entries()) {
+    const b = ring[(i + 1) % n];
+    if (Math.abs(cross(ring.at(i - 1), a, b)) < 1e-6)
+      throw Error("Expected distinct, non-collinear fracture outline corners");
+    for (let j = i + 2; j < n; j++) {
+      if ((j + 1) % n === i) continue;
+      if (intersects(a, b, ring[j], ring[(j + 1) % n]))
+        throw Error("Self-intersecting fracture outline");
+    }
+  }
+  const regions = regionsFor(ring);
+  const mean = (points) =>
+    [0, 1].map((i) => points.reduce((s, p) => s + p[i], 0) / points.length);
+  const center = origin === undefined ? mean(ring) : origin;
+  if (!point(center)) throw Error("Invalid fracture origin");
+  if (
+    regions.some((part) =>
+      part.every(
+        (a, i) => cross(a, part[(i + 1) % part.length], center) >= -1e-12,
+      ),
+    )
+  )
+    return { regions, center };
+  if (origin !== undefined) throw Error("Outside fracture origin");
+  // The vertex mean can fall in empty space, e.g. between arms of a U.
+  const largest = regions.reduce((a, b) =>
+    signedArea(a) >= signedArea(b) ? a : b,
+  );
+  return { regions, center: mean(largest) };
 }
 
 // Choose an area-weighted triangle, then sample it uniformly in bounded time.
@@ -145,12 +227,12 @@ export function fractureCells(width, height, depth, count, random, outline) {
     depth,
     count,
     random,
-    plate(outline).ring,
+    plate(outline).regions,
     outline === undefined,
   );
 }
 
-function partition(width, height, depth, count, random, ring, rectangle) {
+function partition(width, height, depth, count, random, regions, rectangle) {
   if (
     ![width, height].every((v) => Number.isFinite(v) && v >= 1 && v <= 12) ||
     !Number.isFinite(depth) ||
@@ -161,6 +243,27 @@ function partition(width, height, depth, count, random, ring, rectangle) {
     count > 64
   )
     throw Error("Invalid fracture dimensions or count");
+  if (count < regions.length)
+    throw Error(
+      "Fracture count must be at least " +
+        regions.length +
+        " for this fracture outline",
+    );
+  // Give each region one body, then split the largest average shard.
+  const areas = regions.map(signedArea);
+  const counts = regions.map(() => 1);
+  for (let i = regions.length; i < count; i++) {
+    let best = 0;
+    for (let j = 1; j < regions.length; j++)
+      if (areas[j] / counts[j] > areas[best] / counts[best]) best = j;
+    counts[best]++;
+  }
+  return regions.flatMap((ring, i) =>
+    partitionRegion(width, height, depth, counts[i], random, ring, rectangle),
+  );
+}
+
+function partitionRegion(width, height, depth, count, random, ring, rectangle) {
   const outline = ring.map(([x, y]) => [(x - 0.5) * width, y * height]);
   const draw = rectangle
     ? () => [(random() - 0.5) * width, random() * height]
@@ -239,7 +342,7 @@ export function bakeFracture(config = {}) {
     (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296;
   const [width, height, depth] = size;
   const {
-    ring,
+    regions,
     center: [ox, oy],
   } = plate(outline, origin);
   const cells = partition(
@@ -248,7 +351,7 @@ export function bakeFracture(config = {}) {
     depth,
     count,
     random,
-    ring,
+    regions,
     outline === undefined,
   );
   const world = new World({ gravity: new Vec3(0, -9.81, 0), allowSleep: true });

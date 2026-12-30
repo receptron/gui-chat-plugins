@@ -1027,6 +1027,7 @@ function materialSubset(properties: ShapeProperties): MaterialProperties {
   if (properties.displacement !== undefined)
     material.displacement = properties.displacement;
   if (properties.shells !== undefined) material.shells = properties.shells;
+  if (properties.surfaceStrands) material.surfaceStrands = true;
   if (properties.maxWidth) material.maxWidth = properties.maxWidth;
   if (properties.grow) material.grow = properties.grow;
   if (properties.segments) material.segments = properties.segments;
@@ -1822,12 +1823,14 @@ export class Parser {
         properties[key] = n;
       } else if (omit && this.isWord(first, "strands")) {
         this.advance();
-        if (strands || !this.isWord(this.current(), "gridXZ"))
+        const surface = this.isWord(this.current(), "surface");
+        if (strands || (!surface && !this.isWord(this.current(), "gridXZ")))
           throw new ParseError(
-            "Use strands gridXZ once",
+            "Use strands gridXZ or strands surface once",
             first.line,
             first.column,
           );
+        if (surface) properties.surfaceStrands = true;
         strands = first;
         this.advance();
       } else if (omit && this.isWord(first, "lod")) {
@@ -1982,7 +1985,7 @@ export class Parser {
         );
       if (strandOption && !strands)
         throw new ParseError(
-          "grow, segments and maxBend need strands gridXZ",
+          "grow, segments and maxBend need strands gridXZ or strands surface",
           strandOption.line,
           strandOption.column,
         );
@@ -2003,7 +2006,7 @@ export class Parser {
       ) {
         const at = strands ?? layers ?? this.current();
         throw new ParseError(
-          "strands gridXZ needs maxWidth, shells and lod with a positive near distance",
+          "strands gridXZ or strands surface needs maxWidth, shells and lod with a positive near distance",
           at.line,
           at.column,
         );

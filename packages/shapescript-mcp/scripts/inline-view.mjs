@@ -29,13 +29,24 @@ const ZOD = "Invalid input: expected ";
 const whole = readFileSync(built, "utf8");
 if (whole.includes("Неверный ввод"))
   throw new Error("the script has zod's Russian: its languages are bundled");
-const script = packStrings(whole.replace(/\/\*\s*[@#]__PURE__\s*\*\//g, ""), {
+const packed = packStrings(whole.replace(/\/\*\s*[@#]__PURE__\s*\*\//g, ""), {
   least: 8,
   compact: true,
   keep: [NAME, ZOD],
   leastText: 13,
   leastNumbers: 200,
 });
+// Packing introduces frequently used table names after Vite has allocated
+// identifiers. Let esbuild shorten those references across the final module.
+// Keep property names, syntax and inline licence notices intact.
+const script = transformSync(packed, {
+  format: "esm",
+  target: "esnext",
+  charset: "utf8",
+  minifyIdentifiers: true,
+  minifyWhitespace: true,
+  legalComments: "inline",
+}).code;
 if (!script.includes(NAME))
   throw new Error(`the packed script does not say "${NAME}" as it is written`);
 

@@ -64,7 +64,7 @@ In the 640 × 360 benchmark the maximum mean absolute RGB difference across the 
 
 ### Vegetation, playback and titles
 
-The WebGPU View reuses the host's animated overlay meshes after scene grading. Node rasterizes vector titles after grading with the same glyph layouts and anchors. Supply --fonts for additional typefaces. Host images remain unsupported. Temporal filtering applies to advancing interactive frames with a stationary camera. Seeks, dropped frames, camera changes and resizes reset accumulation. CLI frames remain independent.
+The WebGPU View reuses the host's animated overlay meshes after scene grading. Node rasterizes vector titles after grading with the same glyph layouts and anchors. Supply --fonts for additional typefaces. Host images remain unsupported. [Temporal filtering](temporal.md) reprojects colour using scene depth during interactive pans, turns and gentle zooms. Seeks, long frame gaps, camera cuts and resizes reset accumulation. CLI frames remain independent.
 
 On the M2 Max, at 640 × 360, the largest of the mean RGB errors at 0 and 1 seconds was 0.008 for `demos/vertex/Rice.shape` and 3.210 for `RiceLOD.shape`. Removing the latter's four-sample MSAA in a control run reduced this to 0.007. Leave explicit sampling choices intact. Compare both scenes using the benchmark above. The `canopy`, `deform` and `mist` fixtures isolate the three effects.
 
