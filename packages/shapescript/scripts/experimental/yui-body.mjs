@@ -5,9 +5,9 @@ export function addBody(group) {
   const cloth = (color, roughness = 0.85) =>
     new T.MeshStandardMaterial({ color, roughness, side: T.DoubleSide });
   const skin = cloth(0xedb28f, 0.6);
-  const knit = cloth(0x31545a);
-  const trim = cloth(0x294a4e);
-  const tee = cloth(0xfff4df);
+  const knit = cloth(0x34545f);
+  const trim = cloth(0x2f5058);
+  const tee = cloth(0xf1dfc9);
   const navy = cloth(0x303042);
   const belt = cloth(0x222232);
   const boot = cloth(0x96522e, 0.38);
@@ -15,22 +15,51 @@ export function addBody(group) {
   const sole = cloth(0x33201e);
   const button = cloth(0xb17a4c, 0.42);
   button.metalness = 0.28;
-  const stitch = new Uint8Array(32 * 32 * 4);
-  for (let i = 0; i < 1024; i++) {
-    const x = (i % 32) / 32,
-      y = Math.floor(i / 32) / 32;
-    const v = 0.5 + 0.5 * Math.cos(x * Math.PI * 2);
-    const row = Math.cos(2 * Math.PI * (y + Math.abs(x - 0.5) * 0.95));
-    const f = 132 + 78 * v + 44 * row;
-    stitch.set([f, f, f, 255], 4 * i);
+  // Populate an eight-by-eight repeat of yarn loops. The slight changes
+  // in pitch and brightness break up the diagonal rows of perfectly even yarn.
+  function swatch(ribs) {
+    const size = 128,
+      pixels = new Uint8ClampedArray(size * size * 4);
+    let seed = 71;
+    function random() {
+      seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    }
+    const rows = Array.from({ length: 64 }, random);
+    const tau = Math.PI * 2;
+    for (let i = 0; i < size * size; i++) {
+      const u = (i % size) / size,
+        v = Math.floor(i / size) / size;
+      const x =
+        u * 8 +
+        0.06 * Math.cos(tau * (2 * u + v)) +
+        0.04 * Math.sin(tau * (u + 3 * v));
+      const y = v * 8 + 0.09 * Math.cos(tau * (u + 2 * v));
+      const yarn = rows[(Math.floor(x + 8) % 8) + 8 * (Math.floor(y + 8) % 8)];
+      const ridge = Math.cos(tau * x);
+      const loop = Math.cos(tau * (y + 0.72 * Math.abs(x - Math.round(x))));
+      const fuzz = (random() - 0.5) * 75;
+      const f =
+        161 +
+        (ribs ? 63 : 21) * ridge +
+        (ribs ? 13 : 63) * loop +
+        fuzz +
+        103 * (yarn - 0.5);
+      pixels.set([f, f, f, 255], 4 * i);
+    }
+    const map = new T.DataTexture(new Uint8Array(pixels.buffer), size, size);
+    map.wrapS = map.wrapT = T.RepeatWrapping;
+    map.generateMipmaps = true;
+    map.magFilter = T.LinearFilter;
+    map.minFilter = T.LinearMipmapLinearFilter;
+    map.anisotropy = 4;
+    map.needsUpdate = true;
+    return map;
   }
-  const weave = new T.DataTexture(stitch, 32, 32);
-  weave.wrapS = weave.wrapT = T.RepeatWrapping;
-  weave.generateMipmaps = true;
-  weave.magFilter = T.LinearFilter;
-  weave.minFilter = T.LinearMipmapLinearFilter;
-  weave.needsUpdate = true;
-  knit.map = trim.map = weave;
+  knit.map = swatch(false);
+  trim.map = swatch(true);
+  const neck = skin.clone();
+  neck.vertexColors = true;
 
   function add(geometry, material) {
     const mesh = new T.Mesh(geometry, material);
@@ -74,8 +103,9 @@ export function addBody(group) {
       pleats = 0,
     } = {},
   ) {
-    const rows = (stations.length - 1) * 4;
+    const rows = (stations.length - 1) * (mat === neck ? 8 : 4);
     const attr = [],
+      tints = [],
       uv = [],
       ix = [];
     const curves = Array.from(
@@ -104,7 +134,8 @@ export function addBody(group) {
               0.4 * Math.sin(y * 0.066 + 3 * a));
         const front = Math.max(0, Math.cos(a));
         const drop = neckline
-          ? 50 * front ** 1.65 * T.MathUtils.smoothstep(y, -227, -125)
+          ? 8 * T.MathUtils.smoothstep(y, -205, -132) +
+            42 * front ** 1.28 * T.MathUtils.smoothstep(y, -252, -132)
           : 0;
         const x = cx + rx * r * Math.sin(a);
         const crease =
@@ -116,14 +147,36 @@ export function addBody(group) {
           y -
             drop +
             (mat === tee
-              ? 16 * (1 - front) * T.MathUtils.smoothstep(y, -195, -158)
+              ? 22 * (1 - front) * T.MathUtils.smoothstep(y, -195, -158)
               : 0),
           cz + rz * r * Math.cos(a) + crease,
         ];
         if (i === 0) edges[0].push(p);
         if (i === columns) edges[1].push(p);
+        if (mat === neck) {
+          // The paired tendons meet just above the collarbone.
+          const band = (d, w) => Math.exp(-((d / w) ** 2));
+          const h =
+            T.MathUtils.smoothstep(y, -171, -146) *
+            T.MathUtils.smoothstep(-y, 73, 121);
+          const tendon = band(Math.abs(x) - (8 + 0.3 * (y + 155)), 6) * h;
+          const clavicle = band(y + 159 - 0.24 * Math.abs(x), 4);
+          const dip = band(x, 9) * band(y + 155, 8);
+          p[2] += front * (1.5 * tendon + 1.4 * clavicle - 1.5 * dip);
+          const shade =
+            1 -
+            0.24 * dip -
+            0.18 * band(y + 162, 6) -
+            0.32 * band(y + 82, 32) +
+            0.09 * tendon +
+            0.015 * Math.sin(x * 337 + y * 482);
+          tints.push(shade, shade ** 1.2, shade ** 1.4);
+        }
         attr.push(...p);
-        uv.push(t * repeat, y / 3.3);
+        uv.push(
+          (t * repeat) / 8,
+          mat === trim ? -j / 11 : neckline ? -j * 0.63 : y / 19,
+        );
         if (i < columns && j < rows) {
           const k = j * (columns + 1) + i,
             l = k + columns + 1;
@@ -134,34 +187,58 @@ export function addBody(group) {
     const geo = new T.BufferGeometry();
     geo.setAttribute("position", new T.Float32BufferAttribute(attr, 3));
     geo.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+    if (tints.length)
+      geo.setAttribute("color", new T.Float32BufferAttribute(tints, 3));
     geo.setIndex(ix);
     geo.computeVertexNormals();
+    // Average coincident vertices at the UV seam on closed profiles.
+    if (stations.every((s) => !s[5])) {
+      const normals = geo.getAttribute("normal");
+      for (let j = 0; j <= rows; j++) {
+        const a = j * (columns + 1),
+          b = a + columns;
+        const n = new T.Vector3()
+          .fromBufferAttribute(normals, a)
+          .add(new T.Vector3().fromBufferAttribute(normals, b))
+          .normalize();
+        normals.setXYZ(a, n.x, n.y, n.z);
+        normals.setXYZ(b, n.x, n.y, n.z);
+      }
+    }
     add(geo, mat);
     return edges;
   }
-  loft(skin, [
-    [-53, 0, 34, 34, -5],
-    [-93, 0, 34, 35, -6],
-    [-123, 0, 39, 37, -5],
-    [-147, 0, 52, 51, -5],
-    [-170, 0, 66, 48, -4],
-    [-189, 0, 86, 53, -4],
-  ]);
-  loft(tee, [
-    [-163, 0, 58, 51, -4],
-    [-172, 0, 69, 55, -3],
-    [-183, 0, 87, 60, -2],
-    [-211, 0, 119, 79],
-    [-258, 0, 117, 91, 8],
-    [-330, 0, 103, 79],
-    [-424, 0, 93, 66],
-    [-456, 0, 105, 68],
-  ]);
+  loft(
+    neck,
+    [
+      [-53, 0, 34, 34, -5],
+      [-93, 0, 36, 35, -5],
+      [-123, 0, 39, 38, -5],
+      [-147, 0, 54, 48, -5],
+      [-170, 0, 65, 50, -4],
+      [-189, 0, 86, 53, -4],
+    ],
+    { columns: 64 },
+  );
   loft(
     tee,
     [
-      [-160, 0, 58, 52, -4],
-      [-165, 0, 61, 52, -3],
+      [-166, 0, 58, 51, -4],
+      [-172, 0, 69, 55, -3],
+      [-183, 0, 87, 60, -2],
+      [-211, 0, 119, 79],
+      [-258, 0, 117, 91, 8],
+      [-330, 0, 103, 79],
+      [-424, 0, 93, 66],
+      [-456, 0, 105, 68],
+    ],
+    { columns: 40 },
+  );
+  loft(
+    tee,
+    [
+      [-164, 0, 58, 52, -4],
+      [-168, 0, 61, 52, -3],
       [-171, 0, 65, 54, -3],
     ],
     { columns: 180, rib: 0.007 },
@@ -170,10 +247,10 @@ export function addBody(group) {
   const seams = loft(
     knit,
     [
-      [-122, 0, 46, 58, -1, 0.24],
-      [-137, 0, 69, 72, -1, 0.19],
-      [-153, 0, 117, 80, -1, 0.12],
-      [-168, 0, 143, 85, 0, 0.085],
+      [-132, 0, 56, 62, -1, 0.37],
+      [-143, 0, 79, 69, -1, 0.24],
+      [-160, 0, 120, 82, -1, 0.14],
+      [-177, 0, 143, 85, 0, 0.085],
       [-192, 0, 147, 93, 0, 0.044],
       [-220, 0, 143, 100, 3, 0],
       [-262, 0, 137, 108, 9, 0],
@@ -192,19 +269,19 @@ export function addBody(group) {
   loft(
     trim,
     [
-      [-125, 0, 46, 60, 0, 0.23],
-      [-120, 0, 48, 62, 0, 0.23],
-      [-122, 0, 51, 66, 0, 0.22],
-      [-133, 0, 66, 73, 0, 0.18],
-      [-136, 0, 72, 76, 0, 0.16],
-      [-139, 0, 69, 70, 0, 0.16],
+      [-131, 0, 53, 52, 0, 0.38],
+      [-128, 0, 54, 56, 0, 0.38],
+      [-129, 0, 58, 61, 0, 0.32],
+      [-136, 0, 68, 69, 0, 0.31],
+      [-141, 0, 75, 74, 0, 0.3],
+      [-144, 0, 73, 67, 0, 0.29],
     ],
-    { rib: 0.014, columns: 288, repeat: 96, neckline: true },
+    { rib: 0.013, columns: 288, repeat: 96, neckline: true },
   );
   for (let i = 0; i < 2; i++) {
     const edge = seams[i];
     const sign = i === 0 ? 1 : -1;
-    oval(trim, edge[0][0] + sign * 6, edge[0][1], edge[0][2] - 2, 9, 4, 9);
+    oval(trim, edge[0][0] + sign * 6, edge[0][1], edge[0][2] + 1, 9, 6, 10);
     line(
       trim,
       edge.map(([x, y, z]) => [x + sign * 6, y, z - 2]),
@@ -231,12 +308,12 @@ export function addBody(group) {
     ],
     { rib: 0.006, repeat: 128, columns: 384 },
   );
-  for (const target of [-180, -226, -277, -337, -396, -455, -505]) {
+  for (const target of [-181, -226, -277, -337, -396, -455, -505]) {
     const [cx, y, cz] = seams[0].reduce((a, b) =>
       Math.abs(a[1] - target) < Math.abs(b[1] - target) ? a : b,
     );
     const x = cx + 6,
-      z = cz + 11;
+      z = cz + (target === -181 ? 11 : 11);
     oval(piping, x, y, z, 8, 8, 4);
     oval(button, x, y, z + 2, 7, 7, 3);
     for (const u of [-2, 2])
@@ -261,8 +338,8 @@ export function addBody(group) {
     loft(
       knit,
       stations([
-        [-160, 98, 1, 2],
-        [-174, 115, 33, 53],
+        [-176, 88, 1, 2],
+        [-192, 115, 34, 42],
         [-208, 126, 46, 64],
         [-260, 146, 46, 57],
         [-321, 163, 46, 50],

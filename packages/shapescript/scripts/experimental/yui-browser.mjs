@@ -39,7 +39,8 @@ async function start() {
     : "WebGL";
   const query = new URLSearchParams(location.search);
   if (query.has("still")) {
-    pose({ smile: 0.08, gaze: 0.06 });
+    head.rotation.y = 0.05;
+    pose({});
     return still(
       renderer,
       scene,

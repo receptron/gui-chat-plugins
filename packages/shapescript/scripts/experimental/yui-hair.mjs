@@ -5,8 +5,9 @@ import * as T from "three";
 export function addHair(head) {
   const p = [],
     c = [],
+    uv = [],
     idx = [];
-  const base = new T.Color(0x36221a);
+  const base = new T.Color(0x44271c);
   const V = T.Vector3,
     { sin, cos, PI } = Math;
   function grid(m, n, point) {
@@ -16,6 +17,7 @@ export function addHair(head) {
         const id = p.length / 3;
         const [pt, brightness] = sample(j / n);
         p.push(pt.x, pt.y, pt.z);
+        uv.push(j / n, i / m);
         c.push(base.r * brightness, base.g * brightness, base.b * brightness);
         if (i) {
           const prev = j ? id - 1 : id + n - 1;
@@ -28,13 +30,13 @@ export function addHair(head) {
   grid(32, 96, (t) => (u) => {
     const a = 2 * PI * u;
     const stop =
-      0.88 +
+      0.94 +
       1.66 * T.MathUtils.smoothstep(0.73 - cos(a) - 0.21 * sin(a), 0, 0.87);
     const b = t * stop;
     const drop = Math.max(0, b - 1.64);
     return [
       new V(
-        83 * sin(a) * sin(b) + 14 * drop * sin(a),
+        78 * sin(a) * sin(b) + 14 * drop * sin(a),
         17 + 95 * cos(b) - 6 * drop,
         -9 + 98 * cos(a) * sin(b) + 25 * drop * cos(a),
       ),
@@ -71,7 +73,7 @@ export function addHair(head) {
         (1 + 0.13 * sin(16 * t + k));
       return { t, center, side, up, h, dir };
     });
-    const tone = Array.from({ length: 16 }, () => 0.67 + 0.75 * rand());
+    const tone = Array.from({ length: 16 }, () => 0.84 + 0.34 * rand());
     grid(steps, 16, (t) => {
       const { center, side, up, h } = frames[Math.round(t * steps)];
       return (u) => {
@@ -85,17 +87,22 @@ export function addHair(head) {
           .addScaledVector(up, depth * y * h * 0.64);
         return [
           pt,
-          shade * tone[j] * (0.7 + 0.26 * y) * (0.52 + 0.54 * sin(PI * t)),
+          shade *
+            tone[j] *
+            (0.73 + 0.39 * y) *
+            (0.57 +
+              0.51 * sin(PI * t) +
+              0.61 * Math.pow(Math.max(0, cos(21 * t + k * 0.5 + 2 * x)), 9)),
         ];
       };
     });
     // Lay down a ribbon per strand, combed along the curved envelope.
     // Tips bend independently and a few hairs lift away at the crown.
-    const count = width < 5 ? 6 : near ? 20 : 10;
+    const count = width < 5 ? 6 : near ? 15 : 8;
     for (let j = 0; j < count; j++) {
       const v = ((j + rand()) / count) * 2 - 1;
       const fly = j % 7 === 0;
-      const w = fly ? 0.14 + rand() * 0.19 : 0.18 + rand() * 0.54;
+      const w = fly ? 0.085 + rand() * 0.08 : 0.13 + rand() * 0.32;
       const lift = fly ? 3 + rand() * 6 : rand() * 1.8;
       const phase = rand() * PI * 2;
       const kink = (rand() - 0.5) * (fly ? 27 : 11);
@@ -125,6 +132,7 @@ export function addHair(head) {
             (0.65 + 0.35 * sin(t * PI) + 0.18 * sin(10 * t + phase)) *
             (1 + 0.2 * a);
           p.push(pt.x, pt.y, pt.z);
+          uv.push((j + a * 0.1) / count, t);
           c.push(base.r * val, base.g * val, base.b * val);
         }
         if (t > 0) idx.push(id - 2, id - 1, id, id - 1, id + 1, id);
@@ -133,7 +141,7 @@ export function addHair(head) {
   }
   // Tresses against the back, fanning out and turning under at the ends.
   for (let i = 0; i < 29; i++) {
-    const a = 1.72 + ((2 * PI - 3.11) * i) / 28;
+    const a = 1.83 + ((2 * PI - 3.51) * i) / 28;
     const x = sin(a),
       z = cos(a);
     const at = (r, y, w = 0) => [x * r + z * w, y, z * r - 12 - x * w];
@@ -141,10 +149,10 @@ export function addHair(head) {
       [12, 102, -27],
       at(57, 101 + 4 * cos(i * 2), 5),
       at(88 + 5 * cos(i * 5), 52 + 12 * sin(i * 4), -8),
-      at(105 + 8 * sin(i), -6 + 9 * cos(i * 4), 10 * cos(i * 0.5)),
-      at(93 + 8 * sin(i), -43 + 9 * cos(i * 3), 5),
+      at(97 + 5 * sin(i), -6 + 9 * cos(i * 4), 10 * cos(i * 0.5)),
+      at(81 + 6 * sin(i), -43 + 9 * cos(i * 3), 5),
       at(73 + 13 * cos(i * 4), -71, -19 * cos(i * 0.5)),
-      at(47 + 16 * sin(i * 7), -93 + 12 * sin(i * 3.5), -6),
+      at(47 + 16 * sin(i * 7), -96 + 10 * sin(i * 3.5), -6),
     ];
     lock(pts, 17, 9, [x, 0.26, z], 0.8 + 0.22 * cos(i * 3));
   }
@@ -488,40 +496,358 @@ export function addHair(head) {
     const x = p[i],
       y = p[i + 1],
       z = p[i + 2];
-    const crown = 123 - 0.0045 * (x - 1) ** 2 - 0.0036 * (z + 2) ** 2;
-    const k = T.MathUtils.smoothstep(y, 76, 113) * 0.78;
+    const crown =
+      129 -
+      0.0055 * (x + 7) ** 2 -
+      0.004 * (z + 2) ** 2 -
+      7 * Math.exp(-(((x - 15) / 10) ** 2));
+    const k = T.MathUtils.smoothstep(y, 76, 113) * 0.69;
     p[i + 1] = y + k * (crown - y);
+    p[i] *= 1 - 0.092 * T.MathUtils.smoothstep(y, 0, 85);
+    p[i + 1] -=
+      1 * Math.exp(-(((x - 17) / 14) ** 2)) * T.MathUtils.smoothstep(y, 75, 95);
+    p[i] -= x * 0.045 * T.MathUtils.smoothstep(-y, 5, 65);
+    p[i + 1] -=
+      1 *
+      T.MathUtils.smoothstep(z, 62, 80) *
+      T.MathUtils.smoothstep(-x, 8, 26) *
+      T.MathUtils.smoothstep(55 - y, 2, 40);
     const ends = T.MathUtils.smoothstep(-y, 25, 95);
+    p[i] *=
+      1 -
+      0.105 *
+        Math.exp(-(((y + 28) / 30) ** 2)) *
+        T.MathUtils.smoothstep(Math.abs(x), 75, 110);
     p[i] += ends * (2.5 * sin(x * 0.21 + z * 0.17) - x * 0.055);
     p[i + 1] += ends * (3 * sin(z * 0.16 + x * 0.09) - 3);
   }
+  // Fine independent tufts break the silhouette. Keep the guide curves in
+  // portrait coordinates so the outer wisps can be tuned against the sheet.
+  function tuft(knots, count, width, light) {
+    const path = new T.CatmullRomCurve3(knots.map((k) => new V(...k)));
+    const frames = Array.from({ length: 35 }, (_, i) => {
+      const t = i / 34,
+        center = path.getPointAt(t),
+        dir = path.getTangentAt(t);
+      const side = new V(dir.y, -dir.x, 0).normalize();
+      return { t, center, side, dir };
+    });
+    for (let j = 0; j < count; j++) {
+      const phase = rand() * 6.28,
+        spread = (2 * j) / count - 1;
+      const lift = rand() * 7;
+      const brightness = (0.38 + rand() ** 2 * 3.6) * light;
+      const wander = (rand() - 0.5) * 17,
+        tail = (rand() - 0.4) * 25;
+      const radius = 0.08 + rand() ** 1.8 * 0.45;
+      for (const { t, center, side, dir } of frames) {
+        const h = sin(PI * t) ** 0.47;
+        const id = p.length / 3;
+        const offset =
+          (width * spread + 1.1 * sin(11 * t + phase)) * h + t ** 4 * wander;
+        for (const s of [-1, 1]) {
+          const pt = center
+            .clone()
+            .addScaledVector(side, offset + s * radius * h)
+            .addScaledVector(dir, tail * t ** 4);
+          p.push(pt.x, pt.y, pt.z + h * lift);
+          uv.push(0.45 + 0.02 * s, t);
+          const value = brightness * (0.75 + 0.25 * cos(15 * t + phase));
+          c.push(base.r * value, base.g * value, base.b * value);
+        }
+        if (t > 0) idx.push(id - 2, id - 1, id, id - 1, id + 1, id);
+      }
+    }
+  }
+  tuft(
+    [
+      [13, 82, 66],
+      [-3, 111, 45],
+      [-34, 115, 34],
+      [-61, 91, 35],
+      [-82, 66, 31],
+      [-102, 48, 22],
+      [-108, 24, 24],
+    ],
+    10,
+    6,
+    1.14,
+  );
+  tuft(
+    [
+      [13, 83, 77],
+      [-10, 101, 85],
+      [-45, 91, 76],
+      [-68, 62, 75],
+      [-79, 42, 77],
+      [-106, 23, 66],
+    ],
+    15,
+    9,
+    1.15,
+  );
+  tuft(
+    [
+      [12, 70, 66],
+      [11, 60, 90],
+      [2, 32, 93],
+      [-13, 16, 86],
+      [-31, 22, 78],
+    ],
+    11,
+    3,
+    0.91,
+  );
+  tuft(
+    [
+      [12, 71, 68],
+      [-7, 65, 92],
+      [-27, 37, 94],
+      [-53, 19, 91],
+      [-82, 8, 83],
+      [-113, 10, 73],
+    ],
+    16,
+    7,
+    0.91,
+  );
+  tuft(
+    [
+      [16, 83, 71],
+      [41, 83, 82],
+      [49, 59, 73],
+      [59, 32, 64],
+      [68, 6, 64],
+      [61, -24, 53],
+    ],
+    11,
+    5,
+    0.93,
+  );
+  tuft(
+    [
+      [12, 72, 65],
+      [32, 110, 44],
+      [57, 101, 35],
+      [76, 76, 27],
+      [88, 38, 33],
+      [110, 8, 26],
+      [114, -18, 11],
+    ],
+    9,
+    5,
+    0.92,
+  );
+  tuft(
+    [
+      [-75, 51, 70],
+      [-93, 1, 65],
+      [-111, -25, 42],
+      [-110, -53, 22],
+      [-90, -71, 6],
+    ],
+    14,
+    5,
+    1.13,
+  );
+  tuft(
+    [
+      [-64, 28, 70],
+      [-88, -7, 65],
+      [-96, -39, 57],
+      [-81, -72, 41],
+      [-87, -87, 27],
+    ],
+    15,
+    6,
+    1.1,
+  );
+  tuft(
+    [
+      [63, 43, 56],
+      [80, 17, 50],
+      [101, -4, 32],
+      [112, -30, 24],
+      [100, -58, 16],
+    ],
+    12,
+    5,
+    1.14,
+  );
+  for (const s of [-1, 1]) {
+    tuft(
+      [
+        [s * 91, 2, 13],
+        [s * 84, -36, 19],
+        [s * 65, -62, 24],
+        [s * 62, -79, 18],
+        [s * 77, -91, 12],
+      ],
+      16,
+      8,
+      0.85,
+    );
+    tuft(
+      [
+        [s * 106, 1, 16],
+        [s * 111, -22, 21],
+        [s * 83, -49, 29],
+        [s * 70, -75, 29],
+        [s * 65, -94, 18],
+      ],
+      15,
+      9,
+      0.96,
+    );
+    tuft(
+      [
+        [s * 82, -26, 5],
+        [s * 64, -55, 25],
+        [s * 48, -77, 24],
+        [s * 51, -102, 18],
+      ],
+      12,
+      6,
+      0.73,
+    );
+    tuft(
+      [
+        [s * 80, -23, 21],
+        [s * 76, -53, 32],
+        [s * 62, -71, 34],
+        [s * 56, -95, 18],
+      ],
+      12,
+      8,
+      1.01,
+    );
+  }
+  tuft(
+    [
+      [-47, 75, 68],
+      [-79, 52, 69],
+      [-93, 22, 64],
+      [-99, 10, 63],
+      [-103, -9, 47],
+    ],
+    11,
+    7,
+    0.78,
+  );
+  tuft(
+    [
+      [62, 56, 61],
+      [81, 26, 52],
+      [105, 5, 29],
+      [116, -18, 8],
+      [109, -45, 5],
+    ],
+    11,
+    6,
+    0.83,
+  );
+  tuft(
+    [
+      [13, 93, 46],
+      [7, 109, 51],
+      [-13, 104, 73],
+      [-38, 76, 80],
+      [-76, 25, 73],
+    ],
+    14,
+    8,
+    1.05,
+  );
+  tuft(
+    [
+      [14, 94, 41],
+      [32, 103, 44],
+      [57, 81, 61],
+      [73, 55, 54],
+      [83, 30, 37],
+    ],
+    9,
+    9,
+    1.08,
+  );
+  // Fine, brushed highlights follow each lock. Use a small, periodic strip
+  // with mipmaps to avoid resolving individual fibres at a distance.
+  const pixels = new Uint8Array(256 * 64 * 4);
+  const strand = Array.from({ length: 256 }, () => rand());
+  for (let row = 0; row < 64; row++) {
+    for (let col = 0; col < 256; col++) {
+      const a = (2 * PI * col) / 256,
+        b = (2 * PI * row) / 64;
+      const n =
+        strand[(256 + col + Math.round(1.2 * sin(b * 2 + a * 3))) % 256];
+      const glint = Math.pow(
+        Math.max(0, cos(a * 4 + b * 3 + 0.6 * sin(a * 7))),
+        7,
+      );
+      const val = Math.max(
+        45,
+        Math.min(
+          255,
+          88 + 108 * n + 10 * sin(a * 37) + 20 * sin(a * 9 + b) + glint * 62,
+        ),
+      );
+      const encoded = Math.round(
+        255 * new T.Color(val / 255, 0, 0).convertLinearToSRGB().r,
+      );
+      pixels.set([encoded, encoded, encoded, 255], (row * 256 + col) * 4);
+    }
+  }
+  const map = new T.DataTexture(pixels, 256, 64);
+  map.colorSpace = T.SRGBColorSpace;
+  map.wrapS = map.wrapT = T.RepeatWrapping;
+  map.magFilter = T.LinearFilter;
+  map.minFilter = T.LinearMipmapLinearFilter;
+  map.generateMipmaps = true;
+  map.needsUpdate = true;
   const g = new T.BufferGeometry();
+  g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
   g.setAttribute("position", new T.Float32BufferAttribute(p, 3));
-  g.setAttribute("color", new T.Float32BufferAttribute(c, 3));
+  g.setAttribute(
+    "color",
+    new T.Uint8BufferAttribute(
+      c.map((v) => Math.min(255, Math.round(v * 850))),
+      3,
+      true,
+    ),
+  );
   g.setIndex(idx);
   g.computeVertexNormals();
   const hair = new T.Mesh(
     g,
     new T.MeshStandardMaterial({
+      map,
+      color: new T.Color(0.3, 0.3, 0.3),
       vertexColors: true,
-      roughness: 0.72,
+      roughness: 0.69,
       side: T.DoubleSide,
     }),
   );
   hair.name = "Bob";
   head.add(hair);
   const clip = new T.Mesh(
-    new T.CapsuleGeometry(2.7, 19, 6, 12),
+    new T.CapsuleGeometry(2.45, 16, 6, 12),
     new T.MeshStandardMaterial({
       color: 0xffc265,
       metalness: 0.35,
       roughness: 0.27,
     }),
   );
-  clip.position.set(62, 43, 78);
+  clip.position.set(61, 43, 78);
   clip.quaternion.setFromUnitVectors(
     new V(0, 1, 0),
-    new V(1, 0.44, -0.38).normalize(),
+    new V(1, 0.52, -0.52).normalize(),
   );
+  const pin = clip.geometry.attributes.position;
+  for (let i = 0; i < pin.count; i++) {
+    const x = pin.getX(i),
+      y = pin.getY(i);
+    pin.setX(i, x - 0.018 * y * y);
+  }
+  clip.geometry.computeVertexNormals();
   head.add(clip);
 }
