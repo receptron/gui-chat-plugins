@@ -18,7 +18,7 @@ type Spec = ReturnType<typeof specOf>;
 const clamp = (n: number, low: number, high: number) =>
   Math.max(low, Math.min(high, n));
 
-function cameraEdit(script: string) {
+export function cameraEdit(script: string) {
   const cameras = parseShapeScript(script).filter(
     (node) => node.type === "camera",
   );
@@ -67,12 +67,14 @@ function cameraEdit(script: string) {
     eye,
     target,
     fov,
-    write(next: Vector3, zoom: number) {
+    write(next: Vector3, zoom: number, position?: Vector3) {
       const out = [...lines];
       for (const [field, values] of [
+        [pos, position?.toArray()],
         [aim, next.toArray()],
         [angle, [zoom]],
       ] as const) {
+        if (!values) continue;
         const original = lines[field.line] ?? "";
         out[field.line] = original.replace(
           /^(\s*\w+\s+)[^/\r\n]*?([ \t]*(?:\/\/.*)?\r?)$/,
@@ -183,6 +185,38 @@ export async function reframe(
       "reframe scene.shape --spec shot.json -o fixed.shape [--attempts 1..16] [--min-pixels N [--max-frames N]]",
     );
   const original = await evaluateContract(args, deps.cwd);
+  const { script, report, history } = fitShot(original, limit);
+  let inspectedFrames = 0;
+  if (report.ok && minimum) {
+    const needed = new Set(report.samples.map((s) => s.time)).size;
+    if (maxFrames !== undefined && needed > maxFrames) {
+      report.ok = false;
+      report.issues.push(
+        "Frame budget exceeded: need " + needed + ", allowed " + maxFrames,
+      );
+    } else
+      inspectedFrames = (await verifyPixels(report, script, deps, minimum))
+        .inspectedFrames;
+  }
+  if (report.ok)
+    await writeFile(resolve(deps.cwd, output), script, { flag: "wx" });
+  deps.stdout(
+    JSON.stringify({
+      ok: report.ok,
+      attempts: history.length - 1,
+      elapsedMs: Date.now() - start,
+      inspectedFrames,
+      output: report.ok ? output : null,
+      history,
+    }) + "\n",
+  );
+  return report.ok ? 0 : 1;
+}
+
+export function fitShot(
+  original: Awaited<ReturnType<typeof evaluateContract>>,
+  limit: number,
+) {
   let { report, script } = original;
   const history = [report];
   const seen = new Set([report.sourceSha256]);
@@ -209,29 +243,6 @@ export async function reframe(
     script = next;
     report = checked;
   }
-  let inspectedFrames = 0;
-  if (report.ok && minimum) {
-    const needed = new Set(report.samples.map((s) => s.time)).size;
-    if (maxFrames !== undefined && needed > maxFrames) {
-      report.ok = false;
-      report.issues.push(
-        "Frame budget exceeded: need " + needed + ", allowed " + maxFrames,
-      );
-    } else
-      inspectedFrames = (await verifyPixels(report, script, deps, minimum))
-        .inspectedFrames;
-  }
-  if (report.ok)
-    await writeFile(resolve(deps.cwd, output), script, { flag: "wx" });
-  deps.stdout(
-    JSON.stringify({
-      ok: report.ok,
-      attempts: history.length - 1,
-      elapsedMs: Date.now() - start,
-      inspectedFrames,
-      output: report.ok ? output : null,
-      history,
-    }) + "\n",
-  );
-  return report.ok ? 0 : 1;
+
+  return { script, report, history };
 }

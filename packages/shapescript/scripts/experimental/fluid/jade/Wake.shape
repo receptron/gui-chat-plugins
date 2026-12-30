@@ -1,0 +1,60 @@
+// fluid-bake wake.json -o wake.json.gz
+background .012 .025 .047
+camera {
+ position .17 1.06 1.08
+ target 0 0 0
+ fov .24
+}
+light { color .74 .9 1 .25 }
+light {
+ orientation 0 .33 .12
+ color .75 .95 1 .6
+}
+light {
+ orientation 0 -.5 .08
+ color .38 .65 1 2.5
+}
+cube {
+ position 0 -.07 0
+ size 1 .03 1
+ color .01 .09 .12
+}
+for s in (-1 1) {
+ cube {
+  position 0 -.041 .52*s
+  size 1.08 .12 .04
+  color .032 .072 .125
+ }
+ cube {
+  position .52*s -.041 0
+  size .04 .12 1
+  color .032 .072 .125
+ }
+}
+animate {
+ ease linear
+ key 0 position -0.41 0.024 -0.19
+ key 1 position 0.4 0.024 -0.19
+ key 1.35 position 0.4 0.18 -0.19
+ sphere {
+  size 0.124
+  color .95 .24 .035
+  roughness .27
+  metallicity .28
+ }
+}
+animate {
+ ease linear
+ key 0 position -0.2 0.22 0.19
+ key 1.1 position -0.2 0.22 0.19
+ key 1.45 position -0.2 -0.115 0.19
+ key 1.95 position -0.2 0.065 0.19
+ key 2.25 position -0.2 0.022 0.19
+ key 2.6 position -0.2 0.038 0.19
+ sphere {
+  size 0.144
+  color .98 .8 .23
+  roughness .27
+  metallicity .28
+ }
+}

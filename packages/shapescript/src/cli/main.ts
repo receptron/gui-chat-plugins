@@ -142,6 +142,7 @@ export type WithFrames = (
     meter?: boolean | "preview";
     profile?: boolean;
     onWebGPUProfile?: (sample: import("./gpuProfile").GpuSample) => void;
+    trace?: number;
     evidence?: boolean;
     freezeEffects?: boolean;
     script: string;
@@ -427,6 +428,7 @@ const frameOptions = (
   height: options.height * (options.supersample ?? 1),
   ...(options.meter ? { meter: options.preview ? "preview" : true } : {}),
   ...(options.profile ? { profile: true } : {}),
+  ...(options.trace ? { trace: options.trace } : {}),
   ...(options.evidence ? { evidence: true } : {}),
   ...(options.supersample ? { supersample: options.supersample } : {}),
   ...(scene.fonts ? { fonts: scene.fonts } : {}),
@@ -1659,6 +1661,21 @@ const RUN = {
   "analyze-motion": analyzeMotion,
 };
 
+async function loadWebGPU(deps: CliDeps) {
+  const url = new URL("./mulmo3d-webgpu.mjs", import.meta.url);
+  const gpu: {
+    withWebGPU: (
+      ...args: [...Parameters<WithFrames>, CliDeps["stderr"]]
+    ) => ReturnType<WithFrames>;
+  } = await import(url.href).catch((error) => {
+    throw new CliError(
+      "WebGPU preview requires mulmo3d-webgpu.mjs beside the CLI from the same package. " +
+        messageOf(error),
+    );
+  });
+  deps.frames = (job, use) => gpu.withWebGPU(job, use, deps.stderr);
+}
+
 /** Runs one command line (without `node` and the script's own name) and
  *  answers its exit code: 0, 1 for a script or a run that failed, 2 for a
  *  command line that cannot be run. Never throws. */
@@ -1727,6 +1744,11 @@ export async function run(
         await runField(argv.slice(1), deps.cwd, deps.stdout);
         return 0;
       }
+      if (word === "direct") {
+        const { direct } = await import("./direct");
+        if (!given.frames) await loadWebGPU(deps);
+        return await direct(argv, deps);
+      }
       if (word === "reframe") return await reframe(argv, deps);
       if (word === "contract") return await checkShot(argv, deps);
       if (word === "production" || word === "optimize") {
@@ -1781,20 +1803,7 @@ export async function run(
       return 0;
     }
     options = parsed;
-    if (parsed.backend === "webgpu") {
-      const url = new URL("./mulmo3d-webgpu.mjs", import.meta.url);
-      const gpu: {
-        withWebGPU: (
-          ...args: [...Parameters<WithFrames>, CliDeps["stderr"]]
-        ) => ReturnType<WithFrames>;
-      } = await import(url.href).catch((error) => {
-        throw new CliError(
-          "WebGPU preview requires mulmo3d-webgpu.mjs beside the CLI from the same package. " +
-            messageOf(error),
-        );
-      });
-      deps.frames = (job, use) => gpu.withWebGPU(job, use, deps.stderr);
-    }
+    if (parsed.backend === "webgpu") await loadWebGPU(deps);
     // (It reads a review's directory, and no script.)
     if (parsed.command === "verdict") return await runVerdict(parsed, deps);
     if (parsed.command === "refine") {

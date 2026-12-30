@@ -25,6 +25,52 @@ test("bounded fluid settings and single obstacle compatibility", () => {
   ])
     assert.throws(() => waterOptions(options), RangeError);
 });
+test("moving bodies are finite, bounded and advance monotonically", () => {
+  const valid = {
+    radius: 0.08,
+    keys: [
+      [0, -0.4, 0, 0],
+      [1, 0.4, 0, 0],
+    ],
+  };
+  for (const movers of [
+    Array(5).fill(valid),
+    null,
+    [{ ...valid, radius: 0.28 }],
+    [
+      {
+        ...valid,
+        keys: [
+          [0, 0, 0, 0],
+          [0.1, 0.3, 0, 0],
+        ],
+      },
+    ],
+    [
+      {
+        ...valid,
+        keys: [
+          [0, 0, 0, 0],
+          [0, 0, 0, 0],
+        ],
+      },
+    ],
+    [
+      {
+        ...valid,
+        keys: [
+          [0, 0, 0, 0],
+          [2, NaN, 0, 0],
+        ],
+      },
+    ],
+  ]) {
+    assert.throws(() => plumeOptions({ movers }), RangeError);
+    assert.throws(() => waterOptions({ movers }), RangeError);
+  }
+  assert.deepEqual(waterOptions({ movers: [valid] }).drops, []);
+  assert.deepEqual(plumeOptions({ movers: [valid] }).obstacles, []);
+});
 const gpuTest = { skip: !process.env.DAWN_MODULE };
 test(
   "WebGPU projects fire and smoke around multiple obstacles and reproduces clipped waves",
@@ -115,6 +161,50 @@ test(
       );
       assert.ok(!right(nearWall));
       assert.deepEqual(blocked, await wave([[0, 0, 0, 0.1, 0.4, 1]]));
+      const movers = [
+        {
+          radius: 0.11,
+          keys: [
+            [0, -0.33, 0, 0],
+            [0.5, -0.33, 0, 0],
+            [1.5, 0.33, 0, 0],
+          ],
+        },
+      ];
+      const moving = createPlume(device, 32, { movers }, globals);
+      try {
+        moving.seek(60);
+        const field = await moving.read();
+        const i = 4 * (16 + 32 * (16 + 32 * 16));
+        assert.equal(field[i + 3], 0);
+        assert.ok(Math.abs(field[i] - (0.66 * 32) / 60) < 1e-6);
+        moving.seek(10);
+        moving.seek(60);
+        assert.deepEqual(await moving.read(), field);
+      } finally {
+        moving.destroy();
+      }
+      const impact = {
+        radius: 0.06,
+        keys: [
+          [0, 0, 0.25, 0],
+          [0.35, 0, -0.1, 0],
+        ],
+      };
+      const run = () =>
+        bakeWater(device, 30, 32, { movers: [impact] }, globals);
+      const hit = await run();
+      assert.deepEqual(hit.frames[0].positions, hit.frames[2].positions);
+      assert.ok(right(hit));
+      assert.deepEqual(await run(), hit);
+      const mix = await bakeWater(
+        device,
+        30,
+        32,
+        { movers, drops: [[0.1, 0.2, 0.2, 0.05]] },
+        globals,
+      );
+      assert.ok(right(mix));
     } finally {
       device.destroy();
       assert.ok(gpu);

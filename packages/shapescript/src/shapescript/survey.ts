@@ -1,3 +1,4 @@
+import { turfPatch } from "./turfPatch";
 import type { CourseTracks } from "./courseTracks";
 import * as T from "three";
 import type { SceneField } from "./types";
@@ -256,7 +257,10 @@ export function surveyMesh(
   data: Survey,
   fields: SceneField[],
   course?: CourseTracks,
+  paint?: T.Material,
+  warn?: (message: string) => void,
 ) {
+  let selected = 0;
   const seen = new Set<string>(),
     palette = Array.from({ length: 256 }, (_, i) =>
       i === 2 ? 1 : i < 10 ? i : 0,
@@ -279,7 +283,18 @@ export function surveyMesh(
       (name === "surfacemap" && v === "surface.u8")
     )
       continue;
-    if (name === "bunkerdepth" && typeof v === "number" && v >= 0 && v <= 2)
+    if (name === "turfclass") {
+      selected = styles.indexOf(String(v));
+      if (!paint || selected < 1 || selected > 5)
+        throw Error(
+          "terrain turfClass needs turfShader and rough, firstcut, fairway, green or tee",
+        );
+    } else if (
+      name === "bunkerdepth" &&
+      typeof v === "number" &&
+      v >= 0 &&
+      v <= 2
+    )
       bunkerDepth = v;
     else if (name === "stripe" && typeof v === "number" && v > 0 && v <= 1000)
       stripe = v;
@@ -400,6 +415,52 @@ export function surveyMesh(
     rows = Math.min(16, Math.ceil(depth / 128));
   const dx = width / cols,
     dz = depth / rows;
+  // Instanced shells and their fixed roots must stay on the same geometry.
+  // Small patches pin their mesh. Broad surveys keep adaptive ground LOD.
+  const fixed = !!paint?.userData.glslShells && cols * rows <= 4;
+  if (paint?.userData.glslShells && !fixed) {
+    delete paint.userData.glslShells;
+    warn?.(
+      "terrain turfShader: more than four survey tiles, using base shader without shells or strands",
+    );
+  }
+  function patch(g: T.BufferGeometry) {
+    const vertices = g.getAttribute("position");
+    const col = (i: number) =>
+      T.MathUtils.clamp(
+        Math.round(c + a * vertices.getX(i) + b * vertices.getZ(i)),
+        0,
+        w - 1,
+      );
+    const row = (i: number) =>
+      T.MathUtils.clamp(
+        Math.round(r + d * vertices.getX(i) + e * vertices.getZ(i)),
+        0,
+        h - 1,
+      );
+    return turfPatch(g, (i, j, k) => {
+      const x = col(i),
+        y = col(j),
+        z = col(k),
+        u = row(i),
+        v = row(j),
+        t = row(k);
+      const x0 = Math.min(x, y, z),
+        x1 = Math.max(x, y, z),
+        y0 = Math.min(u, v, t),
+        y1 = Math.max(u, v, t);
+      // Bound reads for extreme survey transforms. Retain original ground
+      // for unresolved triangles rather than growing turf across a road.
+      if ((x1 - x0 + 1) * (y1 - y0 + 1) > 256) return false;
+      for (let row = y0; row <= y1; row++)
+        for (let col = x0; col <= x1; col++) {
+          const kind = palette[data.mask[row * w + col] ?? 0] ?? 0;
+          if (kind < 1 || kind > 5 || (selected && kind !== selected))
+            return false;
+        }
+      return true;
+    });
+  }
   for (let j = 0; j < rows; j++)
     for (let i = 0; i < cols; i++) {
       const x0 = i * dx - width / 2,
@@ -437,18 +498,31 @@ export function surveyMesh(
         geo.computeBoundingBox();
         return geo;
       }
-      let level = 16;
+      let level = fixed ? 64 : 16;
       const mesh = new T.Mesh(tile(level), material);
+      const custom = paint
+        ? new T.Mesh(patch(mesh.geometry), paint)
+        : undefined;
+      if (custom) {
+        custom.onBeforeRender = () => {};
+        custom.castShadow = custom.receiveShadow = true;
+        mesh.add(custom);
+      }
       const box = (mesh.geometry.boundingBox as T.Box3).clone();
       const local = new T.Vector3();
       // Keep the tile identity when other scene objects are instanced.
       mesh.onBeforeRender = () => {};
       updates.set(mesh, (eye) => {
+        if (fixed) return;
         const dist = box.distanceToPoint(mesh.worldToLocal(local.copy(eye)));
         const next = dist < 75 ? 128 : dist < 240 ? 64 : dist < 500 ? 32 : 16;
         if (next !== level) {
           mesh.geometry.dispose();
           mesh.geometry = tile(next);
+          if (custom) {
+            custom.geometry.dispose();
+            custom.geometry = patch(mesh.geometry);
+          }
           level = next;
         }
       });

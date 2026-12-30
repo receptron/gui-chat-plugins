@@ -1,3 +1,4 @@
+import { turfPatch } from "./turfPatch";
 import type { CourseTracks } from "./courseTracks";
 import * as THREE from "three";
 import type { Expression, SceneField } from "./types";
@@ -21,6 +22,7 @@ export function turf(
   read: (name: string, value: Expression, n: number) => number[],
   terrain?: ReturnType<typeof import("./terrain").terrainSurface>,
   course?: CourseTracks,
+  paint?: THREE.Material,
 ) {
   const vals = new Map<string, number[]>();
   let type = "",
@@ -267,6 +269,34 @@ export function turf(
   }
   const object = new THREE.Mesh(ground, mat);
   object.position.fromArray(vals.get("position") ?? [0, 0, 0]);
+  if (paint) {
+    if (type === "bunker") throw Error("turfShader requires a grass surface");
+    const edge = ground.getAttribute("edges");
+    const patch = turfPatch(ground, (i, j, k) => {
+      if (sand && Math.min(edge.getY(i), edge.getY(j), edge.getY(k)) <= 0)
+        return false;
+      if (!cup) return true;
+      const x = clamp(
+        cx,
+        Math.min(p.getX(i), p.getX(j), p.getX(k)),
+        Math.max(p.getX(i), p.getX(j), p.getX(k)),
+      );
+      const z = clamp(
+        cz,
+        Math.min(p.getZ(i), p.getZ(j), p.getZ(k)),
+        Math.max(p.getZ(i), p.getZ(j), p.getZ(k)),
+      );
+      return Math.hypot(x - cx, z - cz) > 0.056;
+    });
+    if (terrain) {
+      paint.polygonOffset = true;
+      paint.polygonOffsetFactor = -1;
+      paint.polygonOffsetUnits = -1;
+    }
+    const surface = new THREE.Mesh(patch, paint);
+    surface.castShadow = surface.receiveShadow = true;
+    object.add(surface);
+  }
   if (cup) {
     // Follow the local lip even on a sloping green.
     const lining = new THREE.CylinderGeometry(0.054, 0.054, 0.13, 64, 12, true);
@@ -300,7 +330,7 @@ export function turf(
     weights: number[] = [],
     roots: number[] = [],
     indices: number[] = [];
-  for (let i = 0; i < count; i++) {
+  for (let i = 0; !paint && i < count; i++) {
     const anchor = terrain?.sample(random);
     const x = anchor?.x ?? (random() - 0.5) * w,
       z = anchor?.z ?? (random() - 0.5) * d,
@@ -524,7 +554,7 @@ export function turf(
     };
   }
   const effect: PoseEffect | undefined =
-    sway || roll
+    sway || roll || (paint && vals.has("duration"))
       ? {
           end,
           seek(time) {

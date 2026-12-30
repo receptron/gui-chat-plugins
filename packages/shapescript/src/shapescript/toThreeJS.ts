@@ -3299,21 +3299,23 @@ export class Converter {
           (node.surface ||
             node.boundary ||
             node.fields.some((f) => f.name === "target" || f.name === "node"));
-        const marks =
-          node.kind === "grass"
-            ? this.courseTracks(node.fields, true)
-            : undefined;
+        const paint =
+          node.kind === "grass" ? this.turfPaint(node.fields) : undefined;
+        const marks = paint ? this.courseTracks(paint.fields, true) : undefined;
+        const grassFields = marks?.kept ?? paint?.fields ?? node.fields;
         const { object, effect } = mapped
           ? this.mappedTurf(
-              { ...node, fields: marks?.kept ?? node.fields },
+              { ...node, fields: grassFields },
               marks?.course,
+              paint?.material,
             )
-          : marks
+          : marks || paint?.material
             ? turf(
-                marks.kept,
+                grassFields,
                 (...args) => this.fieldNumbers(...args),
                 undefined,
-                marks.course,
+                marks?.course,
+                paint?.material,
               )
             : nature(
                 node.kind,
@@ -3340,11 +3342,14 @@ export class Converter {
           throw Error("Supply the terrain ZIP with upload_model and model_id");
         this.hasSurvey = true;
         this.options.onModelUsed?.("terrain.zip");
-        const marks = this.courseTracks(node.fields, false);
+        const paint = this.turfPaint(node.fields);
+        const marks = this.courseTracks(paint.fields, false);
         const object = surveyMesh(
           data,
-          marks?.kept ?? node.fields,
+          marks?.kept ?? paint.fields,
           marks?.course,
+          paint.material,
+          (msg) => this.warn(msg),
         );
         marks?.register(object);
         object.traverse((o) => {
@@ -6546,9 +6551,39 @@ export class Converter {
       },
     };
   }
+  private turfPaint(fields: SceneField[]) {
+    const shaders = fields.filter((f) => f.name === "turfshader");
+    const shader = shaders[0];
+    if (!shader) return { fields };
+    if (shaders.length !== 1) throw Error("Duplicate turfShader");
+    if (shader.value.type !== "identifier")
+      throw Error("turfShader expects a shader name");
+    const value = this.evaluator.evaluate(shader.value);
+    if (
+      typeof value !== "object" ||
+      Array.isArray(value) ||
+      value.kind !== "material" ||
+      !value.glsl ||
+      value.displacement ||
+      value.scatter ||
+      value.vertex ||
+      value.texture
+    )
+      throw Error(
+        "turfShader needs a GLSL shader without displacement, scattering or texture",
+      );
+    if (value.maxWidth && !value.surfaceStrands)
+      throw Error("turfShader requires strands surface instead of gridXZ");
+    const material = this.createMaterial({
+      properties: { material: shader.value },
+    });
+    return { fields: fields.filter((f) => f !== shader), material };
+  }
+
   private mappedTurf(
     node: Extract<SceneNode, { type: "nature" }>,
     course?: CourseTracks,
+    paint?: THREE.Material,
   ) {
     const selector = (name: string) => {
       const fields = node.fields.filter((f) => f.name === name);
@@ -6613,6 +6648,7 @@ export class Converter {
       (...args) => this.fieldNumbers(...args),
       terrain,
       course,
+      paint,
     );
   }
 

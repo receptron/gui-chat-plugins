@@ -1,4 +1,5 @@
 export function waterOptions(options: unknown): {
+  movers: { radius: number; keys: number[][] }[];
   obstacles: number[][];
   drops: number[][];
 };

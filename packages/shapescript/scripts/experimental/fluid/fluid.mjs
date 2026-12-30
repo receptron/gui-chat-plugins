@@ -1,3 +1,4 @@
+import { moversOf, motionAt, movingUniform } from "./movers.mjs";
 // 2D smoke study. One vec4 per cell = right/down velocity and two dyes.
 // Distances in cells, velocity in cells per tick. Only state persists.
 export const hz = 60;
@@ -87,6 +88,7 @@ function solver(
   code,
   api = globalThis,
   iterations = 20,
+  movers = [],
 ) {
   const U = api.GPUBufferUsage;
   const bytes = width * height * depth * 16;
@@ -102,6 +104,9 @@ function solver(
     p = buffer(bytes / 4),
     q = buffer(bytes / 4),
     tick = buffer(4, U.UNIFORM | U.COPY_DST);
+  const moving = movers.length
+    ? buffer(movers.length * 32, U.UNIFORM | U.COPY_DST)
+    : null;
   const slots = Array.from({ length: 3 }, () => ({
     step: -1,
     data: buffer(bytes, U.COPY_DST | U.COPY_SRC),
@@ -114,6 +119,7 @@ function solver(
       layout: "auto",
       compute: { module, entryPoint },
     });
+    if (moving) bindings[7] = moving;
     const group = device.createBindGroup({
       layout: pipeline.getBindGroupLayout(0),
       entries: Object.entries(bindings).map(([binding, b]) => ({
@@ -135,6 +141,7 @@ function solver(
   const project = kernel("project", { 1: moved, 3: p, 5: state });
   let step = 0;
   function advance() {
+    if (moving) device.queue.writeBuffer(moving, 0, motionAt(movers, step));
     device.queue.writeBuffer(tick, 0, new Uint32Array([step]));
     const cmd = device.createCommandEncoder();
     cmd.clearBuffer(p);
@@ -228,11 +235,18 @@ export function plumeOptions(options = {}) {
     Array.isArray(options) ||
     Object.keys(options).some(
       (k) =>
-        !["wind", "sphere", "obstacles", "medium", "iterations"].includes(k),
+        ![
+          "wind",
+          "sphere",
+          "obstacles",
+          "movers",
+          "medium",
+          "iterations",
+        ].includes(k),
     )
   )
     throw RangeError(
-      "Expected wind, sphere or obstacles, medium and iterations",
+      "Expected wind, movers, sphere or obstacles, medium and iterations",
     );
   const { wind = [0, 0], sphere = [0, 0, 0, 0.13] } = options;
   const vector = (a, n) =>
@@ -249,6 +263,7 @@ export function plumeOptions(options = {}) {
     throw RangeError(
       "sphere needs [x,y,z,r] inside the unit cube, radius .04 to .25 and bottom at or above -.30",
     );
+  const movers = moversOf(options.movers);
   const { medium = "smoke", iterations = 20, obstacles } = options;
   if (medium !== "smoke" && medium !== "fire")
     throw RangeError("Expected medium smoke, fire or water");
@@ -262,9 +277,17 @@ export function plumeOptions(options = {}) {
   if (obstacles !== undefined) {
     if (options.sphere !== undefined)
       throw RangeError("Use sphere or obstacles, not both");
-    return { wind, medium, iterations, obstacles: obstaclesOf(obstacles) };
+    return {
+      wind,
+      movers,
+      medium,
+      iterations,
+      obstacles: obstaclesOf(obstacles),
+    };
   }
-  return { wind, sphere, medium, iterations };
+  if (movers.length && options.sphere === undefined)
+    return { wind, movers, medium, iterations, obstacles: [] };
+  return { wind, movers, sphere, medium, iterations };
 }
 
 // In 3D xyz store outgoing face velocities and w holds smoke density.
@@ -273,6 +296,7 @@ export function createPlume(device, size = 48, options, api) {
     wind: [wx, wz],
     sphere,
     obstacles,
+    movers,
     iterations,
     medium,
   } = plumeOptions(options);
@@ -311,12 +335,24 @@ fn index(p:vec3i)->u32 {
  return u32(q.x+side*(q.y+side*q.z));
 }
 fn local(p:vec3i)->vec3f{return (vec3f(p)+.5)/f32(side)-.5;}
+${movingUniform(movers, 7)}
+fn bodyVelocity(d:vec3f)->vec4f {
+ ${
+   movers.length
+     ? `for(var j=0;j<${movers.length};j++){
+ let b=bodies[j];let q=d-b.center;
+ if(dot(q,q)<b.radius*b.radius){return vec4f(b.velocity*(f32(side)/60.),1.);}
+ }`
+     : ""
+ }
+ return vec4f(0.);
+}
 fn solid(p:vec3i)->bool {
  let d=local(p);
- return any(p<vec3i(0)) || any(p>=vec3i(side)) || ${tests.join(" || ") || "false"};
+ return any(p<vec3i(0)) || any(p>=vec3i(side)) || bodyVelocity(d).w>0. || ${tests.join(" || ") || "false"};
 }
 fn walls(p:vec3i,v:vec3f)->vec3f {
- return select(v,vec3f(0),vec3<bool>(solid(p+X),solid(p+Y),solid(p+Z)));
+ return select(v,vec3f(bodyVelocity(local(p+X)).x,bodyVelocity(local(p+Y)).y,bodyVelocity(local(p+Z)).z),vec3<bool>(solid(p+X),solid(p+Y),solid(p+Z)));
 }
 fn slab(p:vec3i,t:vec2f)->vec4f{
  return mix(mix(state[index(p)],state[index(p+X)],t.x),
@@ -325,7 +361,7 @@ fn slab(p:vec3i,t:vec2f)->vec4f{
 @compute @workgroup_size(4,4,4) fn advect(@builtin(global_invocation_id) gid:vec3u){
  let p=vec3i(gid);
  let i=index(p);
- if(solid(p)){moved[i]=vec4f(0);return;}
+ if(solid(p)){moved[i]=vec4f(bodyVelocity(local(p)).xyz,0.);return;}
  let a=vec3f(p)-state[i].xyz;
  let q=vec3i(floor(a));let t=fract(a);
  let old=mix(slab(q,t.xy),slab(q+Z,t.xy),t.z);
@@ -359,10 +395,11 @@ fn n(p:vec3i,c:f32)->f32{return select(pressure[index(p)],c,solid(p));}
 @compute @workgroup_size(4,4,4) fn project(@builtin(global_invocation_id) gid:vec3u){
  let p=vec3i(gid);let i=index(p);
  let grad=vec3f(pressure[index(p+X)],pressure[index(p+Y)],pressure[index(p+Z)])-pressure[i];
- projected[i]=select(vec4f(walls(p,moved[i].xyz-grad),moved[i].w),vec4f(0),solid(p));
+ projected[i]=select(vec4f(walls(p,moved[i].xyz-grad),moved[i].w),vec4f(bodyVelocity(local(p)).xyz,0.),solid(p));
 }
 `,
     api,
     iterations,
+    movers,
   );
 }
