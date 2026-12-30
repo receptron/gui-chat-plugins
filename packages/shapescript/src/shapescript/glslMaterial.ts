@@ -218,20 +218,29 @@ export interface GlslClock {
 const instancedSurfaces = new WeakMap<
   THREE.Material,
   {
+    webgpuOnly: boolean;
     compile: THREE.Material["onBeforeCompile"];
     key: THREE.Material["customProgramCacheKey"];
   }
 >();
-export function instanceSurface(material: THREE.Material): boolean {
+export function instanceSurface(
+  material: THREE.Material,
+  webgpu = false,
+): boolean {
   const hooks = instancedSurfaces.get(material);
   return (
     !!hooks &&
+    (!hooks.webgpuOnly || webgpu) &&
     hooks.compile === material.onBeforeCompile &&
     hooks.key === material.customProgramCacheKey
   );
 }
-export function markInstanceSurface(material: THREE.Material) {
+export function markInstanceSurface(
+  material: THREE.Material,
+  webgpuOnly = false,
+) {
   instancedSurfaces.set(material, {
+    webgpuOnly,
     compile: material.onBeforeCompile,
     key: material.customProgramCacheKey,
   });
@@ -451,7 +460,6 @@ export function applyGlsl(
     plain &&
     !material.map &&
     !cutout &&
-    !surface &&
     !shell &&
     !imprint &&
     !up &&
@@ -459,7 +467,8 @@ export function applyGlsl(
     !stock &&
     !viewDir
   )
-    markInstanceSurface(material);
+    // The WGSL Surface port reads scale and prototype coordinates per instance.
+    markInstanceSurface(material, surface);
   material.needsUpdate = true;
 }
 

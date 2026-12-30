@@ -20,10 +20,8 @@
 // flip its faces, and a skew bends its normals), and anything not placed
 // by finite numbers.
 //
-// What moves: a mesh under a keyed `animate` block is never one of a run (a
-// run's matrices are told once), and keeps an object of its own in the tree,
-// which `sync` puts where the model's pose now has it. A model with no
-// `animate` block has none, and is drawn as it always was.
+// Moving meshes keep a stand-in updated by sync. The WebGPU stage can
+// also move a whole run with a translation-only animation track.
 import * as THREE from "three";
 import { LeafLOD, ScreenLOD } from "../shapescript/screenLod";
 export { setLodViewport } from "../shapescript/screenLod";
@@ -38,6 +36,7 @@ import { skyOf } from "../shapescript/sky";
 import { particlesOf } from "../shapescript/particles";
 import { skinsOf } from "../shapescript/skin";
 import { animationOf } from "../shapescript/pose";
+import { swarmObjectsOf } from "../shapescript/swarmScene";
 import { movedRoots } from "./playback";
 
 /** The fewest meshes that are drawn as one. */
@@ -56,6 +55,8 @@ export interface ModelDisplayOptions {
   instancing?: boolean;
   /** In place of `MIN_INSTANCES`. */
   minInstances?: number;
+  /** The WGSL stage can also shade instanced Surface materials. */
+  webgpu?: boolean;
 }
 
 export interface ModelDisplayStats {
@@ -157,10 +158,15 @@ function drawablesOf(
 /** True for a material every instance can be drawn with at once: opaque
  *  (what is not is drawn back to front, object by object), and with no
  *  shader of its own. */
-function plainMaterial(material: THREE.Material | THREE.Material[]): boolean {
+function plainMaterial(
+  material: THREE.Material | THREE.Material[],
+  webgpu: boolean,
+): boolean {
   // (A boolean's result: a material for each part of the one geometry.)
   if (Array.isArray(material))
-    return material.length > 0 && material.every(plainMaterial);
+    return (
+      material.length > 0 && material.every((m) => plainMaterial(m, webgpu))
+    );
   if (!material?.isMaterial) return false;
   return (
     material.visible &&
@@ -175,7 +181,7 @@ function plainMaterial(material: THREE.Material | THREE.Material[]): boolean {
     !material.alphaToCoverage &&
     (material.userData.impostor === true ||
       windBatch(material) !== undefined ||
-      instanceSurface(material) ||
+      instanceSurface(material, webgpu) ||
       (!Object.hasOwn(material, "onBeforeCompile") &&
         !Object.hasOwn(material, "customProgramCacheKey")))
   );
@@ -218,7 +224,10 @@ export function instanceable(matrix: THREE.Matrix4): boolean {
 }
 
 /** True for a mesh that may be one of a run. */
-function batchable(object: THREE.Object3D): object is THREE.Mesh {
+function batchable(
+  object: THREE.Object3D,
+  webgpu: boolean,
+): object is THREE.Mesh {
   if (!isMesh(object)) return false;
   const kind = object as Partial<
     THREE.InstancedMesh & THREE.SkinnedMesh & THREE.BatchedMesh
@@ -237,7 +246,7 @@ function batchable(object: THREE.Object3D): object is THREE.Mesh {
         (object.material.userData.impostor === true ||
           windBatch(object.material) !== undefined))) &&
     plainGeometry(object.geometry) &&
-    plainMaterial(object.material) &&
+    plainMaterial(object.material, webgpu) &&
     instanceable(object.matrixWorld)
   );
 }
@@ -250,10 +259,12 @@ function runsOf(
   drawables: readonly THREE.Object3D[],
   moving: ReadonlySet<THREE.Object3D>,
   levels: ReadonlyMap<THREE.Object3D, THREE.Object3D>,
+  translated: ReadonlyMap<THREE.Object3D, THREE.Object3D>,
+  webgpu: boolean,
 ): THREE.Mesh[][] {
   const candidates = drawables
-    .filter(batchable)
-    .filter((mesh) => !moving.has(mesh));
+    .filter((m): m is THREE.Mesh => batchable(m, webgpu))
+    .filter((mesh) => !moving.has(mesh) || translated.has(mesh));
   const sized = new Map<string, Set<THREE.BufferGeometry>>();
   const sizeOf = (geometry: THREE.BufferGeometry): string =>
     `${geometry.getAttribute("position").count}/${geometry.index?.count ?? -1}`;
@@ -276,12 +287,12 @@ function runsOf(
     const materials = [mesh.material].flat().map((material) =>
       idOf(
         // Shared shader instances must retain the very same uniforms.
-        material.userData.impostor === true || instanceSurface(material)
+        material.userData.impostor === true || instanceSurface(material, webgpu)
           ? material
           : (windBatch(material)?.prototype ?? sharer.material(material)),
       ),
     );
-    const key = `${levels.has(mesh)}/${idOf(shape)}/${materials.join(",")}/${mesh.castShadow}/${mesh.receiveShadow}/${mesh.frustumCulled}`;
+    const key = `${translated.get(mesh)?.id}/${levels.has(mesh)}/${idOf(shape)}/${materials.join(",")}/${mesh.castShadow}/${mesh.receiveShadow}/${mesh.frustumCulled}`;
     const run = runs.get(key);
     if (run) run.push(mesh);
     else runs.set(key, [mesh]);
@@ -457,9 +468,43 @@ function displayOf(
     [...moving].some((m) => levels.has(m))
   )
     return asItIs(drawables.length);
-  const runs = runsOf(drawables, moving, levels).filter(
-    (run) => run.length >= least,
-  );
+  // A translation leaves every instance matrix relative to the batch
+  // unchanged. Keep independently animated descendants out of the run.
+  const translated = new Map<THREE.Object3D, THREE.Object3D>();
+  if (options.webgpu && roots.length) {
+    const tracks = animationOf(source)?.tracks ?? [];
+    const targets = new Set(swarmObjectsOf(source));
+    const eligible = new Set(roots);
+    for (const { target } of tracks) {
+      if (targets.has(target)) eligible.delete(target);
+      targets.add(target);
+    }
+    for (const track of tracks) {
+      const { target, position, orientation, size, turn, visibility } = track;
+      if (
+        !position ||
+        orientation ||
+        size ||
+        turn ||
+        visibility ||
+        !eligible.has(target)
+      )
+        continue;
+      const visit = (node: THREE.Object3D) => {
+        if (targets.has(node)) return;
+        if (isMesh(node)) translated.set(node, target);
+        node.children.forEach(visit);
+      };
+      target.children.forEach(visit);
+    }
+  }
+  const runs = runsOf(
+    drawables,
+    moving,
+    levels,
+    translated,
+    !!options.webgpu,
+  ).filter((run) => run.length >= least);
   if (runs.length === 0) return asItIs(drawables.length);
 
   const screen = projected.size ? new ProjectedGroup(projected) : undefined;
@@ -472,6 +517,7 @@ function displayOf(
     for (; obj; obj = obj.parent) if (!obj.visible) return false;
     return true;
   }
+  const translatedRuns: [THREE.Object3D, THREE.Object3D, THREE.Vector3][] = [];
   const followers: [THREE.Object3D, THREE.Object3D][] = [];
   /** The stand-ins that bend: each reads the model's own bones, which move
    *  whether or not the mesh itself does. */
@@ -506,7 +552,13 @@ function displayOf(
         if (screen && level) screen.single(drawn, level);
         sources.set(drawn, run ?? object);
       }
-      if (moving.has(object)) {
+      const target = run && translated.get(object);
+      if (target) {
+        const offset = drawn.position
+          .clone()
+          .sub(new THREE.Vector3().setFromMatrixPosition(target.matrixWorld));
+        translatedRuns.push([drawn, target, offset]);
+      } else if (moving.has(object)) {
         if (switches) drawn.visible = shown(object);
         followers.push([drawn, object]);
       }
@@ -540,6 +592,10 @@ function displayOf(
       if (roots.length === 0) return;
       // The model is not in the scene, so nothing else reads its pose.
       for (const moved of roots) moved.updateWorldMatrix(false, true);
+      for (const [drawn, target, offset] of translatedRuns) {
+        drawn.position.setFromMatrixPosition(target.matrixWorld).add(offset);
+        drawn.updateMatrix();
+      }
       for (const [drawn, object] of followers) {
         if (switches) drawn.visible = shown(object);
         drawn.matrix.copy(object.matrixWorld);
@@ -554,6 +610,7 @@ function displayOf(
       made.length = 0;
       live.length = 0;
       followers.length = 0;
+      translatedRuns.length = 0;
       skins.length = 0;
       screen?.release();
       sources.clear();

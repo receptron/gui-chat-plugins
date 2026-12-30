@@ -66,7 +66,10 @@ const nameOf = (object) =>
 
 /** What the model is built into, before any renderer: timed apart. */
 export function buildModel(script, options = {}) {
-  const model = astToThreeJS(parseShapeScript(script), options);
+  const model = astToThreeJS(parseShapeScript(script), {
+    ...options,
+    impostors: false,
+  });
   const info = sceneInfoOf(model);
   return { model, info, warnings: describeWarnings(info.warnings) };
 }
@@ -164,7 +167,7 @@ export async function openStage({
         built.animatedBounds,
       )
     : (motion?.room ?? null);
-  const display = createModelDisplay(model);
+  const display = createModelDisplay(model, { webgpu: true });
   const detail = surveyLOD(model);
   // Borrow the live tile list, without reparenting or owning its resources.
   // The host handles LOD, eviction, and requests for both renderers.

@@ -1,0 +1,20 @@
+// The WebGPU preview must keep the source trees when the WebGL atlas is unavailable.
+camera {
+ position 0 4 16
+ target 0 1 0
+}
+scatter {
+ count 6
+ seed 11
+ surface { cube { size 8 .01 8 } }
+ impostor {
+  pixels 110
+  resolution 32
+  views 3
+  tree {
+   type pine
+   height 2
+   seed 5
+  }
+ }
+}

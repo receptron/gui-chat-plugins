@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.106.1
+
+WebGPU keeps the original geometry for scenes using WebGL impostors. The View can switch renderers without losing those objects, though distant geometry may cost more to draw. WebGPU batches repeated surfaces that translate together and computes sunlight through animated custom clouds, restoring light and shadow in dense plumes.
+
 ## 8.106.0
 
 Create short synthesized sound effects in ShapeScript or find and import a published sound part. Schedule them by time or trigger them on physics impacts. View, WAV and movie output use the same local mix.

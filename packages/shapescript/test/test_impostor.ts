@@ -132,3 +132,16 @@ cube {
   assert.ok(root.getObjectByProperty("isLOD", true));
   disposeObject3D(root);
 });
+
+it("keeps the source geometry without WebGL impostor shaders for WebGPU", () => {
+  const convert = (script: string) =>
+    astToThreeJS(parseShapeScript(script), { impostors: false });
+  const root = convert(unit);
+  assert.equal(root.getObjectByProperty("isLOD", true), undefined);
+  assert.ok(root.getObjectByProperty("isMesh", true));
+  disposeObject3D(root);
+  assert.throws(
+    () => convert(unit.replace("pixels 100", "pixels -1")),
+    /pixels/,
+  );
+});

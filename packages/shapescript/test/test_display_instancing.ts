@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as THREE from "three";
 import { parseShapeScript } from "../src/shapescript/parser";
+import { animationOf, seekPose, setAnimation } from "../src/shapescript/pose";
 import { astToThreeJS } from "../src/shapescript/toThreeJS";
 import { shapeReportOf } from "../src/shapescript/report";
 import { disposeObject3D } from "../src/shapescript/dispose";
@@ -570,5 +571,71 @@ it("batches vetted scatter shaders by material identity and refuses a replacemen
   const custom = createModelDisplay(model);
   assert.equal(custom.stats.batches, 0);
   custom.dispose();
+  disposeObject3D(model);
+});
+
+it("moves WebGPU Surface batches with their track and leaves nested animations independent", () => {
+  const model = build(`define Metal shader {
+  glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {return Surface(base,0.,vec3(0.),.8,.45,1.);}"
+ }
+ animate {
+  key 0 position 1 0 0
+  key 2 position 9 0 0
+  for i in 1 to 4 {
+   cube {
+    material Metal
+    position 0 i 0
+   }
+  }
+  animate {
+   key 0 position 0 0 0
+   key 2 position 0 0 8
+   cube { material Metal }
+  }
+ }`);
+  const display = createModelDisplay(model, { webgpu: true });
+  const runs = runsOf(display.object);
+  assert.equal(runs.length, 1);
+  const run = runs[0];
+  assert.ok(run);
+  assert.equal(run.count, 4);
+  for (const t of [1, 2, 0]) {
+    seekPose(model, t);
+    display.sync();
+    display.object.updateMatrixWorld(true);
+    for (let i = 0; i < run.count; i++) {
+      const source = display.sourceOf(run, i);
+      assert.ok(source);
+      assert.ok(apart(placeOf(run, i), source.matrixWorld) < 1e-5);
+    }
+    const single: THREE.Mesh | undefined = meshesOf(display.object).find(
+      (m) => m !== run,
+    );
+    assert.ok(single);
+    assert.equal(single.matrixWorld.elements[14], 4 * t);
+  }
+  display.dispose();
+  disposeObject3D(model);
+});
+
+it("keeps multiple tracks for one moving target out of WebGPU batches", () => {
+  const model = build(`animate {
+  key 0 position 0 0 0
+  key 1 position 1 0 0
+  cube {}
+  cube { position 0 2 0 }
+ }`);
+  const track = animationOf(model)?.tracks[0];
+  assert.ok(track);
+  setAnimation(model, [
+    track,
+    {
+      ...track,
+      visibility: { times: [0, 1], values: [1, 0] },
+    },
+  ]);
+  const display = createModelDisplay(model, { webgpu: true });
+  assert.equal(display.stats.batches, 0);
+  display.dispose();
   disposeObject3D(model);
 });

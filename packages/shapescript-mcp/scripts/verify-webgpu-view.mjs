@@ -25,6 +25,7 @@ try {
     "gust",
     "deform",
     "canopy",
+    "impostor",
     "titles",
     "anisotropy",
     "snow",
