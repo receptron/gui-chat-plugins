@@ -152,6 +152,7 @@ export type WithFrames = (
     texture?: PageJob["texture"];
     /** The survey a `terrain` block draws: a part's, or `--terrain`'s. */
     terrain?: Survey;
+    glb?: { name: string; bytes: Uint8Array };
     vertexCache?: string;
     physicsWindow?: boolean;
     physicsBake?: string;
@@ -253,6 +254,7 @@ interface Scene {
   physicsBake?: string;
   volumeCache?: Uint8Array;
   impostors?: Uint8Array;
+  localModel?: [string, import("three").Group];
   /** The script, with each import as its part's block. */
   script: string;
   /** The script as its file has it. */
@@ -266,6 +268,7 @@ interface Scene {
   /** The survey its `terrain` block draws: an imported part's, or the ZIP
    *  of `--terrain`. */
   terrain?: Survey;
+  glb?: { name: string; bytes: Uint8Array };
 }
 
 /** The survey in the ZIP `--terrain` names. Nothing of it is printed. */
@@ -362,6 +365,21 @@ async function readScene(
       ]),
     );
   }
+  if (options.model !== undefined) {
+    if (options.replayHtml)
+      throw new CliError("Replay HTML cannot embed --model");
+    const file = path.resolve(deps.cwd, options.model),
+      name = path.basename(file);
+    if (!/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.glb$/i.test(name))
+      throw new CliError("Expected a local .glb filename for --model");
+    const { loadGlb, MAX_GLB_BYTES } = await import("../shapescript/glb");
+    const info = await stat(file);
+    if (!info.isFile() || info.size > MAX_GLB_BYTES)
+      throw new CliError("Expected a static GLB file of at most 12 MB");
+    const bytes = await readFile(file);
+    scene.localModel = [name, await loadGlb(bytes, false)];
+    scene.glb = { name, bytes };
+  }
   if (linked?.terrain && options.terrain !== undefined)
     throw new CliError(
       `--terrain ${options.terrain} and the terrain of the imported ${linked.terrain.ref}: a scene draws one terrain. Leave out --terrain, or the import`,
@@ -433,6 +451,7 @@ const frameOptions = (
   ...(options.supersample ? { supersample: options.supersample } : {}),
   ...(scene.fonts ? { fonts: scene.fonts } : {}),
   ...(scene.texture ? { texture: scene.texture } : {}),
+  ...(scene.glb ? { glb: scene.glb } : {}),
   ...(scene.terrain ? { terrain: scene.terrain } : {}),
   ...(scene.vertexCache !== undefined
     ? { vertexCache: scene.vertexCache }
@@ -463,6 +482,7 @@ async function check(
     scene.terrain,
     !options.legacy,
     scene.vertexCache,
+    scene.localModel,
   );
   if (result.ok && options.bundleGeometry) {
     const bytes = new TextEncoder().encode(scene.source);
@@ -510,6 +530,7 @@ function replayInfo(scene: Scene) {
             input,
             text,
           ),
+    scene.localModel,
   );
   if (scene.volumeCache) bindPlume(result.info.volumes, scene.volumeCache);
   result.duration = Math.max(result.duration, scene.vertexDuration ?? 0);
@@ -1834,6 +1855,7 @@ export async function run(
           offset = start;
           return { paths: [], impacts: [], dropped: 0 };
         },
+        scene.localModel,
       );
       if (offset === undefined) throw new CliError("Expected a physics block");
       const start = offset;

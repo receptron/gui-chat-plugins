@@ -46,6 +46,7 @@ export interface FramesOptions {
   texture?: PageJob["texture"];
   /** The survey a `terrain` block draws. */
   terrain?: Survey;
+  glb?: { name: string; bytes: Uint8Array };
   impostors?: Uint8Array;
   /** Told what the engine skipped or could not draw (a `texture` with no
    *  picture, say). Without it they are written to stderr. */
@@ -441,6 +442,14 @@ export async function withFrames(
       });
     await page.setViewport({ width, height, deviceScaleFactor: 1 });
     const job: PageJob = {
+      ...(options.glb
+        ? {
+            glb: {
+              name: options.glb.name,
+              pieces: Math.ceil(options.glb.bytes.length / HELD_PIECE),
+            },
+          }
+        : {}),
       ...(options.vertexCache !== undefined
         ? { vertexCache: options.vertexCache }
         : {}),
@@ -478,6 +487,7 @@ export async function withFrames(
       // Transfer the atlas, then survey heights and classes, in bounded pieces.
       for (const { buffer, byteOffset, byteLength } of [
         ...(options.volumeCache ? [options.volumeCache] : []),
+        ...(options.glb ? [options.glb.bytes] : []),
         ...(options.impostors ? [options.impostors] : []),
         ...(terrain ? [terrain.heights, terrain.mask] : []),
       ])

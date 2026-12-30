@@ -18,3 +18,36 @@ suggest a useful workflow for a future character asset.
 4. Verify skeleton, expression names and weights in the VRM viewer. A GLB with shape keys alone does not provide those VRM mappings.
 
 No Face Lab models or code are bundled.
+
+## Yui character study
+
+Run `node scripts/experimental/yui.mjs /tmp/Yui.html` from packages/shapescript and open the file locally. The procedural portrait has a swept bob, a knitted cardigan and six expression presets. Drag to orbit or select 横顔 to check the profile. 演技 plays a short facial performance. The body is static. The example is a hand-modelled study based on an original turnaround. It does not fit arbitrary images.
+
+GLB 保存 exports the current pose as a static model with its feet at the origin. The face controls and animation stay in the page. Put the downloaded Yui.glb beside this example Yui.shape in your working directory.
+
+```shapescript
+background .76 .65 .56
+camera {
+ position -.42 1.57 1.1
+ target 0 1.56 0
+ fov .1
+}
+light { color 1 .9 .86 .57 }
+light {
+ position 3 6 5
+ target 0 1.5 0
+ color 1 .92 .85 .76
+}
+model "Yui.glb" {}
+```
+
+```sh
+mulmo3d check Yui.shape --model Yui.glb
+mulmo3d render Yui.shape --model Yui.glb --backend webgpu --width 640 --height 560 -o portrait.png
+```
+
+The CLI accepts one explicitly supplied local static GLB up to 12 MB with a matching basename for check, render and movie. Use embedded PNG for both renderers. Native WebGPU has no JPEG decoder. Check validates embedded image headers without decoding them. Replay HTML does not embed local GLB files.
+
+## Motion study to follow
+
+[Booca football export](https://github.com/marcohildebrandmh-ops/booca-all-sports/tree/main/export) pairs a 22-joint skeleton with phase markers, contact times and ball trajectories. Keep animation import separate from static GLB validation. Test a local retarget to a rigged humanoid using bind pose offsets and scale. Compare contact distance, foot sliding and landing height across two camera angles and on direct seek. Retain original keys and store corrections separately. Check attribution and third-party notices before distributing any adapted clips. No Booca assets are included.

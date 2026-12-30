@@ -1,6 +1,8 @@
 // Assets arrive from the same validated local files and linked parts as WebGL.
 // The sidecar has its own Three and Survey constructors.
 import { readTexturePicture } from "../../src/export/compare";
+import { DataTexture } from "three";
+import { loadGlb } from "../../src/shapescript/glb";
 import { Survey } from "../../src/shapescript/survey";
 import {
   MAX_TEXTURE_SIZE,
@@ -16,12 +18,38 @@ import {
   step,
 } from "three/tsl";
 
-export async function conversionOptions({ terrain, fonts, texture: input }) {
+export async function conversionOptions({
+  glb,
+  terrain,
+  fonts,
+  texture: input,
+}) {
   const options = {};
   if (terrain)
     options.models = new Map([
       ["terrain.zip", new Survey(terrain.heights, terrain.mask, terrain.grid)],
     ]);
+  if (glb) {
+    const model = await loadGlb(glb.bytes, true, async (bytes, mime) => {
+      if (mime !== "image/png")
+        throw Error("Native WebGPU needs embedded PNG textures in --model");
+      const { width, height, data } = await readTexturePicture(
+        bytes,
+        glb.name,
+        { maxSide: 4096, maxPixels: 16777216, maxBytes: 12000000 },
+      );
+      const map = new DataTexture(
+        new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
+        width,
+        height,
+      );
+      map.generateMipmaps = true;
+
+      return map;
+    });
+    options.models ??= new Map();
+    options.models.set(glb.name, model);
+  }
   if (fonts) options.fonts = fonts;
   if (input) {
     const pictures =

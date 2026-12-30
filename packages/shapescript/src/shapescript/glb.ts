@@ -1,4 +1,18 @@
-import { Group, LoadingManager, Mesh } from "three";
+import {
+  type Texture,
+  NearestFilter,
+  LinearFilter,
+  NearestMipmapNearestFilter,
+  LinearMipmapNearestFilter,
+  NearestMipmapLinearFilter,
+  LinearMipmapLinearFilter,
+  RepeatWrapping,
+  ClampToEdgeWrapping,
+  MirroredRepeatWrapping,
+  Group,
+  LoadingManager,
+  Mesh,
+} from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
 export const MAX_GLB_BYTES = 12_000_000;
@@ -70,6 +84,7 @@ const integer = (n: number) => Number.isSafeInteger(n) && n >= 0;
 export async function loadGlb(
   bytes: Uint8Array,
   images = true,
+  decode?: (bytes: Uint8Array, mime: string) => Promise<Texture>,
 ): Promise<Group> {
   check(bytes.length >= 32 && bytes.length <= MAX_GLB_BYTES);
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
@@ -244,7 +259,54 @@ export async function loadGlb(
   manager.onError = () => {
     failed = true;
   };
-  const result = await new GLTFLoader(manager).parseAsync(data.buffer, "");
+  const loader = new GLTFLoader(manager);
+  const decoded = new Map<number, Promise<Texture>>();
+  if (decode && images)
+    loader.register((parser) => ({
+      name: "MulmoEmbeddedImages",
+      async loadTexture(index: number) {
+        const spec = parser.json.textures[index];
+        const image = doc.images?.[spec.source];
+        if (!image) throw Error("Missing embedded GLB image");
+        const b = doc.bufferViews[image.bufferView];
+        check(b);
+        const start = b.byteOffset ?? 0;
+        let source = decoded.get(image.bufferView);
+        if (!source) {
+          source = decode(
+            bin.subarray(start, start + b.byteLength),
+            image.mimeType,
+          );
+          decoded.set(image.bufferView, source);
+        }
+        const texture = (await source).clone();
+        const sampler = parser.json.samplers?.[spec.sampler];
+        const wrap = (mode: number) =>
+          mode === 33071
+            ? ClampToEdgeWrapping
+            : mode === 33648
+              ? MirroredRepeatWrapping
+              : RepeatWrapping;
+        texture.wrapS = wrap(sampler?.wrapS);
+        texture.wrapT = wrap(sampler?.wrapT);
+        texture.magFilter =
+          sampler?.magFilter === 9728 ? NearestFilter : LinearFilter;
+        const filters = new Map([
+          [9728, NearestFilter],
+          [9729, LinearFilter],
+          [9984, NearestMipmapNearestFilter],
+          [9985, LinearMipmapNearestFilter],
+          [9986, NearestMipmapLinearFilter],
+          [9987, LinearMipmapLinearFilter],
+        ] as const);
+        texture.minFilter =
+          filters.get(sampler?.minFilter) ?? LinearMipmapLinearFilter;
+        texture.flipY = false;
+        texture.needsUpdate = true;
+        return texture;
+      },
+    }));
+  const result = await loader.parseAsync(data.buffer, "");
   if (failed) throw Error("GLB texture decoding failed");
   result.scene.traverse((o) => {
     if (!(o instanceof Mesh)) return;

@@ -141,6 +141,7 @@ export function buildScene(
   terrain?: Survey,
   authoring = false,
   physicsSolver?: ConversionOptions["physicsSolver"],
+  localModel?: [string, THREE.Group],
 ): THREE.Group {
   try {
     const ast = parseShapeScript(script, { authoring });
@@ -151,7 +152,10 @@ export function buildScene(
       ...(physicsSolver ? { physicsSolver } : {}),
       ...(fonts ? { fonts } : {}),
       ...(textures ? { textures } : {}),
-      ...(terrain ? { models: new Map([["terrain.zip", terrain]]) } : {}),
+      models: new Map<string, THREE.Group>([
+        ...(localModel ? [localModel] : []),
+        ...(terrain ? [["terrain.zip", terrain] as const] : []),
+      ]),
     });
   } catch (cause) {
     throw new ScriptError(failureOf(script, cause));
@@ -165,6 +169,7 @@ export function sceneOf(
   textures?: TextureAssets,
   terrain?: Survey,
   physicsSolver?: ConversionOptions["physicsSolver"],
+  localModel?: [string, THREE.Group],
 ): { info: ShapeScriptSceneInfo; duration: number } {
   const model = buildScene(
     script,
@@ -174,6 +179,7 @@ export function sceneOf(
     terrain,
     false,
     physicsSolver,
+    localModel,
   );
   try {
     return {
@@ -220,11 +226,21 @@ export function checkScript(
   terrain?: Survey,
   authoring = true,
   vertexCache?: string,
+  localModel?: [string, THREE.Group],
 ): CheckResult {
   const before = heldBytes();
   let model: THREE.Group;
   try {
-    model = buildScene(script, fonts, undefined, textures, terrain, authoring);
+    model = buildScene(
+      script,
+      fonts,
+      undefined,
+      textures,
+      terrain,
+      authoring,
+      undefined,
+      localModel,
+    );
   } catch (error) {
     if (error instanceof ScriptError) return error.failed;
     throw error;

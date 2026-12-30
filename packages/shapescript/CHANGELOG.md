@@ -2,6 +2,8 @@
 
 ## 8.111.0
 
+- Build the offline Yui expression study and export a static pose. CLI check, render and movie accept one explicit local GLB via `--model` on both rendering paths.
+
 - [Local character study](docs/portrait-vrm.md) compares a built-in rig with VRM avatars, including a reference overlay and PNG export. WebGPU hosts can pass an MToon material class. VRM 0.x loading requires explicit experimental opt-in.
 
 ## 8.110.0
