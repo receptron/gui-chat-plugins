@@ -1,3 +1,4 @@
+import { depthOffset, portraitSlope } from "./yui-head.mjs";
 import * as T from "three";
 
 // Rounded locks following the part, with a finer comb of highlights along
@@ -2399,6 +2400,9 @@ export function addHair(head) {
       T.MathUtils.smoothstep(p[i], 57, 78) *
       falloff((y + 13) / 33, (p[i + 2] - 16) / 39);
     p[i + 1] += 8 * lift;
+    const dz = depthOffset(p[i + 1], p[i + 2]);
+    p[i] -= dz * portraitSlope;
+    p[i + 2] += dz;
   }
   const g = new T.BufferGeometry();
   g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
@@ -2456,6 +2460,15 @@ export function addHair(head) {
       y = pin.getY(i);
     pin.setZ(i, pin.getZ(i) * 0.52);
     pin.setX(i, x * (1 + 0.0005 * y * y) + 4.3 - 0.003 * y * y);
+  }
+  clip.updateMatrix();
+  clip.geometry.applyMatrix4(clip.matrix);
+  clip.position.set(0, 0, 0);
+  clip.quaternion.identity();
+  for (let i = 0; i < pin.count; i++) {
+    const dz = depthOffset(pin.getY(i), pin.getZ(i));
+    pin.setX(i, pin.getX(i) - portraitSlope * dz);
+    pin.setZ(i, pin.getZ(i) + dz);
   }
   clip.geometry.computeVertexNormals();
   head.add(clip);

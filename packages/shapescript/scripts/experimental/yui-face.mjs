@@ -1,3 +1,4 @@
+import { depthOffset, portraitSlope } from "./yui-head.mjs";
 import { tones } from "./yui-tones.mjs";
 import { fitDepth } from "./yui-depth.mjs";
 import * as T from "three";
@@ -250,7 +251,7 @@ function grid(
         const lateral =
           x * (1 - 0.073 * taper) + jaw * (2.05 - 0.2 * Math.sign(x));
         const shift = profileDepth(x, y, z);
-        const px = lateral + shift * Math.tan(0.05);
+        const px = lateral + shift * portraitSlope;
         if (deform) deform(pos, k, px, y, z - shift);
         else pos.setXYZ(k, px, y, z - shift);
         uv?.setXY(k, 0.5 + x / 160, 0.5 + y / 210);
@@ -266,6 +267,9 @@ function grid(
             c.b * gains[i + 2],
           );
         } else tint.setXYZ(k, c.r, c.g, c.b);
+        const dz = depthOffset(pos.getY(k), pos.getZ(k));
+        pos.setX(k, pos.getX(k) - dz * portraitSlope);
+        pos.setZ(k, pos.getZ(k) + dz);
       }
     calibrated = true;
     pos.needsUpdate = tint.needsUpdate = true;
@@ -603,7 +607,8 @@ export function addFace(head, eyes = null) {
       new T.SphereGeometry(1, 20, 14),
       new T.MeshStandardMaterial({ color: c, roughness: 0.45 }),
     );
-    m.position.set(x, y, z);
+    const dz = depthOffset(y, z);
+    m.position.set(x - dz * portraitSlope, y, z + dz);
     m.scale.set(w, h, d);
     head.add(m);
     return m;
