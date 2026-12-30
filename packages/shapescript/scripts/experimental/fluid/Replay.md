@@ -31,3 +31,12 @@ Each renderer interpolates neighbouring frames into a single R8 texture
 (up to 256 KiB), samples it trilinearly and holds the last sample. Seeking
 uses local volume time and never steps the fluid solver. A shorter volume
 duration freezes it earlier. There is no feedback from scene objects.
+
+## Regression check
+
+With Puppeteer and Dawn installed next to the built CLI, run
+`node scripts/experimental/verify-plume.mjs dist/mulmo3d.mjs /tmp/mist-check`
+from the package directory. Choose a fresh directory. The test generates
+two density frames, checks three distinct samples and compares the PNG
+after rewinding to a fractional frame on each backend. It also opens the
+offline page and checks the same rewind in Chromium.
