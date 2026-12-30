@@ -125,8 +125,9 @@ function profileDepth(x, y, z) {
     3 * T.MathUtils.smoothstep(-y, 26, 53);
   const chin =
     0.78 * T.MathUtils.smoothstep(-y, 59, 86) +
+    1.3 * T.MathUtils.smoothstep(-y, 68, 87) +
     0.34 * bell(x / 16, (y + 74) / 5.5);
-  const nose = 0.75 * bell(x / 10, (y + 32) / 11);
+  const nose = 1.78 * bell(x / 10, (y + 32) / 11);
   const mouth =
     0.42 * bell(x / 15, (y + 55) / 6) +
     2.6 * bell((abs(x) - 22) / 20, (y + 58) / 22);
@@ -224,7 +225,7 @@ function grid(
         // Taper the chin below the lip without changing the depth of the mouth.
         const taper = T.MathUtils.smoothstep(-y, 70, 99);
         const lateral =
-          x * (1 - 0.103 * taper) + jaw * (2.05 - 1.25 * Math.sign(x));
+          x * (1 - 0.073 * taper) + jaw * (2.05 - 0.2 * Math.sign(x));
         const shift = profileDepth(x, y, z);
         const px = lateral + shift * Math.tan(0.05);
         if (deform) deform(pos, k, px, y, z - shift);
@@ -574,15 +575,15 @@ export function addFace(head, eyes = null) {
   for (const s of [-1, 1]) {
     // Cartilage winds around the concha, blending into one soft attached lobe.
     const earY = -22.5 + 2.15 * s;
-    const earX = s < 0 ? 60.8 : 62.6;
+    const earX = s < 0 ? 62.8 : 65.1;
     patch(head, 52, 30, {}, (u, v) => {
       const angle = 2 * PI * u;
       const back = T.MathUtils.smoothstep(v, 0.81, 1);
       const radius = v / 0.863 - 0.45 * T.MathUtils.smoothstep(v, 0.84, 1);
       const h = cos(angle) * radius,
         w = sin(angle) * radius;
-      const y = earY + 24.6 * h;
-      const z = -4 + 16.5 * w * (1 + 0.09 * h) - 5.4 * h;
+      const y = earY + 26.2 * h;
+      const z = 16.5 * w * (1 + 0.09 * h) - 5.4 * h;
       const lobe = T.MathUtils.smoothstep(-h, 0.28, 0.72);
       const rim = bell((radius - 0.805) / 0.17);
       // The antihelix descends behind the concha, forked at the top.
@@ -619,12 +620,12 @@ export function addFace(head, eyes = null) {
         (1 - lobe);
       const c = skin.clone().lerp(shadow, 0.76 * max(0, shade) * (1 - back));
       c.lerp(color(0xc75841), 0.13 * (0.25 + 0.75 * lobe + 0.4 * back));
-      c.lerp(color(0x79342a), 0.73 * bowl * (1 - 0.74 * tragus) * (1 - lobe));
+      c.lerp(color(0x79342a), 0.89 * bowl * (1 - 0.74 * tragus) * (1 - lobe));
       c.lerp(color(0x381206), 0.72 * canal);
       // Contact shadow of the stud and shade under the heavier fringe.
       c.multiplyScalar(
         (s < 0 ? 0.72 : 1) *
-          (1 - 0.36 * T.MathUtils.smoothstep(h, -0.55, 0.8)) *
+          (1 - 0.55 * T.MathUtils.smoothstep(h, -0.55, 0.8)) *
           (1 - 0.46 * bell((w - 0.48) / 0.27, (h + 0.75) / 0.16)),
       );
       return [s * x, y, z, c];
@@ -633,8 +634,8 @@ export function addFace(head, eyes = null) {
     // forward and outwards so the same gold bead reads in profile.
     const studX = earX + 0.65;
     const studY = earY - 17.4;
-    oval(s * studX, studY, 8.35, 3.05, 3.05, 3.05, 0xd79539);
-    oval(s * (studX + 1.6), studY + 1.3, 10.53, 0.95, 0.95, 0.95, 0xfff6dc);
+    oval(s * studX, studY, 12.35, 3.05, 3.05, 3.05, 0xd79539);
+    oval(s * (studX + 1.6), studY + 1.3, 14.53, 0.95, 0.95, 0.95, 0xfff6dc);
     // Taper the nostril shadow into the alar fold along the nose surface.
     patch(head, 20, 10, {}, (u, v) => {
       const t = 2 * u - 1,
@@ -731,7 +732,7 @@ export function addFace(head, eyes = null) {
         const iris = color(0x20120b).lerp(
           color(0x985728),
           (0.104 +
-            0.25 * lower +
+            0.16 * lower +
             0.13 * crescent +
             (s < 0 ? 0.22 : 0.064) * bell((lateral + 4.8) / 2.4, dy / 3.25)) *
             fiber,
@@ -746,8 +747,8 @@ export function addFace(head, eyes = null) {
         );
         iris.lerp(color(0x150703), T.MathUtils.smoothstep(r, 5.63, 6.48));
         iris.lerp(
-          color(0x0f0402),
-          T.MathUtils.smoothstep(3.7 - pupil, 0, 0.89),
+          color(0x080301),
+          T.MathUtils.smoothstep(4.07 - pupil, 0, 0.89),
         );
         if (eyes && r < 7.81) {
           const pigment = eyes.iris(dx * s, dy).multiplyScalar(0.69);
@@ -756,8 +757,8 @@ export function addFace(head, eyes = null) {
         if (s > 0) iris.multiplyScalar(1 - 0.14 * bell(r / 5.4));
         c.lerp(iris, T.MathUtils.smoothstep(7.81 - r, 0, 0.75));
         c.multiplyScalar(
-          (1 - 0.19 * v ** 3) *
-            (s < 0 ? 1.055 : 0.84) *
+          (1 - (s < 0 ? 0.12 : 0.19) * v ** 3) *
+            (s < 0 ? 1.14 : 0.84) *
             (1 - (s < 0 ? 0.79 : 0.35) * bell(u / 0.238)) *
             (1 - (s < 0 ? 0.7 : 0.17) * bell((1 - u) / (s < 0 ? 0.24 : 0.18))),
         );
@@ -895,7 +896,7 @@ export function addFace(head, eyes = null) {
               front(x, y) +
               (top ? 0.94 : 0.12) +
               sin(v * PI) * (top ? 0.21 : 0.038),
-            top ? ink.clone().lerp(shadow, 0.46 * v ** 3) : color(0xb9735c),
+            top ? ink.clone().lerp(shadow, 0.23 * v ** 3) : color(0xb9735c),
           ];
         },
         { userData: { eye: true } },
@@ -910,11 +911,11 @@ export function addFace(head, eyes = null) {
         const span = sin(PI * u) * (1 - max(blink, s > 0 ? wink : 0));
         return [
           x,
-          y - 1.07 * v * span,
+          y - 1.29 * v * span,
           z + 0.38 + 0.49 * sin(PI * v) * span,
           color(0xbd765b).lerp(
             color(0xffe8c8),
-            0.45 * bell((u - 0.55) / 0.21, (v - 0.5) / 0.22),
+            0.61 * bell((u - 0.55) / 0.21, (v - 0.5) / 0.22),
           ),
         ];
       },

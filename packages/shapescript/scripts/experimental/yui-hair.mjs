@@ -1102,6 +1102,7 @@ export function addHair(head) {
       T.MathUtils.smoothstep(z, 60, 78);
   }
   const wispStart = p.length;
+  const strands = [];
   // Flyaway strands follow independent guides from the part. Taper
   // both ends so the fine locks cast broken shadows across the brow.
   function wisps(knots, count, radius, spread, tone, profile = false) {
@@ -1122,6 +1123,7 @@ export function addHair(head) {
     for (let j = 0; j < count; j++) {
       const phase = rand() * 2 * PI,
         off = (j / (count - 1) - 0.5) * spread;
+      strands.push([p.length, p.length + 6 * frames.length]);
       const tipLength = -rand() * 0.07;
       const width = radius * (0.19 + 0.36 * rand());
       const shade = tone * (0.79 + rand() ** 2 * 0.78);
@@ -2119,6 +2121,94 @@ export function addHair(head) {
       T.MathUtils.smoothstep(Math.abs(p[i]), 57, 86) *
       falloff((p[i + 1] - 5) / 54, 0);
   }
+  // Shape the fringe into a single sweep over the brow. Keep a few
+  // fine tips separate from the mass and bring the curl in toward the temple.
+  for (let i = 0; i < p.length; i += 3) {
+    const x = p[i],
+      y = p[i + 1],
+      z = p[i + 2];
+    const fringe =
+      T.MathUtils.smoothstep(z, 64, 88) * falloff((x + 6) / 31, (y - 36) / 32);
+    const side = T.MathUtils.smoothstep(Math.abs(x), 61, 100);
+    const part = T.MathUtils.smoothstep(y, 58, 100);
+    p[i] +=
+      4 * part * falloff((x - 12) / 42, 0) -
+      10 * fringe * (i < wispStart ? 0.45 : 0.8) -
+      Math.sign(x) * side * (4 + 4 * falloff((y - 14) / 32, 0));
+    p[i + 1] -= 6 * part + 5 * side + fringe * (i < wispStart ? -1 : 0);
+    p[i + 2] -= fringe * T.MathUtils.smoothstep(z, 88, 110) * 10;
+  }
+
+  // Connect the waved outer locks to the nape with a dark, fluted
+  // inner layer. Leave the ear open as the locks turn behind the lobe.
+  for (const side of [-1, 1]) {
+    const guide = new T.CatmullRomCurve3([
+      new V(37, 76, -5),
+      new V(67, 40, 9),
+      new V(75, 10, 7),
+      new V(76, -15, -26),
+      new V(72, -47, -24),
+      new V(51, -82, -26),
+    ]);
+
+    grid(15, 14, (t) => {
+      const center = guide.getPoint(t);
+      return (u) => {
+        const angle = 2 * PI * u + 0.6 * sin(5 * t);
+        const comb = cos(5 * angle - 3 * t);
+        const fullness =
+          (0.54 + 0.46 * sin(PI * t)) *
+          (1 - T.MathUtils.smoothstep(t, 0.78, 1)) *
+          (1 + 0.092 * comb);
+        return [
+          new V(
+            side * (center.x + 14 * fullness * cos(angle)),
+            center.y + 4 + 4 * t ** 5 * comb,
+            center.z + 19 * fullness * sin(angle),
+          ),
+          0.52 + 0.13 * comb,
+        ];
+      };
+    });
+  }
+  // Sweep whole flyaways behind the clip. Select once per guide to
+  // avoid bending a strand back across the ear at the temple boundary.
+  for (const [j, end] of strands) {
+    let extent = 0;
+    for (let i = j; i < end; i += 6) extent = Math.max(extent, p[i]);
+    const weight = T.MathUtils.smoothstep(extent, 78, 95);
+    for (let i = j; i < end; i += 3) {
+      const u = T.MathUtils.smoothstep(-p[i + 1], -32, 45) * weight;
+      p[i] -= 7 * u;
+      p[i + 2] += u * (-13 + 0.48 * p[i + 1] - p[i + 2]);
+    }
+  }
+  // One continuous S-shaped lock falls from the clip behind the ear.
+  const sweep = new T.CatmullRomCurve3([
+    new V(52, 63, 38),
+    new V(65, 37, 29),
+    new V(74, 14, 28),
+    new V(83, 2, 1),
+    new V(85, -22, -21),
+    new V(66, -55, -36),
+  ]);
+  grid(19, 11, (t) => {
+    const center = sweep.getPoint(t);
+    const width =
+      (0.56 + 0.44 * sin(PI * t)) * (1 - T.MathUtils.smoothstep(t, 0.72, 1));
+    return (u) => {
+      const angle = 2 * PI * u + 0.8 * sin(4 * t);
+      const ridge = cos(4 * angle + 2 * t);
+      return [
+        new V(
+          center.x + 7 * width * cos(angle),
+          center.y + 4 * t * t * ridge,
+          center.z + 10 * width * sin(angle),
+        ),
+        0.81 + 0.26 * ridge,
+      ];
+    };
+  });
   const g = new T.BufferGeometry();
   g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
   g.setAttribute("position", new T.Float32BufferAttribute(p, 3));
@@ -2141,7 +2231,7 @@ export function addHair(head) {
     radial.fromArray(p, i * 3);
     radial.y = Math.max(0, radial.y - 8);
     radial.normalize();
-    n.lerp(radial.multiplyScalar(n.dot(radial) < 0 ? -1 : 1), 0.32).normalize();
+    n.lerp(radial.multiplyScalar(n.dot(radial) < 0 ? -1 : 1), 0.42).normalize();
     normals.setXYZ(i, n.x, n.y, n.z);
   }
   const hair = new T.Mesh(
@@ -2164,7 +2254,7 @@ export function addHair(head) {
       roughness: 0.27,
     }),
   );
-  clip.position.set(81.9, 44.8, 43);
+  clip.position.set(76.9, 40.6, 43);
   clip.quaternion.setFromUnitVectors(
     new V(0, 1, 0),
     new V(0.36, 0.215, -1).normalize(),
