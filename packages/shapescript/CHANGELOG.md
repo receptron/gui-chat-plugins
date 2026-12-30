@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.106.1
+
+WebGPU keeps the original geometry for scenes using WebGL impostors. This lets the View switch renderers and can increase the cost of drawing distant objects.
+
 ## 8.106.0
 
 Create short synthesized sound effects in ShapeScript or find and import a published sound part. Schedule them by time or trigger them on physics impacts. View, WAV and movie output use the same local mix.
