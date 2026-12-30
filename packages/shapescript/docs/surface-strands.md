@@ -1,11 +1,10 @@
 # Strands on curved surfaces
 
-Use WebGL for this effect. The MCP View keeps WebGL active when a model
-contains shell or strand instances, even when the current camera hides them.
-An explicit CLI render with `--backend webgpu` can still produce an
-approximate image with a warning. Its shader translation cannot reproduce
-the layered coverage, growth or matching shadows. Use the default WebGL
-renderer for final frames.
+WebGPU and WebGL draw individual fibres near the camera, switch to shells
+at middle distance and show the base alone farther away. Use the same
+material on both backends. When the WebGPU module is available, the MCP
+View automatically tries WebGPU for scenes with shells or strands. WebGL
+keeps the scene visible during startup and if WebGPU fails.
 
 Open [Velvet.shape](../demos/materials/Velvet.shape) to see short fibres on an
 ellipsoid. Move the camera back along Z to 5 for shells or 9 for the base.
@@ -32,3 +31,26 @@ are sampled independently, so the switch may be visible. An empty patch or
 a patch exceeding the remaining scene budget falls back to shells. The
 50,000-root limit is checked before masking each patch. For regularly
 spaced roots on cube tops, keep using `strands gridXZ`.
+
+## Check growth and shadows
+
+[WindShadow.shape](../demos/materials/WindShadow.shape) uses `strands gridXZ`
+with five segments per blade and a four-second wind cycle. The sand-coloured
+slab catches the moving shadows. From the ShapeScript package directory,
+render opposite phases with the same camera and light.
+
+```sh
+for backend in webgpu webgl; do
+  for t in 1 3; do
+    node dist/mulmo3d.mjs render demos/materials/WindShadow.shape \
+      --backend "$backend" --time "$t" --width 720 --height 510 \
+      -o "wind-$backend-$t.png"
+  done
+done
+```
+
+Check that the roots stay fixed while the tips and the fine edges of their
+shadows change direction together. At 4 seconds both should return to their
+positions at 0 seconds. For the same motion at middle distance, the example
+applies the wind offset to the coverage pattern in `shade` as well as the
+blade vertices in `grow`.

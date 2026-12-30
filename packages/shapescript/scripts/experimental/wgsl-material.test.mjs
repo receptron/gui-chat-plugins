@@ -59,7 +59,7 @@ test("view-dependent colour in an overlay receives a direction instead of a laye
   assert.equal(material.normalNode, undefined);
 });
 
-test("rejects curved ribbons with a custom grow function and their shell fallback", () => {
+test("renders curved ribbons with a custom grow function and their shell fallback", () => {
   const script = readFileSync(
     new URL("../../demos/materials/Velvet.shape", import.meta.url),
     "utf8",
@@ -70,11 +70,12 @@ test("rejects curved ribbons with a custom grow function and their shell fallbac
     assert.equal(lod.children.length, 2);
     const stage = colourShaders();
     for (const child of lod.children) {
-      assert.throws(
-        () => stage.prepare(child.material),
-        /shells, strands and imprints need WebGL/,
-      );
-      assert.equal(child.material.colorNode, undefined);
+      const mat = child.material;
+      assert.equal(stage.prepare(mat), true);
+      assert.ok(mat.positionNode.isNode);
+      assert.ok(mat.colorNode.isNode);
+      assert.ok(mat.maskNode.isNode);
+      assert.equal(!!mat.normalNode, child === lod.children[0]);
     }
   } finally {
     disposeObject3D(group);

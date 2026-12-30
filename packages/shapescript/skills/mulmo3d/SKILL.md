@@ -185,15 +185,17 @@ Loop: change one thing, `check`, `compare` against the copy from before the chan
 
 ### Grow fibres on curved meshes (8.107.0+)
 
-Use WebGL and `strands surface` for fur or velvet on a static mesh with
-normals. In the Tufts example below, replace `strands gridXZ` with
+Use `strands surface` for fur or velvet on a static mesh with normals
+in WebGPU or WebGL. In the Tufts example below, replace `strands gridXZ` with
 `strands surface`, use `sphere { material Tufts }` and use `p` in place
 of `p.xz` in the coverage pattern (change `vec2 cell` to `vec3 cell`).
 Set `params.x` to at least 1. Its square controls roots per square scene
 unit. The optional `surfaceMask up` keeps roots where local normal Y exceeds
 0.5. Both `grow` and `shade` receive the interpolated root normal.
-Check for shell fallback above the 50,000-root budget. WebGPU previews
-cannot reproduce these shaders.
+Check for shell fallback above the 50,000-root budget. To compare custom
+growth and shadows, render `demos/materials/WindShadow.shape` at 1 and 3
+seconds with `--backend webgpu` and `--backend webgl`. The tips and their
+shadows change direction together while the roots stay fixed.
 
 ### Animate strand tips and revisit suspect frames (8.41.0+)
 

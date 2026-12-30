@@ -49,9 +49,8 @@
 - [x] C4 視線方向と異方性反射を組み合わせた作例をWebGLとWebGPUで比較。
 - [x] C4 杉皮の遠景用パラメータ（8.81）　同じカメラの微小移動で細部を手動調節し比較。自動切替は未対応。
 - [x] C4 鱗・樹皮の近景から遠景までを比較（8.79）。[再現手順](scripts/experimental/README.md)。WebGLで2倍サンプリングは6条件すべてで4倍基準との差を縮小。遠景の樹皮に差が残る。
-- [x] C5（8.107） [曲面の毛足](docs/surface-strands.md)を WebGL で描画。面積比例の配置、補間法線、距離切替と影に対応。
-
-- [ ] C5 WebGPUでの曲面のShell・Strandとterrain・grassの公開素材差し替え。接地・球の軌道を維持する。
+- [x] C5（8.107） [曲面の毛足](docs/surface-strands.md)を WebGPU 優先で描画。面積比例の配置、補間法線、距離切替、[風と影](demos/materials/WindShadow.shape)に対応。WebGL でも再生可能。
+- [ ] C5 terrain・grassの公開素材差し替え。接地・球の軌道を維持する。
 - [x] C6 [静的な不透明GLSLの頂点色をGLBに保存](docs/bake-glb.md)して再読込。
 - [x] C6 静的な色を面単位のパレットに変換し、USDZを再読込。8.60.0 のローカルCLIで `bake` を提供。
 - [x] C6 ローカルの `bake --texture 512` でGLB・USDZに色テクスチャを埋め込み、再描画を比較。

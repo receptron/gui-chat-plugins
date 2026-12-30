@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { evaluateShade } from "../../src/shapescript/shadeCpu.ts";
-import { shadeWGSL } from "./wgsl-shade.mjs";
+import { growWGSL, shadeWGSL } from "./wgsl-shade.mjs";
 
 const head = "vec3 shade(vec3 p, vec3 n, vec3 base";
 const plain = (body) => head + ") { " + body + " }";
@@ -25,6 +25,30 @@ const cases = [
   head +
     ", vec4 params, float time) { float q=sin(time*params.w); return base*(.5+.5*q); }",
 ];
+
+const grow = `vec4 grow(vec3 root, vec3 n, vec4 params, float time, float layer, float seed) {
+  float sway = time * layer + seed;
+  return vec4(root + n * sway, params.y * (1 - layer * .5));
+}`;
+
+test("grow validates six strand arguments and lowers only the canonical function", () => {
+  const code = growWGSL(grow);
+  assert.ok(
+    code.startsWith(
+      "fn grow(root: vec3f, n: vec3f, params: vec4f, time: f32, layer: f32, seed: f32) -> vec4f",
+    ),
+  );
+  assert.doesNotMatch(code, /sway/);
+  assert.match(code, /0\.5f/);
+  for (const invalid of [
+    grow + " void main(){}",
+    grow.replace("vec4 grow", "vec3 grow"),
+    grow.replace("float layer, float seed", "float seed, float layer"),
+    grow.replace("root +", "dFdx(root) +"),
+    grow.replace("root +", "p +"),
+  ])
+    assert.throws(() => growWGSL(invalid), /glsl:/);
+});
 
 test("validate before translation and reject unsupported outputs", () => {
   for (const source of cases) assert.match(shadeWGSL(source), /^fn shade\(/);
@@ -68,6 +92,19 @@ test(
       1.35,
     ];
     try {
+      // Exercise the strand entry point on the same device.
+      const strand = device.createShaderModule({
+        code: `
+        ${growWGSL(grow)}
+        @vertex fn main() -> @builtin(position) vec4f {
+          return grow(vec3f(1),vec3f(0,1,0),vec4f(2),1.35,.75,.25);
+        }`,
+      });
+      const info = await strand.getCompilationInfo();
+      assert.deepEqual(
+        info.messages.filter((m) => m.type === "error").map((m) => m.message),
+        [],
+      );
       for (const source of cases) {
         const args = values
           .slice(0, source.includes("params") ? 5 : 3)

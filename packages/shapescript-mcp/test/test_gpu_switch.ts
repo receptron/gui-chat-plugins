@@ -9,7 +9,7 @@ import { features } from "../src/catalog";
 import {
   gpuFailure,
   gpuUnavailable,
-  layeredMaterialBlock,
+  hasLayeredMaterial,
 } from "../src/view/gpu";
 
 it("separates secure context, missing API, and scene restrictions before loading WebGPU", () => {
@@ -39,16 +39,13 @@ it("attributes WebGPU errors to the failing phase and preserves the diagnostic",
   assert.match(gpuFailure("draw", "invalid state"), /draw.*invalid state/);
 });
 
-it("keeps WebGL for generated shells and strands while allowing unused definitions", () => {
+it("prefers WebGPU for generated shells and strands while allowing unused definitions", () => {
   for (const name of ["strands surface", "strands gridXZ", "glsl shells"]) {
     const source = features.find((f) => f.name === name)?.example;
     assert.ok(source);
     const group = astToThreeJS(parseShapeScript(source));
     try {
-      assert.equal(
-        gpuUnavailable(layeredMaterialBlock(group), true, true, false),
-        "Shell and strand rendering requires WebGL",
-      );
+      assert.equal(hasLayeredMaterial(group), true);
     } finally {
       disposeObject3D(group);
     }
@@ -58,7 +55,7 @@ it("keeps WebGL for generated shells and strands while allowing unused definitio
   const unused = velvet.replace("material Velvet", "color .8 .3 .2");
   const group = astToThreeJS(parseShapeScript(unused));
   try {
-    assert.equal(layeredMaterialBlock(group), undefined);
+    assert.equal(hasLayeredMaterial(group), false);
   } finally {
     disposeObject3D(group);
   }

@@ -4,7 +4,7 @@
 
 Replay a [local plume](scripts/experimental/fluid/Replay.md) as a volume with
 `--volume-cache` in WebGL and WebGPU. Grow [curved fibres](docs/surface-strands.md)
-with `strands surface` in WebGL. WebGPU temporal filtering now reprojects moving
+with `strands surface` in WebGPU and WebGL. WebGPU temporal filtering now reprojects moving
 views and rejects stale depth. The local fracture baker accepts simple concave
 slab outlines. See [CrownFall](demos/physics/CrownFall.shape) and the
 [impact sound and particle example](demos/physics/Ricochet.shape).

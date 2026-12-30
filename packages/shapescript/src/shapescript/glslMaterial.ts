@@ -238,6 +238,12 @@ export function markInstanceSurface(material: THREE.Material) {
   });
 }
 
+// Keep the effective (budgeted) layer count and live LOD fade for the
+// WebGPU renderer. These belong to the generated material, not the author.
+const shells = new WeakMap<THREE.Material, Shell>();
+export function glslShellOf(material: THREE.Material) {
+  return shells.get(material);
+}
 const sources = new WeakMap<THREE.Material, string>();
 const numbers = new WeakMap<THREE.Material, GlslParams>();
 const clocks = new WeakMap<THREE.Object3D, GlslClock>();
@@ -346,6 +352,7 @@ export function applyGlsl(
     throw new Error("glsl: `params` is for a shade of five arguments");
   if (params?.some((each) => !Number.isFinite(Math.fround(each))))
     throw new Error("glsl: `params` takes four finite numbers");
+  if (shell) shells.set(material, shell);
   sources.set(material, shade);
   if (params) numbers.set(material, params);
   drawn.add(material);

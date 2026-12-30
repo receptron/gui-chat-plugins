@@ -1,5 +1,9 @@
 import {
   mix,
+  vec2,
+  instanceIndex,
+  attribute,
+  mat3,
   vec3,
   vec4,
   materialColor,
@@ -27,11 +31,12 @@ import { Vector4 } from "three";
 import {
   captureGlslStacks,
   glslOf,
+  glslShellOf,
   glslOverlayOf,
   glslParamsOf,
 } from "../../src/shapescript/glslMaterial";
 import { glslInfo, glslHeightHeld } from "../../src/shapescript/glsl";
-import { shadeWGSL } from "./wgsl-shade.mjs";
+import { shadeWGSL, growWGSL } from "./wgsl-shade.mjs";
 
 // Match WebGL's surface gradient in view space. The determinant absorbs
 // camera distance, resolution and the sign of screen-space Y.
@@ -51,8 +56,81 @@ const finite = wgslFn(`fn surfaceFinite(v:f32,fallback:f32)->f32{
  return select(fallback,v,(bitcast<u32>(v)&0x7f800000u)!=0x7f800000u);
 }`);
 
+// One seed per root. Use unsigned integer arithmetic before converting to
+// float so both crossed ribbons and the light pass see the same value.
+const rootSeed = wgslFn(`fn rootSeed(i:u32)->f32{
+ return f32((i*1664525u+1013904223u)>>8u)/16777216.;
+}`);
+const growth =
+  wgslFn(`fn strandShift(blade:vec4f,layer:f32,limits:vec2f)->vec4f{
+ var bend=blade.xyz;
+ if(layer==0. || any((bitcast<vec3u>(bend)&vec3u(0x7f800000u))==vec3u(0x7f800000u))){bend=vec3f(0.);}
+ let peak=max(max(abs(bend.x),abs(bend.y)),abs(bend.z));
+ if(peak>0.){
+  let axis=bend/peak;
+  bend=axis*min(peak,limits.x/length(axis));
+ }
+ let width=select(clamp(blade.w,0.,limits.y)/limits.y,0.,(bitcast<u32>(blade.w)&0x7f800000u)==0x7f800000u);
+ return vec4f(bend,width);
+}`);
+
+function prepareLayerGeometry(material, shell, clock) {
+  const [count, height, fade, blade, source, bend, width] = shell;
+  const scale = modelScale.max(1e-6);
+  const level = blade
+    ? attribute("uv", "vec2").y
+    : float(instanceIndex).add(1).div(count);
+  const layer = varying(level);
+  if (!blade) {
+    const n = normalGeometry.div(scale);
+    material.positionNode = positionLocal.add(
+      n.div(n.length().max(1e-12)).mul(height).mul(level).div(scale),
+    );
+    const factor = uniform(1).onRenderUpdate(() => fade.value);
+    const p = varying(positionGeometry.mul(scale));
+    const cell = p.mul(12 / Math.max(height, 1e-6)).floor();
+    const jitter = cell
+      .dot(vec3(0.06711, 0.00584, 0.03173))
+      .fract()
+      .mul(52.982)
+      .fract();
+    return {
+      layer,
+      visible: layer.sub(jitter.div(count)).lessThanEqual(factor),
+    };
+  }
+  const frame = referenceAttribute("instanceMatrix", "mat4");
+  const root = frame[3].xyz.mul(scale);
+  const normal = frame[1].xyz;
+  const grow = source ? wgslFn(growWGSL(source)) : null;
+  const params = uniform(
+    new Vector4(...(glslParamsOf(material) ?? [0, 0, 0, 0])),
+  );
+  // Three has already applied instanceMatrix to positionLocal. Rebuild the
+  // ribbon from the prototype in physical units, then undo parent scale.
+  material.positionNode = Fn(() => {
+    const delta = grow
+      ? growth(
+          grow(root, normal, params, clock, level, rootSeed(instanceIndex)),
+          level,
+          vec2(bend, width),
+        ).toVar()
+      : vec4(0, 0, 0, 1);
+    const offset = mat3(frame).mul(
+      positionGeometry.mul(vec3(delta.w, 1, delta.w)),
+    );
+    return frame[3].xyz.add(offset.add(delta.xyz).div(scale));
+  })();
+  return { layer, root: varying(root), normal: varying(normal) };
+}
+
 const stackOf = captureGlslStacks();
-function compileLayer({ shade, info, params, stock, mask }, index, clock) {
+function compileLayer(
+  { shade, info, params, stock, mask },
+  index,
+  clock,
+  level,
+) {
   const fn = wgslFn(
     shadeWGSL(shade).replace("fn shade(", "fn shade" + index + "("),
   );
@@ -69,16 +147,23 @@ function compileLayer({ shade, info, params, stock, mask }, index, clock) {
         positionViewDirection.dot(axis(2)),
       ).normalize(),
     );
-  } else if (info.arity === 6) args.push(float(0));
+  } else if (info.arity === 6) args.push(level ?? float(0));
   return { info, mask, run: (p, n, rgb) => fn(p, n, rgb, ...args).toVar() };
 }
 
 // A masked coat interpolates finish without cutting a hole through its
 // substrate. Unmasked layers multiply coverage and add light and height.
-function compose(layers, material, p, n, tint = materialColor.rgb) {
+function compose(
+  layers,
+  material,
+  p,
+  n,
+  tint = materialColor.rgb,
+  alpha = materialOpacity,
+) {
   let rgb = tint,
     height = float(0),
-    opacity = materialOpacity;
+    opacity = alpha;
   let rough = float(material.roughness),
     metal = float(material.metalness),
     emission = vec3(0);
@@ -137,11 +222,13 @@ export function colourShaders() {
       const key = limit
         ? program.slice(0, -":displacement:none".length)
         : program;
-      if (
-        material.userData.glslShells ||
-        /:(marks|shell|strands|up)(:|$)/.test(key)
-      )
-        throw Error("shells, strands and imprints need WebGL");
+      const shell = glslShellOf(material);
+      if (/:marks(:|$)/.test(key)) throw Error("imprints need WebGL");
+      const up = key.endsWith(":up");
+      const geometry = shell
+        ? prepareLayerGeometry(material, shell, clock)
+        : undefined;
+      const blade = !!shell?.[3];
       if (stack && !key.endsWith("}"))
         throw Error("procedural or textured overlay substrate needs WebGL");
       const base = stack
@@ -157,8 +244,8 @@ export function colourShaders() {
       const layers = [];
       if (base)
         layers.push({
-          ...compileLayer({ ...base, mask: false }, 0, clock),
-          solid: base.mask,
+          ...compileLayer({ ...base, mask: false }, 0, clock, geometry?.layer),
+          solid: blade || base.mask,
         });
       for (const [i, layer] of upper.entries())
         layers.push(compileLayer(layer, i + 1, clock));
@@ -223,11 +310,32 @@ export function colourShaders() {
             ? geometry
             : local,
         )();
-      const p = prototype(positionGeometry, positionLocal).mul(frame),
-        n = prototype(normalGeometry, normalLocal).div(frame).normalize();
-      const result = compose(layers, material, p, n);
+      const p =
+          geometry?.root ??
+          prototype(positionGeometry, positionLocal).mul(frame),
+        n =
+          geometry?.normal ??
+          prototype(normalGeometry, normalLocal).div(frame).normalize();
+      const active = up ? n.y.greaterThan(0.5) : null;
+      const result = shell
+        ? compose(
+            layers,
+            material,
+            p,
+            n,
+            uniform(material.color),
+            uniform(material.opacity),
+          )
+        : compose(layers, material, p, n);
+      if (active && !shell) {
+        result.rgb = active.select(result.rgb, materialColor.rgb);
+        result.rough = active.select(result.rough, material.roughness);
+        result.metal = active.select(result.metal, material.metalness);
+        result.emission = active.select(result.emission, vec3(0));
+        result.opacity = active.select(result.opacity, materialOpacity);
+      }
       material.colorNode = result.rgb;
-      if (layers.some((l) => l.info.mode !== 3)) {
+      if (!blade && layers.some((l) => l.info.mode !== 3)) {
         const sampled =
           base?.info.mode === 5 ||
           upper.some(
@@ -247,15 +355,29 @@ export function colourShaders() {
           slope("dFdy"),
           faceDirection,
         );
+        if (active && !shell)
+          material.normalNode = active.select(material.normalNode, normalView);
       }
       if (layers.some((l) => l.info.surface)) {
         material.roughnessNode = result.rough;
         material.metalnessNode = result.metal;
         material.emissiveNode = materialEmissive.add(result.emission);
-        if (key.endsWith(":cutout"))
-          material.alphaTestNode = float(0.5 - 2 ** -25);
-        if (layers.some((l) => l.info.coverage && !l.mask))
-          material.opacityNode = result.opacity;
+        if (shell) {
+          // The same mask is used by Three for depth and shadow draws.
+          // The shadow override's colour and opacity are not the author's.
+          let keep = result.opacity.greaterThanEqual(0.5);
+          if (!blade) {
+            keep = keep.and(geometry.visible);
+            if (active) keep = keep.and(active);
+          }
+          material.maskNode = keep;
+          material.colorNode = vec4(result.rgb, 1);
+        } else {
+          if (/:cutout(:|$)/.test(key))
+            material.alphaTestNode = float(0.5 - 2 ** -25);
+          if (layers.some((l) => l.info.coverage && !l.mask))
+            material.opacityNode = result.opacity;
+        }
       }
       // Three caches the node graph including its uniform references.
       // Keep params and tint per material, as in wind-port. Identical WGSL
