@@ -584,7 +584,8 @@ export function addFace(head, eyes = null) {
     updates.push(patch(head, nu, nv, mat, fn, true));
   for (const s of [-1, 1]) {
     // Cartilage winds around the concha, blending into one soft attached lobe.
-    const earY = -22.5 + 2.15 * s;
+    const earDepth = -14;
+    const earY = -26.5 + 2.15 * s;
     const earX = s < 0 ? 62.8 : 65.1;
     patch(head, 52, 30, {}, (u, v) => {
       const angle = 2 * PI * u;
@@ -593,7 +594,7 @@ export function addFace(head, eyes = null) {
       const h = cos(angle) * radius,
         w = sin(angle) * radius;
       const y = earY + 26.2 * h;
-      const z = 16.5 * w * (1 + 0.09 * h) - 5.4 * h;
+      const z = earDepth + 16.5 * w * (1 + 0.09 * h) - 5.4 * h;
       const lobe = T.MathUtils.smoothstep(-h, 0.28, 0.72);
       const rim = bell((radius - 0.805) / 0.17);
       // The antihelix descends behind the concha, forked at the top.
@@ -644,14 +645,23 @@ export function addFace(head, eyes = null) {
     // forward and outwards so the same gold bead reads in profile.
     const studX = earX + 0.65;
     const studY = earY - 17.4;
-    oval(s * studX, studY, 12.35, 3.05, 3.05, 3.05, 0xd79539);
-    oval(s * (studX + 1.6), studY + 1.3, 14.53, 0.95, 0.95, 0.95, 0xfff6dc);
+    oval(s * studX, studY, earDepth + 12.35, 3.05, 3.05, 3.05, 0xd79539);
+    oval(
+      s * (studX + 1.6),
+      studY + 1.3,
+      earDepth + 14.53,
+      0.95,
+      0.95,
+      0.95,
+      0xfff6dc,
+    );
     // Taper the nostril shadow into the alar fold along the nose surface.
     patch(head, 20, 10, {}, (u, v) => {
       const t = 2 * u - 1,
         x = s * (6.5 + 3.1 * t);
-      const y = -39.7 + 0.58 * t - 1.08 * t * t + (2 * v - 1) * 1.85;
-      const weight = bell(t / 0.74, (v - 0.5) / 0.255);
+      const y =
+        (s < 0 ? -40.1 : -39.84) + 0.58 * t - 1.08 * t * t + (2 * v - 1) * 1.85;
+      const weight = bell(t / 0.74, (v - 0.5) / 0.285);
       return [
         x,
         y,
@@ -727,7 +737,7 @@ export function addFace(head, eyes = null) {
         const r = Math.hypot(dx, dy);
         const c = color(0xffdecd).lerp(
           color(0x64392e),
-          min(0.99, v ** 1.75 * 0.84 + 0.95 * (2 * u - 1) ** 4),
+          min(0.99, v ** 1.75 * 0.84 + 0.96 * (2 * u - 1) ** 4),
         );
         // Pigment, warm lower crescent and the dark limbal ring follow
         // the pupil. Keep corneal reflections independent of those bands.
@@ -773,6 +783,21 @@ export function addFace(head, eyes = null) {
             (1 - (s < 0 ? 0.79 : 0.35) * bell(u / 0.238)) *
             (1 - (s < 0 ? 0.7 : 0.17) * bell((1 - u) / (s < 0 ? 0.24 : 0.18))),
         );
+        // Vary lid shadow across the sclera without tinting the iris.
+        if (s > 0)
+          c.multiplyScalar(
+            1 +
+              T.MathUtils.smoothstep(r, 6.6, 8.1) *
+                (0.31 * bell((u - 0.72) / 0.115, (v - 0.65) / 0.46) -
+                  0.19 * bell((u - 0.22) / 0.12, v / 0.8)),
+          );
+        else
+          c.multiplyScalar(
+            1 +
+              T.MathUtils.smoothstep(r, 6.9, 8.1) *
+                (0.24 * bell((u - 0.27) / 0.05, v - 0.57) -
+                  0.32 * bell((u - 0.115) / 0.072)),
+          );
         // The lid occludes the sclera. Keep the two studio reflections
         // on the corneal surface, independent of the iris pigment.
         const lid = bell((v - 1) / 0.26) + 0.33 * bell(v / 0.16);
@@ -784,12 +809,12 @@ export function addFace(head, eyes = null) {
           shineY = eyes ? localY : dy;
         const shift = eyes ? 8.2 * halfVector.x + gaze * 1.4 : 0;
         const keyX = eyes
-          ? shift + (s < 0 ? 0.99 : -0.45)
+          ? shift + (s < 0 ? 1.03 : -0.45)
           : s < 0
             ? 3.25
             : 1.81;
         const keyY = eyes
-          ? 8.2 * halfVector.y + elevation * 1.64
+          ? 8.2 * halfVector.y + elevation * 1.64 + (s > 0 ? 0.59 : 0)
           : s < 0
             ? 1.89
             : 1.87;
@@ -981,11 +1006,11 @@ export function addFace(head, eyes = null) {
             i
           ];
           const [x, y, z, lash] = edge(t, 1);
-          const length = [1.5, 2.04, 2.25, 2.9, 3.5, 3.2, 3.8, 4.2, 4.6][i];
+          const length = [1.5, 2.04, 2.25, 2.9, 3.5, 3.2, 4.07, 4.58, 4.93][i];
           const rise = [3.55, 3.5, 3.05, 2.86, 2.65, 2.02, 1.8, 1.05, 1.03][i];
           const shut = eyes ? max(blink, s === 1 ? wink : 0) : 0;
           const width =
-            (i < 6 ? 0.89 : 1.53) *
+            (i < 6 ? 0.89 : 1.72) *
             (1 - u ** 1.4) *
             (eyes ? 0.94 + 0.29 * shut : 1);
           const curl = (i < 6 ? 0.37 : 0.72) * sin(u * PI);
@@ -1040,10 +1065,10 @@ export function addFace(head, eyes = null) {
         (u, v) => {
           const [x, y, z] = edge(0.73 + 0.073 * i, 0);
           return [
-            x + s * u * (1.15 + i * 0.55),
-            y - 0.16 - u * (2.01 - 0.2 * i) + (v - 0.5) * 1.21 * (1 - u),
+            x + s * u * (1.56 + i * 0.69),
+            y - 0.16 - u * (2.5 - 0.21 * i) + (v - 0.5) * 1.33 * (1 - u),
             z + 1.6 + sin(u * PI) * 0.4,
-            color(0x64351f).lerp(shadow, u),
+            color(0x48271d).lerp(shadow, u * u),
           ];
         },
         { userData: { eye: true } },
@@ -1117,7 +1142,12 @@ export function addFace(head, eyes = null) {
       b,
       front(x, b) + 1.35 - open * 5.5 * sin(PI * u) * sin(PI * v),
       color(0x602f22)
-        .multiplyScalar(0.52 + 0.48 * sin(u * PI))
+        .multiplyScalar(
+          0.52 +
+            0.48 * sin(u * PI) -
+            0.18 * bell((u - 0.24) / 0.19) +
+            0.08 * bell((u - 0.68) / 0.13),
+        )
         .lerp(color(0x8d4229), 0.86 * bell((u - 0.91) / 0.102))
         .lerp(cavity, T.MathUtils.smoothstep(open, 0, 0.48)),
     ];
@@ -1181,6 +1211,10 @@ export function addFace(head, eyes = null) {
             sin(PI * u) *
             sin(v * PI),
         color(s < 0 ? 0xdd816c : 0xc56548)
+          .lerp(
+            color(0xb05337),
+            s < 0 ? 0.47 * bell((x + 4) / 9.6, (v - 0.28) / 0.32) : 0,
+          )
           .lerp(skin, v ** (s < 0 ? 5.6 : 4.8) * 0.87)
           .lerp(
             color(0x9f6a59),

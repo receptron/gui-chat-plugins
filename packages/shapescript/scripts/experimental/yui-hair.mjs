@@ -2365,6 +2365,41 @@ export function addHair(head) {
     1.25,
     1.45,
   );
+  // The side of the bob fans out from the clip, then turns up behind
+  // the ear. Follow those arcs in head space so the comb follows the mesh.
+  for (let i = 0; i < p.length; i += 3) {
+    const x = Math.abs(p[i]),
+      y = p[i + 1],
+      z = p[i + 2];
+    const flow =
+      y - 0.42 * z - 0.003 * (z + 46) ** 2 + 4 * sin(0.042 * z + 0.023 * y);
+    const mask =
+      T.MathUtils.smoothstep(x, 65, 95) *
+      T.MathUtils.smoothstep(55 - z, 0, 36) *
+      falloff((flow - 34) / 52, (z + 31) / 87);
+    const phase = 0.39 * flow + 0.65 * sin(0.17 * flow);
+    const ridges = 0.5 + 0.5 * cos(phase);
+    const fibers = 0.5 + 0.5 * cos(phase * 4 + 0.57 * sin(phase));
+    const sheen =
+      2.3 *
+      (ridges ** 3 * (0.45 + 0.55 * fibers) + 0.18 * fibers - 0.19) *
+      mask;
+    p[i] += Math.sign(p[i]) * mask * (ridges - 0.5) * 2.1;
+    c[i] *= 1 + sheen;
+    c[i + 1] *= 1 + 0.88 * sheen;
+    c[i + 2] *= 1 + 0.76 * sheen;
+
+    // Make room for the helix and carry the side locks back to the nape.
+    const depth = z - 14 * T.MathUtils.smoothstep(-z, -22, 69);
+    const tuck =
+      T.MathUtils.smoothstep(Math.abs(p[i]), 54, 76) *
+      falloff((y + 27) / 29, (depth + 20) / 44);
+    p[i + 2] = depth - 13 * tuck;
+    const lift =
+      T.MathUtils.smoothstep(p[i], 57, 78) *
+      falloff((y + 13) / 33, (p[i + 2] - 16) / 39);
+    p[i + 1] += 8 * lift;
+  }
   const g = new T.BufferGeometry();
   g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
   g.setAttribute("position", new T.Float32BufferAttribute(p, 3));
