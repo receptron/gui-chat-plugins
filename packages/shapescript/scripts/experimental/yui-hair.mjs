@@ -1103,7 +1103,7 @@ export function addHair(head) {
   // both ends so the fine locks cast broken shadows across the brow.
   function wisps(knots, count, radius, spread, tone, profile = false) {
     const path = new T.CatmullRomCurve3(knots.map((q) => new V(...q)));
-    const steps = 22;
+    const steps = 20;
     const frames = Array.from({ length: steps + 1 }, (_, i) => {
       const t = i / steps,
         dir = path.getTangentAt(t);
@@ -1464,8 +1464,15 @@ export function addHair(head) {
       13 * falloff((x + 104) / 23, (y - 9) / 21) -
       6 * falloff((a - 60) / 26, (y + 80) / 28);
     p[i + 2] -= tuck * 7;
+    // Open a channel between the light curl and the main fringe.
+    const part =
+      falloff((x - 3) / 20, (y - 43) / 27) * T.MathUtils.smoothstep(z, 62, 88);
+    p[i] -= 1.6 * part;
+    p[i + 1] += 0.6 * part;
+    p[i] += Math.sign(x) * 3 * falloff((a - 87) / 23, (y - 55) / 27);
+    p[i + 1] -= 6 * falloff((a - 55) / 21, (y + 87) / 22);
     const shine =
-      0.72 +
+      0.64 +
       1.12 * falloff((x - 6) / 43, (y - 104) / 19) +
       0.73 * falloff((a - 100) / 16, (y + 39) / 38);
     c[i] *= shine;
@@ -1739,17 +1746,17 @@ export function addHair(head) {
       roughness: 0.27,
     }),
   );
-  clip.position.set(76, 41, 67);
+  clip.position.set(76, 41, 71);
   clip.quaternion.setFromUnitVectors(
     new V(0, 1, 0),
-    new V(0.51, 0.29, -1).normalize(),
+    new V(0.51, 0.31, -1).normalize(),
   );
   const pin = clip.geometry.attributes.position;
   for (let i = 0; i < pin.count; i++) {
     const x = pin.getX(i),
       y = pin.getY(i);
     pin.setZ(i, pin.getZ(i) * 0.52);
-    pin.setX(i, x * (1 + 0.0008 * y * y) + 3 - 0.006 * y * y);
+    pin.setX(i, x * (1 + 0.0008 * y * y) + 3 - 0.009 * y * y);
   }
   clip.geometry.computeVertexNormals();
   head.add(clip);

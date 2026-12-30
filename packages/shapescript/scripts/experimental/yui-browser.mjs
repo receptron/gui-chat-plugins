@@ -44,6 +44,29 @@ async function start() {
   $("status").textContent = renderer.backend?.isWebGPUBackend
     ? "WebGPU"
     : "WebGL";
+  // Angles are in radians, in the same local head frame as the rig.
+  const studies = {
+    curious: {
+      rotation: [-0.095, 0.17, 0.084],
+      expression: { open: 0.9, gaze: 0.48, elevation: 0.16 },
+    },
+    sly: {
+      rotation: [-0.018, -0.21, 0.146],
+      expression: { smile: 0.82, gaze: -0.74 },
+    },
+    joy: {
+      rotation: [-0.125, 0.195, 0.185],
+      expression: { smile: 1, blink: 1, open: 0.94 },
+    },
+    wink: {
+      rotation: [0.062, -0.078, 0.19],
+      expression: { smile: 0.76, wink: 1, gaze: 0.16 },
+    },
+    warm: {
+      rotation: [-0.022, 0.055, 0.035],
+      expression: { smile: 0.24, gaze: -0.06, elevation: 0.1 },
+    },
+  };
   if (query.has("still")) {
     if (clay) {
       const neutral = new T.MeshStandardMaterial({
@@ -57,7 +80,11 @@ async function start() {
       scene.background = new T.Color(0x777777);
     }
     const pitch = T.MathUtils.clamp(Number(query.get("pitch")) || 0, -45, 45);
-    head.rotation.set(T.MathUtils.degToRad(pitch), 0.05, 0);
+    const study = Object.hasOwn(studies, query.get("study"))
+      ? studies[query.get("study")]
+      : null;
+    if (study) head.rotation.set(...study.rotation);
+    else head.rotation.set(T.MathUtils.degToRad(pitch), 0.05, 0);
     pose({
       view: T.MathUtils.degToRad(Number(query.get("still")) || 0),
       elevation: T.MathUtils.clamp(Number(query.get("elevation")) || 0, -1, 1),
@@ -67,6 +94,7 @@ async function start() {
         : query.has("smiling")
           ? { blink: 1, smile: 1, open: 0.85 }
           : {}),
+      ...study?.expression,
     });
     return still(
       renderer,
@@ -134,10 +162,11 @@ async function start() {
       ? { 上を見る: { elevation: 1 }, 下を見る: { elevation: -1 } }
       : {}),
     半目: { blink: 0.5 },
-    微笑み: { smile: 0.8, gaze: -0.6 },
-    驚き: { open: 1 },
-    笑顔: { blink: 1, smile: 1, open: 0.85 },
-    ウインク: { wink: 1, smile: 0.75 },
+    柔らかな笑み: studies.warm,
+    微笑み: studies.sly,
+    驚き: studies.curious,
+    笑顔: studies.joy,
+    ウインク: studies.wink,
     閉眼: { blink: 1 },
   })) {
     const b = button("moods", label, () => {
@@ -145,7 +174,11 @@ async function start() {
       head.rotation.set(0, 0, 0);
       for (const el of $("moods").children) el.classList.remove("active");
       b.classList.add("active");
-      expression = values;
+      if (values.rotation) {
+        head.rotation.set(...values.rotation);
+        yaw.value = 0;
+      }
+      expression = values.expression ?? values;
       draw();
     });
   }

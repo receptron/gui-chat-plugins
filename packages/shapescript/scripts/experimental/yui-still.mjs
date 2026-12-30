@@ -19,8 +19,8 @@ export async function still(renderer, scene, camera, angle, samples, clay) {
     sweep.height = 528;
     const studio = sweep.getContext("2d");
     const paper = studio.createRadialGradient(243, 339, 55, 243, 339, 412);
-    paper.addColorStop(0, "#e3ccbb");
-    paper.addColorStop(0.6, "#c4ac9c");
+    paper.addColorStop(0, "#ccb6a9");
+    paper.addColorStop(0.6, "#bda798");
     paper.addColorStop(1, "#a18a7d");
     studio.fillStyle = paper;
     studio.fillRect(0, 0, 480, 528);
@@ -98,7 +98,7 @@ export async function still(renderer, scene, camera, angle, samples, clay) {
       )
       .setLength(500);
     const theta = i * 2.39996323,
-      r = 0.73 * Math.sqrt((i + 0.5) / samples);
+      r = 0.62 * Math.sqrt((i + 0.5) / samples);
     key.position
       .copy(dir)
       .addScaledVector(side, r * Math.cos(theta))
@@ -164,8 +164,8 @@ function diffusePortrait(renderer, scene, camera, ctx, sum) {
   const mask = ctx.getImageData(0, 0, w, h).data;
   const temp = new Float32Array(sum.length);
   for (const [sigma, weights] of [
-    [1.74, [0.58, 0.36, 0.28]],
-    [4.5, [0.22, 0.1, 0.07]],
+    [1.41, [0.48, 0.26, 0.18]],
+    [3.6, [0.17, 0.08, 0.05]],
   ]) {
     const radius = Math.ceil(2.5 * sigma);
     const filter = Array.from({ length: radius + 1 }, (_, i) =>
