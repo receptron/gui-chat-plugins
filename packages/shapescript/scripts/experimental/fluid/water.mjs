@@ -1,16 +1,23 @@
+import { moversOf, motionAt, movingUniform } from "./movers.mjs";
 import { obstaclesOf } from "./fluid.mjs";
 
 // Linear shallow water. One sample per grid node in the XZ plane.
 // Solid neighbours mirror the central height (zero normal flux).
 export function waterOptions({
   obstacles = [],
-  drops = [[0, -0.26, 0, 0.045]],
+  movers = [],
+  drops = movers?.length ? [] : [[0, -0.26, 0, 0.045]],
   ...other
 }) {
   if (Object.keys(other).length)
-    throw RangeError("Water accepts only drops and obstacles");
+    throw RangeError("Water accepts only drops, movers and obstacles");
   obstaclesOf(obstacles);
-  if (!Array.isArray(drops) || !drops.length || drops.length > 32)
+  moversOf(movers);
+  if (
+    !Array.isArray(drops) ||
+    (!drops.length && !movers.length) ||
+    drops.length > 32
+  )
     throw RangeError("Expected 1..32 drops");
   for (const drop of drops) {
     if (
@@ -27,7 +34,7 @@ export function waterOptions({
         "Expected drop [seconds,x,z,height], time 0..<10, x,z in ±.5 and height in ±.08",
       );
   }
-  return { obstacles, drops };
+  return { obstacles, drops, movers };
 }
 
 export async function bakeWater(device, frames, n, options, api) {
@@ -41,7 +48,7 @@ export async function bakeWater(device, frames, n, options, api) {
     throw RangeError(
       "Water requires 2..300 frames, grid 32/48/64 and at most 800000 vertex samples",
     );
-  const { obstacles, drops } = waterOptions(options);
+  const { obstacles, drops, movers } = waterOptions(options);
   const mask = new Uint32Array(n * n),
     indices = [],
     plane = [];
@@ -88,7 +95,7 @@ export async function bakeWater(device, frames, n, options, api) {
  @group(0) @binding(0) var<storage,read> inputField:array<vec2f>;
  @group(0) @binding(1) var<storage,read_write> outputField:array<vec2f>;
  @group(0) @binding(2) var<storage,read> wall:array<u32>;
- @group(0) @binding(3) var<uniform> step:u32;
+ ${drops.length ? "@group(0) @binding(3) var<uniform> step:u32;" : ""}
  const side=${n};
  // Clip each impulse to its side of a thin baffle. The maximum radius
  // is .15 units, so twenty samples are less than half a cell apart.
@@ -99,10 +106,31 @@ export async function bakeWater(device, frames, n, options, api) {
  }
  return true;
  }
+ ${movingUniform(movers, 4)}
+ // Apply a submerged pressure footprint to the wave equation. Its
+ // Laplacian redistributes height without adding water. The surface
+ // remains continuous under the body for fixed-topology replay.
+ fn head(p:vec2i)->f32 {
+ var h=inputField[p.x+side*p.y].x;
+ ${
+   movers.length
+     ? `let point=vec2f(p)/f32(side-1)-.5;
+ for(var j=0;j<${movers.length};j++){
+ let b=bodies[j];
+ let q=(point-b.center.xz)/b.radius;
+ let wet=clamp(.5-.5*b.center.y/b.radius,0.,1.);
+ let impact=clamp(-b.velocity.y,0.,1.5)*wet*(1.-wet);
+ let depth=wet*exp(min(0.,1.+b.center.y/b.radius));
+ h+=b.radius*(.52*depth+1.35*impact)*exp(-1.8*dot(q,q));
+ }`
+     : ""
+ }
+ return h;
+ }
  fn sampleHeight(p:vec2i,h:f32)->f32{
  if(any(p<vec2i(0))||any(p>=vec2i(side))){return h;}
  let i=p.x+side*p.y;
- return select(inputField[i].x,h,wall[i]!=0u);
+ return select(head(p),h,wall[i]!=0u);
  }
  @compute @workgroup_size(8,8) fn wave(@builtin(global_invocation_id) id:vec3u){
  let i=id.x+id.y*side;
@@ -110,7 +138,8 @@ export async function bakeWater(device, frames, n, options, api) {
  let p=vec2i(id.xy);
  let prev=inputField[i];
  let x=vec2i(1,0);let z=vec2i(0,1);
- let curvature=sampleHeight(p+x,prev.x)+sampleHeight(p-x,prev.x)+sampleHeight(p+z,prev.x)+sampleHeight(p-z,prev.x)-4.*prev.x;
+ let center=head(p);
+ let curvature=sampleHeight(p+x,center)+sampleHeight(p-x,center)+sampleHeight(p+z,center)+sampleHeight(p-z,center)-4.*center;
  // c=.60 unit/s at 60 Hz. CFL <= .63 for the largest grid.
  let velocity=.989*prev.y+${((n - 1) * 0.01) ** 2}*curvature;
  let pos=vec2f(p)/f32(side-1)-.5;
@@ -139,7 +168,10 @@ export async function bakeWater(device, frames, n, options, api) {
     const fields = [0, 1].map(() => make(bytes, U.STORAGE | U.COPY_SRC));
     const walls = make(mask.byteLength, U.STORAGE | U.COPY_DST);
     device.queue.writeBuffer(walls, 0, mask);
-    const tick = make(4, U.UNIFORM | U.COPY_DST);
+    const tick = drops.length ? make(4, U.UNIFORM | U.COPY_DST) : null;
+    const moving = movers.length
+      ? make(movers.length * 32, U.UNIFORM | U.COPY_DST)
+      : null;
     const copy = make(bytes, U.MAP_READ | U.COPY_DST);
     const pipeline = await device.createComputePipelineAsync({
       layout: "auto",
@@ -151,15 +183,21 @@ export async function bakeWater(device, frames, n, options, api) {
     const groups = fields.map((field, j) =>
       device.createBindGroup({
         layout: pipeline.getBindGroupLayout(0),
-        entries: [field, fields[1 - j], walls, tick].map((buffer, binding) => ({
-          binding,
-          resource: { buffer },
-        })),
+        entries: [field, fields[1 - j], walls, tick, moving].flatMap(
+          (buffer, binding) =>
+            buffer
+              ? {
+                  binding,
+                  resource: { buffer },
+                }
+              : [],
+        ),
       }),
     );
     mesh.frames.push({ time: 0, positions: plane });
     for (let step = 0; step < 2 * (frames - 1); step++) {
-      device.queue.writeBuffer(tick, 0, new Uint32Array([step]));
+      if (moving) device.queue.writeBuffer(moving, 0, motionAt(movers, step));
+      if (tick) device.queue.writeBuffer(tick, 0, new Uint32Array([step]));
       const cmd = device.createCommandEncoder(),
         pass = cmd.beginComputePass();
       pass.setPipeline(pipeline);

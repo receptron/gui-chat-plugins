@@ -116,14 +116,14 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "terrain",
-      "LiDAR terrain ZIP with independent height and surface maps",
-      "標高 高さマップ 地表マスク バンカー bunkerDepth bunker lidar dem heightmap surfacemap 地形データ",
+      "LiDAR terrain ZIP with independent height and surface maps. In 8.109+ use turfShader Name with a local or imported GLSL shader. Optional turfClass fairway (or rough, firstcut, green, tee) restricts application. Surveys over four tiles retain base shading only.",
+      "turfShader turfClass 標高 高さマップ 地表マスク バンカー bunkerDepth bunker lidar dem heightmap surfacemap 地形データ",
       'terrain {\n  heightMap "height.f32"\n  surfaceMap "surface.u8"\n  surface 2 rough\n  mowing checker\n  stripe 5\n}',
     ],
     [
       "grass",
-      "Grass and golf turf on generated terrain or a mesh",
-      "芝生 草むら 芝 ゴルフ場 グリーン フェアウェイ turf lawn fairway green bunker putt 芝草 パット 地形 実測 フェアウェー lidar terrain boundary mowing rough",
+      "Grass and golf turf on generated terrain or a mesh. In 8.109+ typed turf accepts turfShader Name to replace paint and tufts with a GLSL shader while preserving ball physics. For blades use strands surface.",
+      "turfShader 芝生 草むら 芝 ゴルフ場 グリーン フェアウェイ turf lawn fairway green bunker putt 芝草 パット 地形 実測 フェアウェー lidar terrain boundary mowing rough",
       "grass { type fairway }",
     ],
     [

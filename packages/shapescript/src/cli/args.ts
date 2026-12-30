@@ -112,6 +112,7 @@ export interface CliOptions {
   height: number;
   meter?: boolean;
   profile?: boolean;
+  trace?: number;
   evidence?: boolean;
   supersample?: 2 | 4;
   /** A directory of font pages (`fontDirectoryLoader`). */
@@ -156,6 +157,7 @@ Usage:
   mulmo3d field scatter blocks.json --verify Tower.shape [--verify Hotel.shape] [--json]
   mulmo3d field sample fields.json [--terrain survey.zip]
   mulmo3d field scatter grove.json [--terrain survey.zip] [--json]
+  mulmo3d direct scene.shape --spec shots.json -o takes [--max-frames 24] [--min-pixels 16] [--target-luma .18]
   mulmo3d reframe scene.shape --spec shot.json -o fixed.shape [--attempts 8] [--min-pixels N [--max-frames N]]
   mulmo3d contract scene.shape --spec shot.json [--json] [--min-pixels N] [--html report.html [--only-failures]]
   mulmo3d optimize scene.shape -o smaller.shape
@@ -298,6 +300,7 @@ Options:
   --meter              benchmark only. Measure brightness without overlays. Includes profiling.
   --profile            benchmark only. Capture renderer CPU phases and GPU time when available.
   --preview FILE.html  With render --evidence, inspect object bounds and occlusion offline.
+  --trace N            WebGPU still path tracing, 1 to 512 samples per pixel.
   --evidence           Save matching frame.json beside each colour PNG with camera, object IDs, bounds and visibility.
                        With --times, compare visibility changes and PNG equality at repeated times.
   --supersample 2|4    Draw render/movie at 2× or 4× per axis then reduce to output size (16 MiPixel limit).
@@ -475,6 +478,7 @@ const VALUED: Record<string, readonly Command[]> = {
   geometry: SCENES,
   "bundle-geometry": ["check"],
   texture: SCENES,
+  trace: ["render"],
   supersample: ["render", "movie"],
   pass: ["render"],
   "depth-range": ["render"],
@@ -957,6 +961,28 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
     } else {
       options.times = timesOf(times);
     }
+  }
+  const trace = text("trace");
+  if (trace !== undefined) {
+    if (
+      backend !== "webgpu" ||
+      options.times ||
+      options.evidence ||
+      options.physics ||
+      options.vertexCache ||
+      options.volumeCache ||
+      values.has("supersample") ||
+      values.has("pass")
+    )
+      throw new UsageError(
+        "--trace requires a single --backend webgpu colour PNG without passes, evidence, caches or supersampling",
+      );
+    options.trace = countOf("trace", trace, 1, 512);
+    const pixels = options.width * options.height;
+    if (pixels > 4 * 1024 * 1024 || pixels * options.trace > 512 * 1024 * 1024)
+      throw new UsageError(
+        "--trace exceeds 4 MiPixels or 512 Mi pixel-samples",
+      );
   }
   const sampling = text("supersample");
   if (sampling !== undefined) {

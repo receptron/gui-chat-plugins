@@ -441,7 +441,7 @@ export async function openStage({
 
   return {
     // CLI visibility pass borrows the current pose. Keep readback code out of View.
-    evidenceContext: () => ({ renderer, camera, model, width, height }),
+    evidenceContext: () => ({ renderer, camera, model, width, height, scene }),
     // The browser View opts into timing only around selected live frames.
     // The CLI collects timings only on explicit request.
     timing:

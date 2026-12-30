@@ -1483,3 +1483,32 @@ it("selects WebGPU for render, movie and benchmark", () => {
   assert.ok(inspection !== "help");
   assert.equal(inspection.backend, "webgpu");
 });
+
+it("limits path tracing to bounded WebGPU stills", () => {
+  const args = [
+    "render",
+    "test.shape",
+    "-o",
+    "shot.png",
+    "--backend",
+    "webgpu",
+    "--trace",
+  ];
+  const parsed = parseArgs([...args, "128", "--time", "1"]);
+  assert.ok(parsed !== "help");
+  assert.equal(parsed.trace, 128);
+  for (const tail of [
+    ["0"],
+    ["1.1"],
+    ["513"],
+    ["1", "--evidence"],
+    ["2", "--times", "0,1"],
+    ["8", "--supersample", "2"],
+    ["4", "--vertex-cache", "a.json"],
+  ])
+    assert.throws(() => parseArgs([...args, ...tail]), /trace/);
+  assert.throws(
+    () => parseArgs(["render", "a.shape", "--trace", "4", "-o", "shot.png"]),
+    /webgpu/,
+  );
+});

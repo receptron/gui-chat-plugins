@@ -569,7 +569,7 @@ Any light that is not ambient replaces the defaults, so keep the ambient line. W
 
 With CLI 8.32+, use `accept elevation > 0` and `scaleBy 1 + abs(site.x)` on separate lines inside `scatter`. Both read local `site`, `siteNormal`, `elevation`, `slopeDegrees` and zero-based `siteId`. Rejected candidates leave gaps.
 
-**Nature.** Start from built-ins: `sky`, `volume`, `water`, `tree`, `grass`, `terrain`, `snowfield`. Vary every repeat: a different `seed` per `tree`, and for rocks, flowers or debris a `scatter` with `size .7 1.3`, `turn 1`, `align` and `spacing`. Add `wind` so nothing is frozen, and `fog .03` in `postprocess` for distance. A scene has at most 16 natural effects.
+**Nature.** In grass or terrain use `turfShader Name` for custom turf. Start from built-ins: `sky`, `volume`, `water`, `tree`, `grass`, `terrain`, `snowfield`. Vary every repeat: a different `seed` per `tree`, and for rocks, flowers or debris a `scatter` with `size .7 1.3`, `turn 1`, `align` and `spacing`. Add `wind` so nothing is frozen, and `fog .03` in `postprocess` for distance. A scene has at most 16 natural effects.
 
 **Optical planes (8.52.0+).** Use `water` for a sea, or a root `surface` for
 custom reflection, refraction and waves. The plane starts flat in XZ, facing +Y.
@@ -597,7 +597,7 @@ For `k = sqrt(drops * lifetime)`, keep `ceil(width * k) * ceil(height * k) <= 16
 Publish a root optical plane with kind `shader`. The GLSL return type `Surface`
 belongs to a separate material feature.
 
-**Local plume replay (8.107+).** For a simulated plume use `fluid-bake wind.json -o wind.plm` with local Dawn. Example settings are `{"grid":48,"frames":180,"wind":[0.45,0.1]}`. Place one smoke or steam volume without glsl or advection, with duration 6 for 180 frames at 30 Hz. Use `render scene.shape --volume-cache wind.plm -o Mist.html` for offline WebGL playback. PNGs and movies support both backends. The cache cannot travel through present or share. Preview the procedural fallback separately before presenting the source.
+**Local Dawn replay.** `fluid-bake wind.json -o wind.plm` accepts `{"grid":48,"frames":180,"wind":[0.45,0.1]}`. One smoke or steam volume, no glsl or advection, duration 6 at 30 Hz. Render with `--volume-cache wind.plm` for PNG/movie or offline WebGL HTML. Check fallback before present/share (no cache). Add `"movers":[{"radius":0.1,"keys":[[0,0,0,0],[6,0.3,0,0]]}]`.
 
 **Volumetric atmosphere (8.51.0+).** Use `volume` with an explicit cloud type and set the sun with `sky`.
 The old `clouds` keyword is for playback only.
@@ -884,6 +884,8 @@ npx --no-install mulmo3d movie scene.shape --fps 24 -o scene.mp4
 - For a square RGB PNG swatch use local `mulmo3d material fit ref.png --name Study -o Study.shape`. Tune an existing shader with `--template Source.shape --range x:1:8`. Bake a local shader on a unit XY plane with `mulmo3d material bake Study.shape --size 512 -o maps`. Run `mulmo3d material compare ref.png maps/albedo.png` for equal-sized inputs. Colour fitting cannot recover physical depth from a single photograph.
 
 ### Local shot checks (8.58.0+)
+
+WebGPU: `direct scene.shape --spec shot.json -o NEW_DIR` compares camera and light edits in index.html with the same static camera rules. For static untextured stills try `render scene.shape --backend webgpu --trace 64 -o lit.png`.
 
 Try `mulmo3d reframe scene.shape --spec shot.json -o fixed.shape --min-pixels 250 --max-frames 3` for a static camera with numeric position, target and fov on separate lines. Use a fresh file. Only passing shots are written.
 Use `field scatter recipe.json` for local planting or city lots. Opt into `leafPixels 3` on a tree for distant thinning or `localLights 1` in fog, smoke or steam to scatter point light.

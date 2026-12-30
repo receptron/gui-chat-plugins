@@ -48,6 +48,7 @@ async function simulate(file: string, raw: boolean, styled: boolean) {
     "medium",
     "iterations",
     "obstacles",
+    "movers",
     "drops",
   ]);
   if (

@@ -1,5 +1,12 @@
 # Changelog
 
+## 8.109.0
+
+- Compare camera and lighting alternatives with [direct](docs/direct.md) and review every requested time before adopting a take.
+- Render a local WebGPU [path-traced still](docs/webgpu-trace.md) with indirect lighting, metal and glass.
+- Animate prescribed spherical obstacles in [fluid bakes](scripts/experimental/fluid/Replay.md) to push smoke and leave wakes.
+- Apply a reusable turf shader to [grass](demos/materials/Links.shape) and surveyed terrain while retaining the underlying golf physics.
+
 ## 8.108.0
 
 - [WebGPU Compute](docs/population-compute.md) handles dense vegetation wind and swarm poses. The CLI can opt
