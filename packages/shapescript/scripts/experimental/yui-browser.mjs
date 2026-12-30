@@ -23,7 +23,9 @@ async function start() {
     scene.add(l);
   }
   const pose = addFace(head);
-  addHair(head);
+  const query = new URLSearchParams(location.search);
+  const clay = query.has("clay") && query.has("still");
+  if (!clay) addHair(head);
   const body = new T.Group();
   scene.add(body);
   addBody(body);
@@ -37,8 +39,18 @@ async function start() {
   $("status").textContent = renderer.backend?.isWebGPUBackend
     ? "WebGPU"
     : "WebGL";
-  const query = new URLSearchParams(location.search);
   if (query.has("still")) {
+    if (clay) {
+      const neutral = new T.MeshStandardMaterial({
+        color: 0xbcbcbc,
+        roughness: 0.85,
+        side: T.DoubleSide,
+      });
+      scene.traverse((o) => {
+        if (o.isMesh) o.material = neutral;
+      });
+      scene.background = new T.Color(0x777777);
+    }
     head.rotation.y = 0.05;
     pose({});
     return still(
@@ -47,6 +59,7 @@ async function start() {
       camera,
       Number(query.get("still")) || 0,
       Math.min(96, Math.max(1, Number(query.get("samples")) || 48)),
+      clay,
     );
   }
   const main = document.querySelector("main"),

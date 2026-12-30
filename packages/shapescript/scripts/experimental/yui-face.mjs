@@ -41,14 +41,16 @@ function relief(x, y) {
   const a = abs(x);
   return (
     8.4 * bell(x / 7.5, (y + 22) / 23) +
-    11.7 * bell(x / 9.5, (y + 33.7) / 8.96) +
+    11.45 * bell(x / 9.5, (y + 32.9) / 8.7) +
     5.9 * bell((a - 9.5) / 3.75, (y + 36.4) / 5.4) -
     1.33 * bell((a - 6) / 2.8, (y + 39.8) / 1.65) +
     0.75 * bell((a - 4) / 2.7, (y + 47) / 6) -
     6.3 * bell((a - 29) / 21, (y - 1) / 11) +
     2.5 * bell((a - 32) / 24, (y - 16) / 9) +
     6 * bell((a - 37) / 21, (y + 20) / 22) +
-    4.7 * bell(x / 22, (y + 57) / 14) -
+    4.35 * bell(x / 22, (y + 57) / 14) +
+    1.1 * bell(x / 13, (y + 68) / 3.2) -
+    2.5 * bell(x / 10, (y + 61) / 2.65) -
     1.25 * bell(x / 15, (y + 72) / 5) -
     1.17 * bell((a - 21.5) / 5, (y + 58) / 4)
   );
@@ -172,11 +174,11 @@ const lids = [
     [22, -4.37, 1.08, 1.82],
     [25, -4.83, 3.72, 2.65],
     [28, -5.35, 5.4, 2.5],
-    [32, -6.15, 6.46, 3.97],
+    [32, -6.15, 6.35, 3.9],
     [36, -6.25, 5.94, 4.08],
     [40, -5.7, 4.73, 5.12],
     [43, -3.9, 4.36, 7.1],
-    [45, -4.47, 1.8, 5.98],
+    [45, -3.8, 1.8, 5.98],
     [47.79, -2.85, -2.85, 5.1],
   ],
   [
@@ -201,9 +203,9 @@ const lips = [
   [-10, -56.2, -61.23, -68.0],
   [-5, -53.89, -61.28, -69.96],
   [0, -54.7, -61, -71.35],
-  [5, -54.2, -60.57, -69.65],
+  [5, -54.2, -60.97, -69.65],
   [10, -54.9, -59.75, -68.4],
-  [15, -56.52, -59.0, -64.05],
+  [15, -56.52, -59.0, -63.88],
   [19, -57.02, -57.8, -59.36],
   [23.7, -55.59, -55.59, -55.59],
 ];
@@ -218,14 +220,14 @@ export function addFace(head) {
       .clone()
       .lerp(
         blush,
-        0.4 * bell((a - 39) / 23, (y + 23) / 20) +
+        0.43 * bell((a - 39) / 23, (y + 23) / 20) +
           0.3 * bell(x / 13, (y + 34) / 9),
       )
       .lerp(
         shadow,
-        0.5 * bell((a - 31) / 20, (y - 4) / 12) +
+        0.52 * bell((a - 31) / 20, (y - 4) / 12) +
           0.15 * bell((a - 28) / 19, (y + 7) / 4) +
-          0.52 * bell((a - 22) / 4, (y + 58) / 4) +
+          0.51 * bell((a - 22) / 4, (y + 58) / 4) +
           0.27 * bell(x / 15, (y + 67) / 5) +
           0.2 * bell(x / 12, (y + 40) / 3),
       );
@@ -239,8 +241,9 @@ export function addFace(head) {
       0.15 * bell(x / 18, (y + 73) / 5) -
       0.13 * bell(x / 19, (y + 93) / 7) -
       0.28 * bell((a - 12) / 2, (y + 37) / 4) +
-      0.29 * bell((x - 3) / 3, (y + 33) / 2.2) -
-      0.16 * bell((x + 9) / 9, (y + 24) / 33);
+      0.38 * bell((x - 3) / 3, (y + 33) / 2.2) -
+      0.055 * bell((x + 9) / 9, (y + 24) / 33) +
+      0.12 * bell(x / 5, (y + 25) / 16);
     c.multiplyScalar(max(0.14, shade) * (1 + 0.012 * sin(x * 772 + y * 849)));
     return c;
   }
@@ -250,8 +253,13 @@ export function addFace(head) {
       [, w, f, r] = section(y),
       x = w * sin(t),
       z = (f - r) / 2 + ((f + r) / 2) * cos(t);
-    if (cos(t) <= 0) return [x, y, z, skin];
-    return [x, y, z + relief(x, y), complexion(x, y)];
+    // Lift the mandibular angle behind the chin while retaining the frontal outline.
+    const lift =
+      9 *
+      T.MathUtils.smoothstep(-y, 49, 96) *
+      T.MathUtils.smoothstep(81 - z, 0, 90);
+    if (cos(t) <= 0) return [x, y + lift, z, skin];
+    return [x, y + lift, z + relief(x, y), complexion(x, y)];
   });
   function oval(x, y, z, w, h, d, c) {
     const m = new T.Mesh(
@@ -277,9 +285,9 @@ export function addFace(head) {
         d = v * (1 + 0.14 * h);
       const rim = bell((v - 0.79) / 0.16),
         inner = bell((v - 0.48) / 0.11);
-      const x = 64 + 4.3 * w * d + 3 * h * d + 6.6 * rim + 3.5 * inner;
+      const x = 66 + 4.3 * w * d + 3 * h * d + 6.6 * rim + 3.5 * inner;
       const y = -18 + 21 * h * d;
-      const z = -13 + 17 * w * d + 4 * rim + 2 * inner - 6 * h * d;
+      const z = -10 + 17 * w * d + 4 * rim + 2 * inner - 6 * h * d;
       const c = skin
         .clone()
         .lerp(
@@ -288,10 +296,10 @@ export function addFace(head) {
         );
       return [s * x, y, z, c];
     });
-    oval(s * 65, -23, 0, 3, 5, 4, 0xd48d66);
-    oval(s * 65, -37, -6, 5.3, 7, 6, skin);
-    oval(s * 67, -38, -2, 3.3, 3.35, 3.1, 0xdda64b);
-    oval(s * 68, -37, 0, 1, 1, 1, 0xfff3d1);
+    oval(s * 67, -23, 0, 3, 5, 4, 0xd48d66);
+    oval(s * 67, -37, -6, 5.3, 7, 6, skin);
+    oval(s * 69, -38, -2, 3.3, 3.35, 3.1, 0xdda64b);
+    oval(s * 70, -37, 0, 1, 1, 1, 0xfff3d1);
     oval(
       s * 6.15,
       -39.6,
@@ -300,7 +308,7 @@ export function addFace(head) {
       1.03,
       0.84,
       0x7e3920,
-    ).rotation.z = 0.21 * s;
+    ).rotation.z = 0.28 * s;
     function edge(u, v) {
       const [width, low, high, lash] = contour(lids[s < 0 ? 0 : 1], u);
       const arc = sin(u * PI),
@@ -312,7 +320,7 @@ export function addFace(head) {
         (high - low + open * 2 * arc) * v * (1 - shut) +
         shut * arc * (smile * 7 + 1);
       const z =
-        front(x, y) + 0.4 + arc * (1.8 + (1 - shut) * 3.12 * sin(v * PI));
+        front(x, y) + 0.4 + arc * (1.8 + (1 - shut) * 2.7 * sin(v * PI));
       return [x, y, z, lash];
     }
     moving(
@@ -323,7 +331,7 @@ export function addFace(head) {
           dx = abs(x) - 29.94 + s * 1.5 - s * gaze * 5,
           dy = y - 1.57 - s * 0.87;
         const r = Math.hypot(dx, dy);
-        const c = color(0xf6dfd1).lerp(
+        const c = color(0xf9e5dc).lerp(
           color(0x64392e),
           min(0.99, v ** 1.75 * 0.88 + 0.97 * (2 * u - 1) ** 4),
         );
@@ -331,8 +339,8 @@ export function addFace(head) {
           .clone()
           .lerp(
             color(0x97532c),
-            min(1, max(0, 0.29 - dy * 0.065)) *
-              (0.93 + 0.26 * cos(Math.atan2(dy, dx) * 23 + sin(r * 2))) *
+            min(1, max(0, 0.205 - dy * 0.054)) *
+              (0.93 + 0.41 * cos(Math.atan2(dy, dx) * 23 + sin(r * 2))) *
               T.MathUtils.smoothstep(6.52 - r, 0, 0.91),
           );
         iris.lerp(color(0x0e0704), T.MathUtils.smoothstep(4.19 - r, 0, 0.8));
@@ -352,7 +360,7 @@ export function addFace(head) {
         const rim = bell((r - 6.38) / 0.38, (dy + 5) / 2.65);
         c.add(
           color(0xfff6e8).multiplyScalar(
-            1.49 * glint + 0.132 * softbox + 0.047 * rim,
+            1.78 * glint + 0.1 * softbox + 0.022 * rim,
           ),
         );
         return [x, y, z, c];
@@ -369,7 +377,7 @@ export function addFace(head) {
           ? (z - front(x, y)) * (1 - v) + arc * 1.5 * sin(v * PI * 1.33)
           : (z - front(x, y)) * (1 - v) ** 3;
         const tint = top
-          ? 0.14 + 0.79 * bell((v - 0.55) / 0.055) + 0.12 * (1 - v)
+          ? 0.12 + 0.58 * bell((v - 0.55) / 0.055) + 0.12 * (1 - v)
           : 0.12 + (0.28 + 0.52 * u ** 4) * bell(v / 0.35);
         return [
           x,
@@ -396,6 +404,25 @@ export function addFace(head) {
         ];
       });
     }
+    // Tear meniscus between the lower lid and the sclera.
+    moving(
+      48,
+      4,
+      (u, v) => {
+        const [x, y, z] = edge(u, 0);
+        const span = sin(PI * u);
+        return [
+          x,
+          y - 0.92 * v * span,
+          z + 0.19 + 0.29 * sin(PI * v) * span,
+          color(0xbd765b).lerp(
+            color(0xffe8c8),
+            0.26 * bell((u - 0.55) / 0.27, (v - 0.5) / 0.24),
+          ),
+        ];
+      },
+      { roughness: 0.23, userData: { eye: true } },
+    );
     // Fold of the upper lid, tapering before both canthi.
     moving(52, 3, (u, v) => {
       const t = 0.105 + 0.808 * u;
@@ -445,9 +472,9 @@ export function addFace(head) {
           (v - 0.5) * 7.18 * (1 - u ** 2.75) * (0.54 + 0.46 * min(1, u * 11));
       const c = color(0x462619).lerp(
         skin,
-        0.018 +
+        0.012 +
           0.56 * (2 * v - 1) ** 6 +
-          0.019 * cos(u * 92 - v * 5) +
+          0.034 * cos(u * 117 - v * 4 + sin(u * 34)) +
           0.52 * bell(u / 0.105),
       );
       return [x, y, front(x, y) + 0.54, c];
@@ -491,7 +518,7 @@ export function addFace(head) {
           1.4 -
           1.26 * v ** 1.6 +
           (s < 0 ? 0.83 : 0.73) * sin(PI * u) * sin(v * PI),
-        color(s < 0 ? 0xe48672 : 0xc2634c)
+        color(s < 0 ? 0xde806d : 0xc2634c)
           .lerp(skin, v ** (s < 0 ? 5.55 : 4.8) * 0.85)
           .lerp(
             color(0x9f6a59),

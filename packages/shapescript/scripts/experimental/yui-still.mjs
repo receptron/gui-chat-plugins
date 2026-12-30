@@ -1,7 +1,7 @@
 // Offline studio portrait. Integrate an area light by moving one shadow caster
 // across a disk and supersample the orthographic image plane at the same time.
 import * as T from "three";
-export async function still(renderer, scene, camera, angle, samples) {
+export async function still(renderer, scene, camera, angle, samples, clay) {
   const canvas = document.createElement("canvas");
   canvas.width = 960;
   canvas.height = 1056;
@@ -55,8 +55,11 @@ export async function still(renderer, scene, camera, angle, samples) {
   key.shadow.normalBias = 0.58;
   renderer.setSize(canvas.width, canvas.height, false);
   const a = (angle * Math.PI) / 180;
-  camera.position.set(3200 * Math.sin(a), -32, 3200 * Math.cos(a));
-  camera.lookAt(0, -32, 0);
+  const profileWeight = Math.sin(a) ** 2;
+  const y = -32 - 7 * profileWeight,
+    z = 16 * profileWeight;
+  camera.position.set(3200 * Math.sin(a), y, z + 3200 * Math.cos(a));
+  camera.lookAt(0, y, z);
   const dir = new T.Vector3(0.89, 0.46, 1).normalize(),
     side = new T.Vector3(1, 0, -0.89).normalize(),
     up = new T.Vector3().crossVectors(dir, side);
@@ -98,7 +101,7 @@ export async function still(renderer, scene, camera, angle, samples) {
     const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
     for (let k = 0; k < sum.length; k++) sum[k] += linear[pixels[k]];
   }
-  diffusePortrait(renderer, scene, camera, ctx, sum);
+  if (!clay) diffusePortrait(renderer, scene, camera, ctx, sum);
   const frame = ctx.createImageData(canvas.width, canvas.height);
   for (let k = 0; k < sum.length; k++) {
     const v = sum[k] / samples;
