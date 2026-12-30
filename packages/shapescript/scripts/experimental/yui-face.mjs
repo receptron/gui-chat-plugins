@@ -1,3 +1,4 @@
+import { tones } from "./yui-tones.mjs";
 import { fitDepth } from "./yui-depth.mjs";
 import * as T from "three";
 const { abs, sqrt, exp, sin, cos, PI, max, min } = Math;
@@ -6,15 +7,15 @@ const color = (c) => new T.Color(c);
 // y, half width, front plane, rear depth in portrait units.
 const rings = [
   [-97.9, 0.12, 71, -70.8],
-  [-97, 9.6, 78, -55],
-  [-94, 18.1, 83, -35],
-  [-89, 25.4, 85, -25],
+  [-97, 8.2, 78, -55],
+  [-94, 16.5, 83, -35],
+  [-89, 23.7, 85, -25],
   [-83, 34.5, 85.8, -7],
   [-77, 41.2, 86, 6],
-  [-68, 48, 87.4, 24],
+  [-68, 48.8, 87.4, 24],
   [-56, 54.6, 89, 43],
   [-40, 59, 88, 66],
-  [-22, 61, 86, 80],
+  [-22, 59.7, 86, 80],
   [0, 63, 83, 94],
   [23, 64, 86, 96],
   [46, 62, 80, 88],
@@ -81,6 +82,25 @@ function front(x, y) {
     (f - r) / 2 + ((f + r) / 2) * sqrt(max(0, 1 - (x / w) ** 2)) + relief(x, y)
   );
 }
+// Only the rest pose sets the pigment. Sampling in deformed coordinates
+// would make the complexion slide as the eyelids move.
+const toneGrid = atob(tones);
+function gain(x, y, z, channel) {
+  const u = (52 + x * cos(0.05) + z * sin(0.05) - 0.5) / 4,
+    v = (28 - y) / 4;
+  if (u < 0 || v < 0 || u >= 28 || v >= 30 || z < 30) return 1;
+  const a = Math.floor(u),
+    b = Math.floor(v),
+    s = u - a,
+    t = v - b;
+  const k = (29 * b + a) * 3 + channel;
+  const sample = (offset) => toneGrid.charCodeAt(k + offset) - 128;
+  const value =
+    (1 - t) * ((1 - s) * sample(0) + s * sample(3)) +
+    t * ((1 - s) * sample(87) + s * sample(90));
+  const fade = T.MathUtils.smoothstep(Math.min(u, v, 28 - u, 30 - v), 0, 3);
+  return exp(0.009 * value * fade);
+}
 function patch(parent, nu, nv, material, fn, dynamic = false, omit) {
   const geo = new T.BufferGeometry(),
     idx = [];
@@ -114,6 +134,12 @@ function patch(parent, nu, nv, material, fn, dynamic = false, omit) {
     ? new T.Float32BufferAttribute(new Float32Array(pos.count * 2), 2)
     : null;
   if (uv) geo.setAttribute("uv", uv);
+  const gains =
+    material.map &&
+    !new URLSearchParams(globalThis.location?.search).has("untinted")
+      ? new Float32Array(pos.count * 3)
+      : null;
+  let calibrated = false;
   function update() {
     for (let j = 0, k = 0; j <= nv; j++)
       for (let i = 0; i <= nu; i++, k++) {
@@ -124,8 +150,20 @@ function patch(parent, nu, nv, material, fn, dynamic = false, omit) {
           T.MathUtils.smoothstep(abs(x), 14, 42);
         pos.setXYZ(k, x + jaw * (x < 0 ? 4.1 : 1.8), y, z);
         uv?.setXY(k, 0.5 + x / 160, 0.5 + y / 210);
-        tint.setXYZ(k, c.r, c.g, c.b);
+        if (gains) {
+          const i = k * 3;
+          if (!calibrated)
+            for (let n = 0; n < 3; n++)
+              gains[i + n] = gain(pos.getX(k), y, z, n);
+          tint.setXYZ(
+            k,
+            c.r * gains[i],
+            c.g * gains[i + 1],
+            c.b * gains[i + 2],
+          );
+        } else tint.setXYZ(k, c.r, c.g, c.b);
       }
+    calibrated = true;
     pos.needsUpdate = tint.needsUpdate = true;
     if (uv) uv.needsUpdate = true;
     geo.computeVertexNormals();
@@ -194,8 +232,8 @@ const lids = [
     [22, -4.67, 1.6, 1.82],
     [25, -4.83, 4.07, 2.65],
     [28, -5.35, 5.4, 2.5],
-    [32, -6.15, 6.86, 3.72],
-    [36, -5.85, 6.43, 3.55],
+    [32, -6.15, 6.68, 3.57],
+    [36, -5.85, 6.88, 3.89],
     [40, -5.15, 4.59, 4.94],
     [43, -3.54, 3.97, 4.72],
     [45, -3.65, 1.8, 4.5],
@@ -249,23 +287,23 @@ export function addFace(head, eyes = null) {
         shadow,
         0.43 * bell((a - 28) / 21, (y - 8) / 9) +
           (0.36 + sgn * 0.08) * bell((a - 27) / 15, (y + 8.22) / 2.68) +
-          0.43 * bell((a - 22) / 4, (y + 58) / 4) +
+          0.56 * bell((a - 22) / 4, (y + 58) / 4) +
           0.27 * bell(x / 15, (y + 67) / 5) +
           0.19 * bell(x / 11, (y + 40) / 3.4),
       );
     const shade =
       1 -
-      0.59 * bell((x + 47) / 14, (y - 12) / 16) -
+      0.6 * bell((x + 47) / 14, (y - 12) / 16) -
       0.02 * bell((x - 44) / 7, (y - 4) / 7) -
-      0.2 * bell((a - 22) / 3, (y + 58) / 3) -
+      0.35 * bell((a - 22) / 3, (y + 58) / 3) -
       0.045 * bell((a - 58) / 10, (y - 1) / 56) -
       0.05 * bell(x / 18, (y + 43) / 5) -
       0.15 * bell(x / 18, (y + 73) / 5) -
       0.13 * bell(x / 19, (y + 93) / 7) -
-      0.35 * bell((a - 12) / 1.6, (y + 37) / 4) +
-      0.58 * bell((x - 3) / 3, (y + 33) / 2.2) -
-      0.11 * bell((x + 9) / 9, (y + 22) / 28) +
-      0.33 * bell(x / 5, (y + 25) / 16) +
+      0.31 * bell((a - 12.4) / 1.29, (y + 37) / 4.2) +
+      0.56 * bell((x - 3) / 3, (y + 33) / 2.2) -
+      0.16 * bell((x + 9) / 9, (y + 22) / 28) +
+      0.38 * bell(x / 5, (y + 25) / 16) +
       0.26 * bell((x + 6) / 6, (y + 34) / 5) +
       0.16 * bell((x - 14) / 4, (y + 32) / 9) +
       0.17 * bell((x + 33) / 14, (y + 27) / 13) +
@@ -335,32 +373,32 @@ export function addFace(head, eyes = null) {
         d = v * (1 + 0.14 * h);
       const rim = bell((v - 0.79) / 0.16),
         inner = bell((v - 0.48) / 0.11);
-      const x = 66 + 4.3 * w * d + 3 * h * d + 6.6 * rim + 3.5 * inner;
+      const x = 65 + 5.8 * w * d + 4 * h * d + 5.6 * rim + 2.5 * inner;
       const y = -18 + 21 * h * d;
-      const z = -10 + 17 * w * d + 4 * rim + 2 * inner - 6 * h * d;
+      const z = -4 + 17 * w * d + 6 * rim + 3 * inner - 3 * h * d;
       const c = skin
         .clone()
         .lerp(
           shadow,
-          0.93 * (1 - 0.92 * rim - 0.35 * inner) * (0.86 + 0.14 * h),
+          0.92 * (1 - 0.92 * rim - 0.35 * inner) * (0.86 + 0.14 * h),
         );
       return [s * x, y, z, c];
     });
     oval(s * 62, -19, -11, 8, 20, 9, 0xa45940);
     oval(s * 67, -23, 0, 3, 5, 4, 0xd48d66);
     oval(s * 65, -35, -6, 7.6, 8.6, 7, skin);
-    oval(s * 67, -38, 4, 2.7, 2.8, 2.8, 0xdda64b);
-    oval(s * 68, -37, 6.1, 1, 1, 1, 0xfff3d1);
+    oval(s * 67, -38, 6, 2.7, 2.8, 2.8, 0xdda64b);
+    oval(s * 68, -37, 8.1, 1, 1, 1, 0xfff3d1);
     // Taper the nostril shadow into the alar fold along the nose surface.
     patch(head, 20, 10, {}, (u, v) => {
       const t = 2 * u - 1,
-        x = s * (6.15 + 3.8 * t);
-      const y = -39.7 + 0.42 * t - 0.78 * t * t + (2 * v - 1) * 2.15;
+        x = s * (6.91 + 3.8 * t);
+      const y = -39.7 + 0.74 * t - 0.78 * t * t + (2 * v - 1) * 2.15;
       const weight = bell(t / 0.74, (v - 0.5) / 0.255);
       return [
         x,
         y,
-        front(x, y) + 0.28 + 0.23 * weight,
+        front(x, y) + 0.35 + 0.23 * weight,
         complexion(x, y).lerp(color(0x501c0c), min(1, 1.35 * weight)),
       ];
     });
@@ -436,7 +474,7 @@ export function addFace(head, eyes = null) {
         const iris = color(0x20120b).lerp(
           color(0x985728),
           (0.104 +
-            0.21 * lower +
+            0.25 * lower +
             0.13 * crescent +
             (s < 0 ? 0.22 : 0.064) * bell((lateral + 4.8) / 2.4, dy / 3.25)) *
             fiber,
@@ -456,7 +494,7 @@ export function addFace(head, eyes = null) {
         );
         if (eyes && r < 7.81) {
           const pigment = eyes.iris(dx * s, dy).multiplyScalar(0.63);
-          iris.lerp(pigment, 0.56 * (1 - T.MathUtils.smoothstep(r, 5.8, 7.16)));
+          iris.lerp(pigment, 0.5 * (1 - T.MathUtils.smoothstep(r, 5.8, 7.16)));
         }
         c.lerp(iris, T.MathUtils.smoothstep(7.81 - r, 0, 0.75));
         c.multiplyScalar(
@@ -468,7 +506,7 @@ export function addFace(head, eyes = null) {
         // The lid occludes the sclera. Keep the two studio reflections
         // on the corneal surface, independent of the iris pigment.
         const lid = bell((v - 1) / 0.26) + 0.33 * bell(v / 0.16);
-        c.multiplyScalar(1 - 0.42 * lid);
+        c.multiplyScalar(1 - 0.48 * lid);
         // The studio reflection lies on a convex cap. The reflected ray
         // points at the source when its normal bisects light and view.
         // Evaluate it in head coordinates, independently of iris rotation.
@@ -508,7 +546,7 @@ export function addFace(head, eyes = null) {
           color(0xfff9ec).multiplyScalar(
             visibility *
               ((eyes ? 2.95 : 2.4) * glint +
-                0.19 * reflectedStrip +
+                0.115 * reflectedStrip +
                 (s < 0 ? 0.07 : 0.69) * windowEdge +
                 0.013 * rim +
                 0.11 *
@@ -557,7 +595,7 @@ export function addFace(head, eyes = null) {
           const tint = top
             ? 0.025 + 0.23 * arc * bell((t - 0.61) / 0.115) + 0.045 * (1 - v)
             : 0.05 +
-              (0.39 + 0.58 * u ** 4) * bell(t / 0.26) +
+              (0.47 + 0.5 * u ** 4) * bell(t / 0.26) +
               (s > 0 ? 0.23 * bell((u - 0.7) / 0.16, t / 0.36) : 0);
           return [
             a,
@@ -591,7 +629,7 @@ export function addFace(head, eyes = null) {
               front(x, y) +
               (top ? 0.94 : 0.12) +
               sin(v * PI) * (top ? 0.21 : 0.038),
-            top ? ink.clone().lerp(shadow, 0.22 * v ** 3) : color(0xb9735c),
+            top ? ink.clone().lerp(shadow, 0.37 * v ** 3) : color(0xb9735c),
           ];
         },
         { userData: { eye: true } },
@@ -740,9 +778,9 @@ export function addFace(head, eyes = null) {
       const c = color(0x462619).lerp(
         skin,
         0.012 +
-          0.56 * (2 * v - 1) ** 6 +
-          0.024 * cos(u * 184 - v * 7 + sin(u * 51)) +
-          0.34 * bell(u / 0.084),
+          0.53 * (2 * v - 1) ** 4 +
+          0.026 * cos(u * 184 - v * 7 + sin(u * 51)) +
+          0.32 * bell(u / 0.125),
       );
       return [x, y, front(x, y) + 0.54, c];
     });
@@ -785,7 +823,7 @@ export function addFace(head, eyes = null) {
           1.4 -
           1.26 * v ** 1.6 +
           (s < 0 ? 0.83 : 0.73) * sin(PI * u) * sin(v * PI),
-        color(s < 0 ? 0xda7c69 : 0xc2634c)
+        color(s < 0 ? 0xe58a74 : 0xc46548)
           .lerp(skin, v ** (s < 0 ? 5.55 : 4.8) * 0.85)
           .lerp(
             color(0x9f6a59),
@@ -795,11 +833,14 @@ export function addFace(head, eyes = null) {
           )
           .lerp(
             color(0xffe5ca),
-            s < 0 ? 0.9 * bell((x - 7.6) / 1.4, (v - 0.31) / 0.11) : 0,
+            s < 0
+              ? 0.85 * bell((x - 6.6) / 1.2, (v - 0.31) / 0.11) +
+                  0.38 * bell((x - 3.5) / 1.1, (v - 0.3) / 0.12)
+              : 0,
           ),
       ];
     });
-  return (state) => {
+  const pose = (state) => {
     ({
       blink = 0,
       smile = 0,
@@ -828,4 +869,6 @@ export function addFace(head, eyes = null) {
     } else elevation = 0;
     for (const update of updates) update();
   };
+  pose({});
+  return pose;
 }

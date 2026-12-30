@@ -523,7 +523,7 @@ export function addHair(head) {
       [16, 83, 55],
       [4, 82, 75],
       [-8, 56, 86],
-      [-25, 44, 87],
+      [-29, 49, 87],
       [-54, 39, 78],
       [-84, 17, 63],
     ],
@@ -532,7 +532,7 @@ export function addHair(head) {
       [11, 78, 75],
       [10, 49, 87],
       [-6, 31, 94],
-      [-26, 26, 91],
+      [-30, 24, 91],
     ],
     [
       [11, 78, 51],
@@ -583,7 +583,7 @@ export function addHair(head) {
     const axis = [0.39 * s, 0.31, 1];
     lock(
       pts,
-      [21, 21, 18, 18, 16, 17, 12, 7, 23, 19, 19, 17, 11][i],
+      [21, 21, 18, 18, 16, 15, 8, 3.2, 23, 19, 19, 17, 11][i],
       i === 7 ? 4.5 : 8,
       axis,
       0.95 + 0.16 * cos(i * 4),
@@ -1103,7 +1103,7 @@ export function addHair(head) {
   // both ends so the fine locks cast broken shadows across the brow.
   function wisps(knots, count, radius, spread, tone, profile = false) {
     const path = new T.CatmullRomCurve3(knots.map((q) => new V(...q)));
-    const steps = 20;
+    const steps = 22;
     const frames = Array.from({ length: steps + 1 }, (_, i) => {
       const t = i / steps,
         dir = path.getTangentAt(t);
@@ -1441,6 +1441,271 @@ export function addHair(head) {
   map.minFilter = T.LinearMipmapLinearFilter;
   map.generateMipmaps = true;
   map.needsUpdate = true;
+  // Lift the heavier fringe off the brow and tuck the temple behind
+  // the helix. Apply the same displacement to fine strands and locks.
+  for (let i = 0; i < p.length; i += 3) {
+    const x = p[i],
+      y = p[i + 1],
+      z = p[i + 2],
+      a = Math.abs(x);
+    const swept =
+      falloff((x + 28) / 26, (y - 25) / 26) * T.MathUtils.smoothstep(z, 59, 82);
+    const tuck =
+      falloff((a - 68) / 16, (y + 15) / 28) *
+      T.MathUtils.smoothstep(z, -28, 10);
+    const curl = falloff((x + 102) / 27, (y + 22) / 23);
+    p[i] +=
+      Math.sign(x) * tuck * 4 -
+      4 * swept -
+      10 * curl -
+      5 * falloff((x + 85) / 25, (y - 45) / 32);
+    p[i + 1] +=
+      5 * swept -
+      13 * falloff((x + 104) / 23, (y - 9) / 21) -
+      6 * falloff((a - 60) / 26, (y + 80) / 28);
+    p[i + 2] -= tuck * 7;
+    const shine =
+      0.72 +
+      1.12 * falloff((x - 6) / 43, (y - 104) / 19) +
+      0.73 * falloff((a - 100) / 16, (y + 39) / 38);
+    c[i] *= shine;
+    c[i + 1] *= shine * 1.07;
+    c[i + 2] *= shine * 1.18;
+  }
+  // A few separated strands over the forehead, then the small curls
+  // which turn away from the cheeks and frame the lobes.
+  wisps(
+    [
+      [14, 102, 58],
+      [9, 74, 93],
+      [-4, 49, 99],
+      [-18, 32, 104],
+      [-43, 22, 97],
+      [-54, 10, 89],
+    ],
+    10,
+    0.43,
+    6,
+    1.88,
+  );
+  wisps(
+    [
+      [15, 101, 62],
+      [17, 73, 85],
+      [11, 44, 97],
+      [-5, 21, 102],
+      [-24, 13, 96],
+    ],
+    6,
+    0.38,
+    4,
+    1.42,
+  );
+  wisps(
+    [
+      [-42, 61, 85],
+      [-63, 24, 73],
+      [-71, 2, 43],
+      [-76, -19, 23],
+      [-66, -35, 19],
+    ],
+    18,
+    0.6,
+    9,
+    0.9,
+  );
+  wisps(
+    [
+      [13, 103, 49],
+      [18, 79, 82],
+      [12, 46, 97],
+      [-1, 22, 101],
+      [-23, 13, 94],
+    ],
+    8,
+    0.57,
+    3.6,
+    1.4,
+  );
+  wisps(
+    [
+      [14, 105, 46],
+      [2, 87, 85],
+      [-29, 57, 98],
+      [-59, 20, 83],
+      [-94, 2, 74],
+      [-113, 18, 60],
+    ],
+    11,
+    0.68,
+    7,
+    1.5,
+  );
+  wisps(
+    [
+      [11, 105, 52],
+      [-6, 111, 70],
+      [-42, 96, 78],
+      [-72, 66, 79],
+      [-97, 41, 69],
+      [-109, 14, 61],
+      [-94, 6, 60],
+    ],
+    9,
+    0.62,
+    6,
+    1.9,
+  );
+  wisps(
+    [
+      [10, 103, 45],
+      [-4, 121, 52],
+      [-43, 118, 47],
+      [-88, 82, 41],
+      [-108, 38, 48],
+    ],
+    6,
+    0.48,
+    6,
+    1.7,
+  );
+  wisps(
+    [
+      [-10, 76, 83],
+      [-53, 41, 87],
+      [-88, 6, 78],
+      [-123, -17, 54],
+      [-124, -48, 31],
+      [-107, -70, 10],
+    ],
+    10,
+    0.7,
+    5,
+    1.55,
+  );
+  wisps(
+    [
+      [-24, 65, 81],
+      [-69, 20, 68],
+      [-101, 3, 67],
+      [-126, -6, 47],
+      [-134, 1, 41],
+    ],
+    10,
+    0.57,
+    4,
+    1.25,
+  );
+  wisps(
+    [
+      [14, 99, 55],
+      [37, 112, 54],
+      [74, 83, 46],
+      [100, 42, 33],
+      [114, 12, 22],
+    ],
+    7,
+    0.55,
+    4,
+    1.75,
+  );
+  for (const s of [-1, 1]) {
+    const path = (rows) => rows.map(([x, y, z]) => [x * s, y, z]);
+    wisps(
+      path([
+        [24, 79, 67],
+        [51, 39, 75],
+        [58, 10, 61],
+        [63, -9, 41],
+        [63, -23, 25],
+      ]),
+      13,
+      0.43,
+      5,
+      0.88,
+    );
+    wisps(
+      path([
+        [68, 33, 52],
+        [87, 10, 48],
+        [94, -18, 34],
+        [79, -55, 23],
+        [83, -79, 12],
+        [92, -86, 3],
+      ]),
+      13,
+      0.64,
+      8,
+      1.45,
+    );
+    wisps(
+      path([
+        [93, 25, 31],
+        [105, -13, 25],
+        [86, -55, 15],
+        [78, -80, 5],
+        [62, -99, -17],
+      ]),
+      11,
+      0.55,
+      6,
+      1.55,
+    );
+    wisps(
+      path([
+        [83, -24, 4],
+        [70, -51, 8],
+        [54, -77, -3],
+        [58, -102, -13],
+        [66, -109, -16],
+      ]),
+      9,
+      0.5,
+      5,
+      1.45,
+    );
+  }
+  wisps(
+    [
+      [-45, 48, 84],
+      [-77, 15, 71],
+      [-98, -8, 64],
+      [-112, -40, 46],
+      [-102, -68, 25],
+      [-87, -75, 11],
+    ],
+    8,
+    0.65,
+    6,
+    1.24,
+  );
+  wisps(
+    [
+      [-59, 37, 75],
+      [-80, 8, 71],
+      [-91, -28, 51],
+      [-79, -73, 23],
+      [-90, -91, 6],
+    ],
+    12,
+    0.77,
+    7,
+    1.36,
+  );
+  wisps(
+    [
+      [25, 100, 59],
+      [49, 93, 68],
+      [76, 55, 62],
+      [103, 24, 45],
+      [118, -6, 29],
+      [107, -32, 17],
+    ],
+    8,
+    0.7,
+    5,
+    1.95,
+  );
   const g = new T.BufferGeometry();
   g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
   g.setAttribute("position", new T.Float32BufferAttribute(p, 3));
@@ -1474,10 +1739,10 @@ export function addHair(head) {
       roughness: 0.27,
     }),
   );
-  clip.position.set(80, 42, 61);
+  clip.position.set(76, 41, 67);
   clip.quaternion.setFromUnitVectors(
     new V(0, 1, 0),
-    new V(0.55, 0.25, -1).normalize(),
+    new V(0.51, 0.29, -1).normalize(),
   );
   const pin = clip.geometry.attributes.position;
   for (let i = 0; i < pin.count; i++) {
