@@ -161,9 +161,9 @@ For fine distant patterns, try `render --supersample 2` (4× internal pixels, co
 
 `check` exits 0 when the script builds, and an error names its line. Fix errors, then motion warnings. For a switch, use keys with `ease hold`. For repeating particles, keep each one hidden across the reset. For a smooth fast movement, increase only its sampling steps, within the scene budget. Informational notes alone require no retry.
 
-Choose times within the scene (`duration` from `check`) and look at frames around cuts, fast motion and focus changes. Compare mesh and triangle counts and the memory estimate before and after simplifying repeated geometry. A local estimate cannot predict a remote limit exactly. When a picture does not explain itself, draw one pass of it with `render --pass`: `depth` (16-bit grey, nearer the brighter; add `--depth-range near,far` so several frames share one scale), `normals`, `object-id` (each named object in its own colour), `shadows` (needs a `light` with `shadow true`) or `lighting`. `inspect --time T --json` draws that frame in the same browser and lists every object with its `name`, `pixels`, `coverage`, `visible` and `bbox`: use it to find a named part that is hidden, off-screen or too small. Name the parts you want to tell apart.
+Check cuts, fast motion and focus changes within `duration`. Compare mesh counts, triangles and estimated memory after edits. Diagnose with `render --pass` using `depth` (16-bit, bright near, fix `--depth-range near,far` across frames), `normals`, `object-id`, `shadows` (requires `shadow true` on a light) or `lighting`. Name key objects. Use `inspect --time T --json` and each object's `name`, `pixels`, `coverage`, `visible` and `bbox` to spot hidden or small parts.
 
-When a scene is slow, run `benchmark` before simplifying. It times the build in Node, the browser's startup, the first frame and each frame after it apart, and `bottleneck` names the phase that costs most, with `advice`. Act on that phase: a costly `startup` or `firstFrame` is paid once a command, so ask for several frames in one command; costly `frames` want a smaller frame or less drawn. Compare runs on the same machine only. Without a browser the answer is partial: `ok` is `false`, the build is timed, `render` and `bottleneck` are `null`, `renderError` says why, and it exits 1. Do not read a bottleneck into that: install the browser and run it again.
+Run `benchmark` before simplifying. Compare on one machine. Follow `bottleneck` and `advice`. Batch frames to amortize `startup` or `firstFrame`. For high `frames` cost reduce resolution or geometry. A missing browser yields only build timing (exit 1, `ok=false`, null `render` and `bottleneck`). Read `renderError`, install the browser and retry.
 
 ## Review in pictures
 
@@ -742,7 +742,7 @@ sphere {
 }
 ```
 
-`check` validates the function and refuses anything else, naming the line: another name or signature, a second function, a `main`, or a string built from an option or variable. An error on the `glsl` line itself with a valid function means an older CLI: update it, or drop the line. Use literal floats (`6.0`, not `6`). Reach for it only when `noise`, `noise pattern cells` and `grain` cannot make the pattern. Render a close frame and `compare` it with a copy without the line to confirm what it drew. It is published and imported like any shader, and a shape inside an exported shape may carry a `glsl` line too: the function is validated again wherever it is imported.
+Prefer `noise`, `noise pattern cells` or `grain` where sufficient. Use one literal GLSL function with the specified signature and floats like `6.0`. `check` rejects extra functions, `main` and generated strings. Compare close-ups with and without GLSL. Shader and model parts both support GLSL and imports revalidate it.
 
 **GLSL height (凹凸, relief).** With CLI 8.28.0 or later, write the same function as `vec4 shade` to add fine relief a `noise bump` cannot draw (grooves, stitching, knurling, weave, leather pores). `rgb` is the colour as before and `w` is the signed surface height in the units of `p`:
 
@@ -752,7 +752,7 @@ sphere {
 }
 ```
 
-The height is lit by its slope and moves nothing: `w` is not an opacity, the outline stays smooth, and GLB, USDZ and STL keep the plain shape. Keep it small beside the shape (about a thousandth to a hundredth of its size) and make it a function of `p` alone: a height that reads `n` is evaluated three times a pixel. Darken the colour where the height is cut in, as real creases are. `glsl` still replaces `noise` and `grain` on the same surface, and a `finish` clearcoat stays smooth over it. An error at a `vec4 shade` line that is valid means a CLI before 8.28.0: update it. A fuller example, full-grain leather as a part:
+Height `w` changes shading only. Opacity, silhouettes, GLB, USDZ, STL and clearcoat stay unchanged. Try 0.1–1% of object size and darken grooves. Prefer height from `p` alone. Reading `n` costs three evaluations per pixel. `glsl` replaces `noise` and `grain`. Use CLI 8.28+ for `vec4 shade`. Full-grain leather:
 
 ```
 export define FullGrainLeather shader {
@@ -818,7 +818,7 @@ animate {
 
 Use `params` with four numbers (default zero) in a shader or after `material Name`. In 8.64+ declare four named defaults in `params {` one per line in xyzw order. Override any subset after `material Name` in a shape or variant, e.g. `params { wavelength .14 }`. `check` rejects stray params, wrong counts and four-argument heads. `params.w` is an input. Output `w` is height. Neither controls opacity.
 
-`time` alone gives the scene no length: without an `animate` (or other motion) the scene stays at time 0 and `check` warns. Give it one, as the `animate` above does with two equal keys, and choose periods that divide the length so that it loops. To see it move, `render --times 0,1.5,3` and compare the frames, or `storyboard`: a still shows one moment. Light it for the slope: a low light opposite the camera and a low `roughness` make the highlights travel. `p` is each shape's own, so a wave does not continue from one shape into its neighbour. An error at a valid five-argument line means a CLI before 8.29.0: update it.
+Five arguments require CLI 8.29+. Without motion, `time` stays at 0 and `check` warns. Set duration via two equal animation keys and use periods dividing it. Compare `render --times 0,1.5,3` or `storyboard`. Low backlight and low `roughness` reveal moving highlights. Each shape has local `p`, so continuous waves need a shared mesh.
 
 **GLSL overlay (重ね塗り, フジツボ, 苔, 錆, 雪).** With CLI 8.47.0 or later, a shape takes up to four ordered `overlay Name` lines after its `material`: the `glsl` function of the shader `Name` is painted over what the material gives. Use it for what grows or settles on a surface (barnacles, moss, rust, snow, dirt), and write it once for every material it goes over:
 
