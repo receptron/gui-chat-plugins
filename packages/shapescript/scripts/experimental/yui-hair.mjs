@@ -1399,9 +1399,9 @@ export function addHair(head) {
       falloff((y + 16) / 31, (x - 70) / 18) *
       T.MathUtils.smoothstep(z, -15, 25);
     p[i] +=
-      5 * ear -
+      -4 * ear -
       Math.sign(x) * 12 * falloff((Math.abs(x) - 107) / 26, (y + 51) / 33);
-    p[i + 2] -= 8 * ear;
+    p[i + 2] -= 17 * ear;
     const light =
       falloff((x + 14) / 30, (y - 37) / 29) * T.MathUtils.smoothstep(z, 60, 88);
     const shine = 1 + light * (1.25 + 0.6 * sin(0.37 * x - 0.26 * y));
@@ -1425,7 +1425,7 @@ export function addHair(head) {
         45,
         Math.min(
           255,
-          54 + 163 * n + 10 * sin(a * 37) + 20 * sin(a * 9 + b) + glint * 62,
+          76 + 117 * n + 7 * sin(a * 37) + 18 * sin(a * 9 + b) + glint * 54,
         ),
       );
       const encoded = Math.round(
@@ -1856,6 +1856,66 @@ export function addHair(head) {
       T.MathUtils.smoothstep(z, 0, 35);
     p[i] += 4 * tuck;
     p[i + 2] -= 10 * tuck;
+
+    // Roll the nape under. The rear ends turn in before the side locks.
+    const tip = T.MathUtils.smoothstep(-y, 27, 105);
+    const back = T.MathUtils.smoothstep(-z, -14, 78);
+    p[i + 1] += (3 + 11 * back) * tip;
+    p[i + 2] += 18 * back * tip;
+    p[i] -= Math.sign(x) * tip * 6;
+
+    const curlEnd = T.MathUtils.smoothstep(-y, 55, 100);
+    const flow = sin(0.133 * x + 0.066 * z + 1.2 * sin(z * 0.086));
+    p[i + 1] += curlEnd * (5 * flow + 1.9 * cos(0.4 * z + x * 0.19));
+    p[i + 2] += curlEnd * (6 * flow - 4);
+    p[i] += Math.sign(x) * curlEnd * (4 * flow + 3);
+
+    // Guide the rear sweep into the bob instead of a horizontal wedge.
+    const turn = T.MathUtils.smoothstep(-z, 50, 120);
+    const fan = turn * falloff((y + 18) / 34, x / 150);
+    p[i + 1] += 8 * fan;
+    p[i + 2] +=
+      turn *
+      (16 * falloff((y + 33) / 27, x / 170) -
+        6 * falloff((y - 20) / 29, x / 180));
+
+    const temple =
+      T.MathUtils.smoothstep(x, 47, 76) * falloff((y + 10) / 26, (z - 9) / 29);
+    p[i + 1] += 6.7 * temple;
+    p[i + 2] -= 8.5 * temple;
+    // Sweep the upper side locks over the roots and leave the helix clear.
+    const roots =
+      falloff((y - 7) / 16, (z - 3) / 25) * T.MathUtils.smoothstep(x, 54, 69);
+    p[i] += 7 * roots;
+    p[i + 1] -= 4 * roots;
+    const behindEar =
+      falloff((y + 21) / 25, (z - 2) / 26) *
+      falloff((Math.abs(x) - 70) / 14, 0);
+    p[i + 2] -= 21 * behindEar;
+    p[i] -= Math.sign(x) * 8 * behindEar;
+
+    // Compress the side locks progressively toward the underside of the clip.
+    const clamp = falloff((y - 41 + (z - 40) * 0.21) / 16, (z - 40) / 38);
+    const limit = 81 - 0.31 * (z - 40);
+    p[i] -= clamp * Math.max(0, p[i] - limit);
+
+    // Split the fringe in depth and expose a sliver of forehead.
+    const nearBrow =
+      T.MathUtils.smoothstep(z, 66, 90) * falloff((x + 14) / 24, (y - 34) / 24);
+    const strandLift = T.MathUtils.smoothstep(z, 91, 107);
+    p[i] -= nearBrow * (2.2 + 2.4 * strandLift);
+    p[i + 1] += nearBrow * (0.6 + 3.4 * strandLift);
+    const crest =
+      T.MathUtils.smoothstep(z, 0, 85) * falloff((y - 93) / 26, (x - 20) / 37);
+    p[i + 1] += crest * (1.4 - 5.5 * falloff((x - 23) / 9, (y - 95) / 34));
+
+    // A warm band follows the swept locks, leaving the inner layer darker.
+    const surface = T.MathUtils.smoothstep(Math.hypot(x, z), 77, 106);
+    const ribbon = surface * falloff((y - 0.42 * z - 19) / 16, (z + 23) / 85);
+    const edge = surface * falloff((y + 44) / 31, (z + 62) / 69);
+    c[i] *= 1.04 + 0.49 * ribbon + 0.32 * edge;
+    c[i + 1] *= 1.02 + 0.4 * ribbon + 0.2 * edge;
+    c[i + 2] *= 1.01 + 0.35 * ribbon + 0.13 * edge;
   }
   const g = new T.BufferGeometry();
   g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
@@ -1876,7 +1936,7 @@ export function addHair(head) {
       map,
       color: new T.Color(0.3, 0.3, 0.3),
       vertexColors: true,
-      roughness: 0.61,
+      roughness: 0.56,
       side: T.DoubleSide,
     }),
   );
@@ -1885,22 +1945,22 @@ export function addHair(head) {
   const clip = new T.Mesh(
     new T.CapsuleGeometry(3.1, 34, 6, 12),
     new T.MeshStandardMaterial({
-      color: 0xffc265,
+      color: 0xffca79,
       metalness: 0.35,
       roughness: 0.27,
     }),
   );
-  clip.position.set(86, 41, 57);
+  clip.position.set(81, 41, 40);
   clip.quaternion.setFromUnitVectors(
     new V(0, 1, 0),
-    new V(0.42, 0.24, -1).normalize(),
+    new V(0.33, 0.21, -1).normalize(),
   );
   const pin = clip.geometry.attributes.position;
   for (let i = 0; i < pin.count; i++) {
     const x = pin.getX(i),
       y = pin.getY(i);
     pin.setZ(i, pin.getZ(i) * 0.52);
-    pin.setX(i, x * (1 + 0.0008 * y * y) + 7 - 0.017 * y * y);
+    pin.setX(i, x * (1 + 0.0008 * y * y) + 4 - 0.009 * y * y);
   }
   clip.geometry.computeVertexNormals();
   head.add(clip);

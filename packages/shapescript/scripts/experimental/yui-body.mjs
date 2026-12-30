@@ -4,17 +4,17 @@ import * as T from "three";
 export function addBody(group) {
   const cloth = (color, roughness = 0.85) =>
     new T.MeshStandardMaterial({ color, roughness, side: T.DoubleSide });
-  const skin = cloth(0xeab187, 0.6);
-  const knit = cloth(0x364f57);
-  const trim = cloth(0x354952);
-  const tee = cloth(0xe7d3c1);
+  const skin = cloth(0xe4ab85, 0.72);
+  const knit = cloth(0x305158);
+  const trim = cloth(0x305056);
+  const tee = cloth(0xf0deca);
   const navy = cloth(0x303042);
   const belt = cloth(0x222232);
   const boot = cloth(0x96522e, 0.38);
-  const piping = cloth(0x663620, 0.52);
+  const piping = cloth(0x693e26, 0.52);
   const sole = cloth(0x33201e);
-  const button = cloth(0x815234, 0.42);
-  button.metalness = 0.28;
+  const button = cloth(0x865632, 0.42);
+  button.metalness = 0.15;
   // Populate an eight-by-eight repeat of yarn loops. The slight changes
   // in pitch and brightness break up the diagonal rows of perfectly even yarn.
   function swatch(ribs) {
@@ -61,6 +61,15 @@ export function addBody(group) {
   const neck = skin.clone();
   neck.vertexColors = true;
 
+  // Carry the shoulder girdle behind the head, fading to zero at the
+  // skull base and waist. Garment seams and buttons share the same offset.
+  function shoulderOffset(y) {
+    return (
+      24 *
+      T.MathUtils.smoothstep(-y, 76, 168) *
+      T.MathUtils.smoothstep(y, -443, -237)
+    );
+  }
   function add(geometry, material) {
     const mesh = new T.Mesh(geometry, material);
     group.add(mesh);
@@ -71,13 +80,13 @@ export function addBody(group) {
       new T.SphereGeometry(1, rx < 2 ? 8 : 18, rx < 2 ? 6 : 12),
       mat,
     );
-    mesh.position.set(x, y, z);
+    mesh.position.set(x, y, z - shoulderOffset(y));
     mesh.scale.set(rx, ry, rz);
     return mesh;
   }
   function line(mat, points, radius) {
     const curve = new T.CatmullRomCurve3(
-      points.map((p) => new T.Vector3(...p)),
+      points.map(([x, y, z]) => new T.Vector3(x, y, z - shoulderOffset(y))),
     );
     const tube = new T.TubeGeometry(
       curve,
@@ -178,18 +187,18 @@ export function addBody(group) {
           const tendon = band(Math.abs(x) - (8 + 0.3 * (y + 155)), 6) * h;
           const clavicle = band(y + 159 - 0.24 * Math.abs(x), 4);
           const dip = band(x, 9) * band(y + 155, 8);
-          p[2] += front * (0.9 * tendon + 0.85 * clavicle - 1.1 * dip);
+          p[2] += front * (0.62 * tendon + 0.94 * clavicle - 1.3 * dip);
           const shade =
             1 +
-            0.11 * band(x - 10, 33) -
-            0.18 * dip -
+            0.135 * band(x - 11, 30) -
+            0.13 * dip -
             0.23 * band(y + 164 - 21 * (1 - front ** 1.2), 4) -
-            0.32 * band(y + 96 - 0.08 * x, 18) +
-            0.06 * tendon +
-            0.032 * Math.sin(x * 337 + y * 482);
-          tints.push(shade, shade ** 1.2, shade ** 1.4);
+            0.38 * band(y + 91 - 0.14 * x, 23) +
+            0.042 * tendon +
+            0.022 * Math.sin(x * 337 + y * 482);
+          tints.push(shade, shade ** 1.11, shade ** 1.28);
         }
-        attr.push(...p);
+        attr.push(p[0], p[1], p[2] - shoulderOffset(p[1]));
         uv.push(
           (t * repeat) / 8 +
             (mat === knit ? 0.035 * Math.sin(a * 21 + y * 0.12) : 0),
@@ -233,11 +242,11 @@ export function addBody(group) {
   loft(
     neck,
     [
-      [-53, 0, 35, 37, 1],
-      [-93, 4, 37, 41, -5],
-      [-123, 4, 39, 42, -14],
-      [-147, 3, 52, 46, -18],
-      [-170, 0, 72, 50, -20],
+      [-53, 1, 34, 38, 0],
+      [-93, 4, 38, 42, -4],
+      [-123, 4, 38, 44, -9],
+      [-147, 3, 48, 47, -12],
+      [-170, 0, 70, 50, -16],
       [-189, 0, 86, 52, -17],
     ],
     { columns: 64 },
@@ -267,15 +276,15 @@ export function addBody(group) {
       [-173, 0, 65, 55, -3],
       [-174, 0, 65, 53, -3],
     ],
-    { columns: 192, rib: 0.006 },
+    { columns: 192, rib: 0.0035 },
   );
   // A continuous curved neckline dips in front, below the tee.
   const seams = loft(
     knit,
     [
-      [-132, 0, 56, 62, -1, 0.41],
-      [-143, 0, 79, 71, -1, 0.27],
-      [-154, 0, 120, 80, -1, 0.14],
+      [-132, 0, 56, 62, -1, 0.45],
+      [-143, 0, 79, 71, -1, 0.29],
+      [-154, 0, 120, 80, -1, 0.17],
       [-168, 0, 138, 87, 0, 0.085],
       [-192, 0, 144, 96, 0, 0.044],
       [-220, 0, 143, 100, 3, 0],
@@ -290,7 +299,7 @@ export function addBody(group) {
       [-488, 0, 125, 89, 2, 0.154],
       [-527, 0, 133, 91, 0, 0.237],
     ],
-    { fold: 0.018, repeat: 162, columns: 128, neckline: true },
+    { fold: 0.018, repeat: 137, columns: 128, neckline: true },
   );
   loft(
     trim,
@@ -303,7 +312,7 @@ export function addBody(group) {
       [-141, 0, 75, 71, 0, 0.3],
       [-144, 0, 73, 67, 0, 0.29],
     ],
-    { rib: 0.013, columns: 288, repeat: 80, neckline: true },
+    { rib: 0.0105, columns: 288, repeat: 98, neckline: true },
   );
   for (let i = 0; i < 2; i++) {
     const edge = seams[i];
