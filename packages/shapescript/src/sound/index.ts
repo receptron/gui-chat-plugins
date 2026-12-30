@@ -486,6 +486,15 @@ export function createModelSound(options: ModelSoundOptions = {}): ModelSound {
         return;
       wanted = true;
       clearTimeout(resting);
+      // Explicit Sound playback should follow media volume even on a silent iPhone.
+      try {
+        const session = (
+          navigator as Navigator & { audioSession?: { type: string } }
+        ).audioSession;
+        if (session) session.type = "playback";
+      } catch {
+        // Keep Web Audio working when the host denies session changes.
+      }
       try {
         // Before anything is awaited: in the press itself.
         if (!context) {
