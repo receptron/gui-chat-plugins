@@ -5,15 +5,15 @@ export function addBody(group) {
   const cloth = (color, roughness = 0.85) =>
     new T.MeshStandardMaterial({ color, roughness, side: T.DoubleSide });
   const skin = cloth(0xeab187, 0.6);
-  const knit = cloth(0x334a52);
-  const trim = cloth(0x31444a);
-  const tee = cloth(0xd6bdab);
+  const knit = cloth(0x364f57);
+  const trim = cloth(0x354952);
+  const tee = cloth(0xe7d3c1);
   const navy = cloth(0x303042);
   const belt = cloth(0x222232);
   const boot = cloth(0x96522e, 0.38);
   const piping = cloth(0x663620, 0.52);
   const sole = cloth(0x33201e);
-  const button = cloth(0x935f39, 0.42);
+  const button = cloth(0x815234, 0.42);
   button.metalness = 0.28;
   // Populate an eight-by-eight repeat of yarn loops. The slight changes
   // in pitch and brightness break up the diagonal rows of perfectly even yarn.
@@ -79,16 +79,25 @@ export function addBody(group) {
     const curve = new T.CatmullRomCurve3(
       points.map((p) => new T.Vector3(...p)),
     );
-    return add(
-      new T.TubeGeometry(
-        curve,
-        Math.max(10, points.length * 2),
-        radius,
-        8,
-        false,
-      ),
-      mat,
+    const tube = new T.TubeGeometry(
+      curve,
+      Math.max(10, points.length),
+      radius,
+      8,
+      false,
     );
+    if (mat.map) {
+      // Keep the placket stitches about as large as the body stitches.
+      const uv = tube.getAttribute("uv");
+      for (let i = 0; i < uv.count; i++) {
+        uv.setXY(
+          i,
+          uv.getY(i) * Math.max(1, Math.round(radius / 3)),
+          (uv.getX(i) * curve.getLength()) / 22,
+        );
+      }
+    }
+    return add(tube, mat);
   }
   // Each station stores height, center X, radii X/Z, center Z and optional half opening.
   function loft(
@@ -103,7 +112,9 @@ export function addBody(group) {
       pleats = 0,
     } = {},
   ) {
-    const rows = (stations.length - 1) * (mat === neck ? 8 : 4);
+    const rows =
+      (stations.length - 1) *
+      (mat === neck ? 8 : mat === tee || mat === trim ? 2 : 4);
     const attr = [],
       tints = [],
       uv = [],
@@ -147,7 +158,7 @@ export function addBody(group) {
           y -
             drop +
             (mat === tee
-              ? 21 * (1 - front) * T.MathUtils.smoothstep(y, -195, -158)
+              ? 21 * (1 - front ** 1.2) * T.MathUtils.smoothstep(y, -195, -158)
               : 0),
           cz +
             rz * r * Math.cos(a) +
@@ -167,14 +178,15 @@ export function addBody(group) {
           const tendon = band(Math.abs(x) - (8 + 0.3 * (y + 155)), 6) * h;
           const clavicle = band(y + 159 - 0.24 * Math.abs(x), 4);
           const dip = band(x, 9) * band(y + 155, 8);
-          p[2] += front * (1.5 * tendon + 1.4 * clavicle - 1.5 * dip);
+          p[2] += front * (0.9 * tendon + 0.85 * clavicle - 1.1 * dip);
           const shade =
-            1 -
+            1 +
+            0.08 * band(x - 21, 22) -
             0.18 * dip -
-            0.18 * band(y + 162, 6) -
-            0.42 * band(y + 89, 32) +
+            0.23 * band(y + 164 - 21 * (1 - front ** 1.2), 4) -
+            0.58 * band(y + 98 - 0.14 * x, 21) +
             0.06 * tendon +
-            0.028 * Math.sin(x * 337 + y * 482);
+            0.032 * Math.sin(x * 337 + y * 482);
           tints.push(shade, shade ** 1.2, shade ** 1.4);
         }
         attr.push(...p);
@@ -222,10 +234,10 @@ export function addBody(group) {
     neck,
     [
       [-53, 0, 35, 37, 1],
-      [-93, 0, 36, 40, -11],
-      [-123, 0, 38, 41, -22],
-      [-147, 0, 50, 44, -25],
-      [-170, 0, 65, 48, -20],
+      [-93, 4, 36, 40, -11],
+      [-123, 4, 38, 41, -22],
+      [-147, 3, 52, 46, -24],
+      [-170, 0, 72, 50, -20],
       [-189, 0, 86, 52, -17],
     ],
     { columns: 64 },
@@ -233,8 +245,8 @@ export function addBody(group) {
   loft(
     tee,
     [
-      [-166, 0, 58, 49, -5],
-      [-172, 0, 69, 55, -3],
+      [-166, 0, 56, 48, -5],
+      [-174, 0, 65, 54, -3],
       [-183, 0, 87, 57, -3],
       [-211, 0, 119, 74],
       [-258, 0, 117, 91, 8],
@@ -247,11 +259,15 @@ export function addBody(group) {
   loft(
     tee,
     [
-      [-164, 0, 58, 51, -4],
-      [-168, 0, 61, 52, -3],
-      [-171, 0, 65, 54, -3],
+      [-167, 0, 42, 42, -5],
+      [-164, 0, 50, 49, -5],
+      [-164, 0, 53, 51, -4],
+      [-166, 0, 56, 52, -4],
+      [-172, 0, 64, 55, -3],
+      [-173, 0, 65, 55, -3],
+      [-174, 0, 65, 53, -3],
     ],
-    { columns: 180, rib: 0.007 },
+    { columns: 192, rib: 0.006 },
   );
   // A continuous curved neckline dips in front, below the tee.
   const seams = loft(
@@ -279,8 +295,9 @@ export function addBody(group) {
   loft(
     trim,
     [
+      [-145, 0, 40, 41, 0, 0.43],
       [-131, 0, 53, 52, 0, 0.43],
-      [-128, 0, 54, 56, 0, 0.43],
+      [-129, 0, 54, 56, 0, 0.43],
       [-129, 0, 58, 61, 0, 0.38],
       [-136, 0, 68, 67, 0, 0.34],
       [-141, 0, 75, 71, 0, 0.3],
@@ -291,10 +308,10 @@ export function addBody(group) {
   for (let i = 0; i < 2; i++) {
     const edge = seams[i];
     const sign = i === 0 ? 1 : -1;
-    oval(trim, edge[0][0] + sign * 6, edge[0][1], edge[0][2] + 1, 9, 6, 10);
+    oval(trim, edge[0][0] + sign * 3, edge[0][1], edge[0][2] + 1, 10, 6, 10);
     line(
       trim,
-      edge.map(([x, y, z]) => [x + sign * 6, y, z - 2]),
+      edge.map(([x, y, z]) => [x + sign * 4, y, z - 2]),
       9,
     );
     line(
@@ -316,7 +333,7 @@ export function addBody(group) {
       [-529, 0, 136, 95, 0, 0.24],
       [-530, 0, 127, 82, 0, 0.24],
     ],
-    { rib: 0.006, repeat: 128, columns: 384 },
+    { rib: 0.006, repeat: 128, columns: 320 },
   );
   for (const target of [-183, -226, -277, -337, -396, -455, -505]) {
     const [cx, y, cz] = seams[0].reduce((a, b) =>
@@ -325,9 +342,9 @@ export function addBody(group) {
     const x = cx + 6,
       z = cz + 11;
     oval(piping, x, y, z, 8, 8, 4);
-    oval(button, x, y, z + 2, 7, 7, 3);
+    oval(button, x, y, z + 2, 6.5, 6.5, 2.5);
     for (const u of [-2, 2])
-      for (const v of [-2, 2]) oval(sole, x + u, y + v, z + 5, 1, 1, 0.6);
+      for (const v of [-2, 2]) oval(sole, x + u, y + v, z + 4.3, 1, 1, 0.6);
   }
   loft(navy, [
     [-442, 0, 100, 72],

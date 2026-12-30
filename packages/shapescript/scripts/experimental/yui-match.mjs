@@ -1,0 +1,121 @@
+// Compare the same registered front on the original Yui sheet and studio renders.
+// node scripts/experimental/yui-match.mjs Yui.png Yui-front.png [before-front.png]
+import { readFileSync } from "node:fs";
+import puppeteer from "puppeteer";
+
+const files = process.argv.slice(2);
+if (files.length < 2)
+  throw new Error("Expected the Yui sheet and at least one front PNG");
+const images = files.map(
+  (path) => "data:image/png;base64," + readFileSync(path).toString("base64"),
+);
+const browser = await puppeteer.launch();
+try {
+  const page = await browser.newPage();
+  const [reference, ...renders] = await page.evaluate(async (sources) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 290;
+    canvas.height = 319;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    ctx.imageSmoothingQuality = "high";
+    const pixels = [];
+    for (const [i, url] of sources.entries()) {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+
+      if (i === 0) ctx.drawImage(img, -940, 0);
+      else ctx.drawImage(img, 0, 0, 290, 319);
+      pixels.push(Array.from(ctx.getImageData(0, 0, 290, 319).data));
+    }
+    return pixels;
+  }, images);
+  // Fixed patches on the reference crop, x relative to the center.
+  // Vertical registration only. This does not measure horizontal error or identity.
+  const groups = [
+    [
+      "L1",
+      [-45, -42, -39, -36, -33, -30, -27, -24, -21, -18, -15],
+      [127, 124, 121, 119, 119, 119, 120, 121, 123, 127, 131],
+    ],
+    [
+      "L2",
+      [-44, -41, -38, -35, -32, -29, -26, -23, -20, -17],
+      [130, 132, 133, 134, 134, 133, 133, 132, 132, 132],
+    ],
+    [
+      "R1",
+      [19, 21, 24, 27, 30, 33, 36, 39, 42, 45, 48],
+      [129, 124, 120, 118, 117, 117, 117, 118, 119, 121, 124],
+    ],
+    [
+      "R2",
+      [20, 23, 26, 29, 32, 35, 38, 41, 44, 46],
+      [130, 130, 131, 131, 131, 131, 131, 130, 128, 126],
+    ],
+    [
+      "top",
+      [-13, -10, -7, -4, -1, 2, 5, 8, 11, 14, 17, 20, 23],
+      [185, 184, 183, 182, 182, 182, 182, 181, 181, 182, 182, 183, 183],
+    ],
+    [
+      "seam",
+      [-16, -13, -10, -7, -4, -1, 2, 5, 8, 11, 14, 17, 20, 23, 26],
+      [
+        187, 188, 188, 188, 188, 188, 188, 188, 187, 187, 186, 186, 186, 185,
+        184,
+      ],
+    ],
+    [
+      "low",
+      [-13, -10, -7, -4, -1, 2, 5, 8, 11, 14, 17, 20, 23],
+      [190, 192, 194, 195, 196, 196, 196, 196, 195, 194, 192, 190, 188],
+    ],
+  ];
+  function value(data, x, y, lip) {
+    const i = 4 * (290 * y + x + 145);
+    return lip
+      ? 3 * (data[i] - data[i + 1])
+      : 0.8 * data[i + 1] + 0.2 * data[i];
+  }
+  for (const [index, render] of renders.entries()) {
+    const offsets = [];
+    for (const [name, xs, ys] of groups) {
+      const lip = name === "low" || name === "top";
+      const rows = xs.map((x, i) => {
+        let best = Infinity,
+          offset = 0;
+        for (let dy = -4; dy <= 4; dy++) {
+          let score = 0;
+          for (let y = ys[i] - 2; y <= ys[i] + 2; y++)
+            for (let col = x - 1; col <= x + 1; col++) {
+              const d =
+                value(reference, col, y, lip) - value(render, col, y + dy, lip);
+              score += Math.min(Math.abs(d), 65) ** 2;
+            }
+          if (score < best) {
+            best = score;
+            offset = dy;
+          }
+        }
+        return offset;
+      });
+      console.log(name, rows.join(" "));
+      offsets.push(...rows);
+    }
+    let error = 0;
+    for (let y = 94; y < 201; y++)
+      for (let x = 96; x < 199; x++)
+        for (let ch = 0; ch < 3; ch++) {
+          const i = 4 * (y * 290 + x) + ch;
+          error += Math.abs(reference[i] - render[i]);
+        }
+    console.log(files[index + 1], {
+      sameRow: offsets.filter((v) => v === 0).length,
+      total: offsets.length,
+      maeRGB: error / (103 * 107 * 3),
+    });
+  }
+} finally {
+  await browser.close();
+}

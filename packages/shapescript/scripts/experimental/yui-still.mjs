@@ -11,6 +11,22 @@ export async function still(renderer, scene, camera, angle, samples, clay) {
     (_, i) => new T.Color(i / 255, 0, 0).convertSRGBToLinear().r,
   );
   const sum = new Float32Array(canvas.width * canvas.height * 4);
+  if (!clay) {
+    // Lit paper sweep, brightest behind the lower face.
+    const sweep = document.createElement("canvas");
+    sweep.width = 480;
+    sweep.height = 528;
+    const studio = sweep.getContext("2d");
+    const paper = studio.createRadialGradient(243, 339, 55, 243, 339, 412);
+    paper.addColorStop(0, "#e3ccbb");
+    paper.addColorStop(0.6, "#c4ac9c");
+    paper.addColorStop(1, "#a18a7d");
+    studio.fillStyle = paper;
+    studio.fillRect(0, 0, 480, 528);
+    const map = new T.CanvasTexture(sweep);
+    map.colorSpace = T.SRGBColorSpace;
+    scene.background = map;
+  }
   const key = scene.children.find((c) => c.isDirectionalLight);
   scene.traverse((o) => {
     if (o.isMesh) {
@@ -20,10 +36,10 @@ export async function still(renderer, scene, camera, angle, samples, clay) {
   });
   renderer.shadowMap.enabled = true;
   key.castShadow = true;
-  key.intensity = 2.55;
+  key.intensity = 2.49;
   const [, rim, fill] = scene.children.filter((c) => c.isDirectionalLight);
-  rim.intensity = 1.7;
-  fill.intensity = 0.59;
+  rim.intensity = 2.3;
+  fill.intensity = 0.68;
   for (const source of [rim, fill]) {
     source.castShadow = true;
     source.position.setLength(500);
@@ -60,8 +76,8 @@ export async function still(renderer, scene, camera, angle, samples, clay) {
     z = 16 * profileWeight;
   camera.position.set(3200 * Math.sin(a), y, z + 3200 * Math.cos(a));
   camera.lookAt(0, y, z);
-  const dir = new T.Vector3(0.89, 0.46, 1).normalize(),
-    side = new T.Vector3(1, 0, -0.89).normalize(),
+  const dir = new T.Vector3(0.86, 0.48, 1).normalize(),
+    side = new T.Vector3(1, 0, -0.86).normalize(),
     up = new T.Vector3().crossVectors(dir, side);
   for (let i = 0; i < samples; i++) {
     await new Promise((resolve) => requestAnimationFrame(resolve));
@@ -69,19 +85,19 @@ export async function still(renderer, scene, camera, angle, samples, clay) {
     fill.position
       .set(
         -0.72 + 0.42 * Math.sin(i * 1.8),
-        0.15 + 0.61 * Math.cos(i * 1.8),
+        -0.18 + 0.54 * Math.cos(i * 1.8),
         0.96 + 0.21 * Math.cos(i * 2.12),
       )
       .setLength(500);
     rim.position
       .set(
-        -0.8 + 0.6 * Math.cos(i * 2.1),
+        -0.32 + 1.03 * Math.cos(i * 2.1),
         0.97 + 0.38 * Math.sin(i * 2.1),
         -0.69,
       )
       .setLength(500);
     const theta = i * 2.39996323,
-      r = 0.65 * Math.sqrt((i + 0.5) / samples);
+      r = 0.73 * Math.sqrt((i + 0.5) / samples);
     key.position
       .copy(dir)
       .addScaledVector(side, r * Math.cos(theta))
@@ -145,8 +161,8 @@ function diffusePortrait(renderer, scene, camera, ctx, sum) {
   const mask = ctx.getImageData(0, 0, w, h).data;
   const temp = new Float32Array(sum.length);
   for (const [sigma, weights] of [
-    [1.58, [0.53, 0.33, 0.27]],
-    [3.7, [0.22, 0.09, 0.06]],
+    [1.74, [0.58, 0.36, 0.28]],
+    [4.5, [0.22, 0.1, 0.07]],
   ]) {
     const radius = Math.ceil(2.5 * sigma);
     const filter = Array.from({ length: radius + 1 }, (_, i) =>

@@ -97,7 +97,7 @@ export function addHair(head) {
     const axis = new V(...normal).normalize();
     const k = rand() * 10;
     const near = normal[2] > 0.4;
-    const steps = near ? 30 : 21;
+    const steps = near ? 25 : 17;
     const frames = Array.from({ length: steps + 1 }, (_, i) => {
       const t = i / steps,
         center = path.getPointAt(t),
@@ -110,10 +110,10 @@ export function addHair(head) {
       return { t, center, side, up, h, dir };
     });
     const tone = Array.from({ length: 16 }, () => 0.84 + 0.34 * rand());
-    grid(steps, 16, (t) => {
+    grid(steps, 13, (t) => {
       const { center, side, up, h } = frames[Math.round(t * steps)];
       return (u) => {
-        const j = Math.round(16 * u),
+        const j = Math.round(13 * u),
           a = -u * 2 * PI;
         const x = sin(a),
           y = cos(a);
@@ -184,8 +184,8 @@ export function addHair(head) {
     [101, 15, 2],
     [98, -23, 11],
     [84, -55, 10],
-    [66, -79, 0],
-    [60, -88, -6],
+    [61, -68, 0],
+    [47, -78, -6],
   ];
   grid(
     36,
@@ -217,7 +217,7 @@ export function addHair(head) {
         const radius =
           r * (0.68 + 0.32 * edge) + t * (2.5 * cos(wave) + 4 * sin(8 * a));
         const tail =
-          t ** 6 * (4 * cos(wave) + 1.5 * sin(49 * a) + 4 * sin(9 * a));
+          t ** 6 * (9 * cos(wave) + 4.5 * sin(49 * a) + 4 * sin(9 * a));
         return [
           new V(
             12 * (1 - t) ** 4 + radius * sin(a) + sweep * cos(a),
@@ -638,8 +638,8 @@ export function addHair(head) {
   // portrait coordinates so the outer wisps can be tuned against the sheet.
   function tuft(knots, count, width, light) {
     const path = new T.CatmullRomCurve3(knots.map((k) => new V(...k)));
-    const frames = Array.from({ length: 27 }, (_, i) => {
-      const t = i / 26,
+    const frames = Array.from({ length: 20 }, (_, i) => {
+      const t = i / 19,
         center = path.getPointAt(t),
         dir = path.getTangentAt(t);
       const side = new V(dir.y, -dir.x, 0).normalize();
@@ -1057,6 +1057,16 @@ export function addHair(head) {
     p[i] -= split * 3.5;
     p[i + 1] -= split * 6.3;
     p[i + 2] += split * 4;
+    // Offset the crown and open a crescent of forehead below the part.
+    const crownShift = T.MathUtils.smoothstep(y, 8, 90);
+    const bang =
+      falloff((x + 14) / 36, (y - 35) / 30) * T.MathUtils.smoothstep(z, 56, 80);
+    p[i] -=
+      10 * crownShift * T.MathUtils.smoothstep(Math.abs(x - 10), 8, 55) +
+      2.6 * bang +
+      5 * falloff((y + 45) / 29, (Math.abs(x) - 100) / 22);
+    p[i + 1] += 1.5 * crownShift - 1.4 * bang;
+    p[i + 2] += 4 * bang;
     const rear = T.MathUtils.smoothstep(-z, 15, 95);
     const tip = T.MathUtils.smoothstep(-y, 32, 91);
     const part = falloff((x - 12) / 28, (y - 101) / 31);
@@ -1071,9 +1081,334 @@ export function addHair(head) {
     p[i + 1] += nape * (-1 + Math.max(0, -y - 85) * 0.35);
     p[i + 2] += nape * 5;
     p[i] += nape * 6 * Math.sign(x);
+    const tail = T.MathUtils.smoothstep(-y, 44, 98);
+    const ripple = sin(0.21 * x + 0.16 * z) + 0.65 * cos(0.29 * z - 0.14 * x);
+    p[i + 1] +=
+      tail * (3.3 * ripple + 8 - 9 * T.MathUtils.smoothstep(-z, 25, 82));
+    p[i] -= tail * x * (0.15 + 0.04 * sin(z * 0.19));
+    p[i + 2] -= tail * (8 + 4 * cos(x * 0.17));
+    const tuck =
+      falloff((z - 8) / 39, (y - 1) / 24) * T.MathUtils.smoothstep(x, 62, 95);
+    p[i + 1] += 12 * tuck;
+    p[i + 2] -= 7 * tuck;
+    p[i + 2] += 11 * falloff((z + 130) / 26, y / 40);
+    p[i + 1] -= 19 * falloff((z + 117) / 38, (y + 13) / 24);
+    p[i] += 4 * falloff((y - 52) / 45, (x + 88) / 34);
+    p[i + 1] +=
+      1.8 *
+      falloff((y - 15) / 21, (x + 33) / 25) *
+      T.MathUtils.smoothstep(z, 60, 78);
+  }
+  // Flyaway strands follow independent guides from the part. Taper
+  // both ends so the fine locks cast broken shadows across the brow.
+  function wisps(knots, count, radius, spread, tone, profile = false) {
+    const path = new T.CatmullRomCurve3(knots.map((q) => new V(...q)));
+    const steps = 20;
+    const frames = Array.from({ length: steps + 1 }, (_, i) => {
+      const t = i / steps,
+        dir = path.getTangentAt(t);
+      return [
+        t,
+        path.getPointAt(t),
+        (profile
+          ? new V(0, -dir.z, dir.y)
+          : new V(dir.y, -dir.x, 0)
+        ).normalize(),
+      ];
+    });
+    for (let j = 0; j < count; j++) {
+      const phase = rand() * 2 * PI,
+        off = (j / (count - 1) - 0.5) * spread;
+      const tipLength = -rand() * 0.07;
+      const width = radius * (0.3 + 0.85 * rand());
+      const shade = tone * (0.45 + rand() ** 2 * 2.5);
+      for (const [t, center, normal] of frames) {
+        const id = p.length / 3,
+          taper = sin(PI * t) ** 0.65;
+        const dist =
+          off * (0.18 + 1.08 * t * sin(t * 2.9)) +
+          1.6 * sin(t * 6 + phase) * taper;
+        for (const s of [-1, 1]) {
+          const pt = (
+            t > 0.7 ? path.getPointAt(t + tipLength * t ** 5) : center.clone()
+          ).addScaledVector(normal, dist + s * width * taper);
+          const drift = 1.7 * cos(phase) * taper;
+          p.push(
+            pt.x + (profile ? drift : 0),
+            pt.y,
+            pt.z + (profile ? 0 : drift),
+          );
+          uv.push(0.5 + s * 0.018, t);
+          const val = shade * (1 + 0.7 * s) * (0.6 + 0.6 * taper);
+          c.push(base.r * val, base.g * val, base.b * val);
+        }
+        if (t > 0) idx.push(id - 2, id - 1, id, id - 1, id + 1, id);
+      }
+    }
+  }
+  wisps(
+    [
+      [15, 103, 53],
+      [18, 87, 74],
+      [13, 59, 91],
+      [2, 34, 94],
+      [-11, 17, 96],
+      [-24, 15, 88],
+    ],
+    10,
+    0.39,
+    5,
+    0.62,
+  );
+  wisps(
+    [
+      [14, 103, 54],
+      [14, 82, 81],
+      [6, 55, 96],
+      [-14, 32, 97],
+      [-40, 27, 89],
+      [-61, 17, 80],
+    ],
+    14,
+    0.46,
+    10,
+    1.04,
+  );
+  wisps(
+    [
+      [-38, 69, 86],
+      [-57, 38, 83],
+      [-85, 13, 74],
+      [-114, 2, 57],
+      [-128, 9, 32],
+    ],
+    7,
+    0.46,
+    4,
+    1.45,
+  );
+  wisps(
+    [
+      [-90, 19, 47],
+      [-108, -8, 45],
+      [-119, -36, 29],
+      [-115, -59, 18],
+      [-99, -71, 3],
+    ],
+    9,
+    0.44,
+    8,
+    1.4,
+  );
+  wisps(
+    [
+      [17, 94, 61],
+      [40, 78, 81],
+      [55, 53, 83],
+      [64, 24, 71],
+      [62, -16, 41],
+    ],
+    6,
+    0.28,
+    5,
+    0.75,
+  );
+  // Loose outer curls follow the bob and flare independently below the ear.
+  for (const sign of [-1, 1]) {
+    for (let i = 0; i < 9; i++) {
+      const x = sign * (96 - 6 * i);
+      const z = -4 - 10 * i;
+      const y = -80 - 3 * i + 5 * sin(i * 4);
+      wisps(
+        [
+          [x, 4, z],
+          [x + sign * 7, -29, z - 11],
+          [x - sign * 4, -57, z - 5],
+          [x - sign * 15, y + 7, z + 5],
+          [x + sign * (8 * cos(i * 3) - 9), y + 3 + 5 * sin(i * 9.2), z + 11],
+        ],
+        9,
+        0.69,
+        7,
+        1.36,
+      );
+    }
+    for (let i = 0; i < 6; i++) {
+      const x = sign * (107 - i * 8),
+        z = -32 - 11 * i;
+      wisps(
+        [
+          [x - sign * 12, 24, z + 26],
+          [x, 1, z + 6],
+          [x + 4 * sign, -35, z],
+          [x - sign * 6, -61, z + 13],
+          [x - sign * 14, -76 - 4 * i, z + 26],
+          [x - sign * 19, -82 - 5 * i, z + 36],
+        ],
+        9,
+        0.84,
+        11,
+        1.37,
+        true,
+      );
+    }
+    for (let i = 0; i < 5; i++) {
+      const x = sign * (96 + i * 2);
+      wisps(
+        [
+          [sign * 46, 97, 42],
+          [sign * 78, 75 - i * 9, 19],
+          [x, 44 - i * 8, -21],
+          [x, 33 - i * 11, -62],
+          [sign * 84, 13 - i * 11, -102],
+          [sign * 64, -14 - i * 8, -118],
+          [sign * 47, -7 - i * 10, -118 + 4 * sin(i * 4)],
+        ],
+        8,
+        0.67,
+        11,
+        1.28,
+        true,
+      );
+    }
+    wisps(
+      [
+        [20, 103, 37],
+        [sign * 46, 103, 61],
+        [sign * 83, 63, 55],
+        [sign * 98, 30, 24],
+        [sign * 113, 1, 4],
+        [sign * 113, -26, -8],
+        [sign * 102, -46, -19],
+      ],
+      6,
+      0.53,
+      7,
+      1.8,
+    );
+  }
+  wisps(
+    [
+      [14, 98, 61],
+      [-21, 107, 65],
+      [-63, 78, 74],
+      [-90, 43, 66],
+      [-107, 24, 50],
+      [-111, 6, 33],
+      [-104, -6, 34],
+    ],
+    7,
+    0.56,
+    5,
+    1.84,
+  );
+  wisps(
+    [
+      [11, 96, 63],
+      [-14, 97, 74],
+      [-52, 69, 82],
+      [-82, 32, 79],
+      [-110, 13, 64],
+      [-128, 11, 46],
+    ],
+    8,
+    0.74,
+    5,
+    1.9,
+  );
+  wisps(
+    [
+      [14, 99, 64],
+      [16, 76, 87],
+      [9, 46, 102],
+      [-4, 30, 101],
+      [-19, 23, 92],
+    ],
+    5,
+    0.36,
+    4,
+    1.42,
+  );
+  wisps(
+    [
+      [15, 100, 55],
+      [13, 84, 83],
+      [6, 58, 99],
+      [-10, 38, 103],
+      [-27, 24, 94],
+      [-43, 20, 86],
+    ],
+    9,
+    0.46,
+    10,
+    1.78,
+  );
+  wisps(
+    [
+      [12, 105, 45],
+      [-5, 123, 51],
+      [-40, 115, 46],
+      [-66, 92, 53],
+      [-86, 72, 48],
+      [-100, 49, 36],
+      [-92, 21, 34],
+    ],
+    5,
+    0.47,
+    7,
+    1.71,
+  );
+  wisps(
+    [
+      [-64, 56, 62],
+      [-89, 36, 60],
+      [-103, 17, 58],
+      [-122, 5, 55],
+      [-131, 13, 40],
+    ],
+    5,
+    0.56,
+    5,
+    1.62,
+  );
+  // Soft ribbons of warm reflected light on the convex waves.
+  for (let i = 0; i < p.length; i += 3) {
+    const x = p[i],
+      y = p[i + 1],
+      z = p[i + 2];
+    const wave = y + 0.24 * x + 5 * cos(x * 0.087 + z * 0.032);
+    const value =
+      0.64 +
+      1.2 * falloff((wave - 76) / 16, (x + 24) / 58) +
+      0.86 * falloff((wave - 58) / 14, (x - 66) / 32) +
+      1.14 * falloff((y + 19 + 0.21 * z) / 23, (Math.abs(x) - 101) / 15) +
+      0.58 * falloff((y - 43 - 0.41 * z) / 15, (Math.abs(x) - 90) / 21);
+    const gain = value / (1 + Math.max(0, c[i] * value - 0.245) * 3.1);
+    c[i] *= gain;
+    c[i + 1] *= gain * 1.05;
+    c[i + 2] *= gain * 1.1;
   }
   // Fine, brushed highlights follow each lock. Use a small, periodic strip
   // with mipmaps to avoid resolving individual fibres at a distance.
+  // Sweep the bob back behind the ear and separate the jaw from the ends.
+  for (let i = 0; i < p.length; i += 3) {
+    const x = p[i],
+      y = p[i + 1],
+      z = p[i + 2];
+    const ear =
+      falloff((y + 16) / 31, (x - 70) / 18) *
+      T.MathUtils.smoothstep(z, -15, 25);
+    p[i] +=
+      5 * ear -
+      Math.sign(x) * 12 * falloff((Math.abs(x) - 107) / 26, (y + 51) / 33);
+    p[i + 2] -= 8 * ear;
+    const light =
+      falloff((x + 14) / 30, (y - 37) / 29) * T.MathUtils.smoothstep(z, 60, 88);
+    const shine = 1 + light * (1.25 + 0.6 * sin(0.37 * x - 0.26 * y));
+    c[i] += (shine - 1) * 0.026;
+    c[i + 1] += (shine - 1) * 0.009;
+    c[i + 2] += (shine - 1) * 0.003;
+  }
   const pixels = new Uint8Array(256 * 64 * 4);
   const strand = Array.from({ length: 256 }, () => rand());
   for (let row = 0; row < 64; row++) {
@@ -1090,7 +1425,7 @@ export function addHair(head) {
         45,
         Math.min(
           255,
-          88 + 108 * n + 10 * sin(a * 37) + 20 * sin(a * 9 + b) + glint * 62,
+          54 + 163 * n + 10 * sin(a * 37) + 20 * sin(a * 9 + b) + glint * 62,
         ),
       );
       const encoded = Math.round(
@@ -1125,7 +1460,7 @@ export function addHair(head) {
       map,
       color: new T.Color(0.3, 0.3, 0.3),
       vertexColors: true,
-      roughness: 0.51,
+      roughness: 0.59,
       side: T.DoubleSide,
     }),
   );
@@ -1139,7 +1474,7 @@ export function addHair(head) {
       roughness: 0.27,
     }),
   );
-  clip.position.set(84, 42, 59);
+  clip.position.set(80, 42, 61);
   clip.quaternion.setFromUnitVectors(
     new V(0, 1, 0),
     new V(0.55, 0.25, -1).normalize(),
@@ -1148,7 +1483,8 @@ export function addHair(head) {
   for (let i = 0; i < pin.count; i++) {
     const x = pin.getX(i),
       y = pin.getY(i);
-    pin.setX(i, x + 3 - 0.004 * y * y);
+    pin.setZ(i, pin.getZ(i) * 0.52);
+    pin.setX(i, x * (1 + 0.0008 * y * y) + 3 - 0.006 * y * y);
   }
   clip.geometry.computeVertexNormals();
   head.add(clip);
