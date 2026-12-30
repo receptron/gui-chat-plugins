@@ -1713,6 +1713,134 @@ export function addHair(head) {
     5,
     1.95,
   );
+  // Sweep the front locks clear of the brow. Keep a few wisps over it.
+  for (let i = 0; i < p.length; i += 3) {
+    const x = p[i],
+      y = p[i + 1],
+      z = p[i + 2];
+    const frontal = T.MathUtils.smoothstep(z, 35, 76);
+    const bump = (dx, dy, w, h) =>
+      Math.exp(-(((x - dx) / w) ** 2 + ((y - dy) / h) ** 2));
+    p[i] +=
+      frontal * (-7 * bump(-26, 29, 24, 34) + 6 * bump(34, 48, 25, 27)) +
+      1 * bump(-70, -16, 21, 30) -
+      2 * bump(78, -18, 19, 32) -
+      6 * bump(-80, 24, 22, 19) +
+      8 * bump(77, 12, 22, 30);
+    p[i + 1] +=
+      frontal * (1.4 * bump(-34, 28, 21, 27) + 3 * bump(38, 47, 30, 30)) -
+      4 * bump(-98, -30, 28, 40);
+    const tone =
+      1 +
+      0.42 * bump(-71, 53, 30, 40) +
+      0.24 * bump(58, 65, 26, 28) -
+      0.48 * bump(-17, 71, 23, 44) +
+      0.68 * bump(69, -57, 28, 33) +
+      0.62 * bump(-68, -55, 27, 37);
+    for (let j = 0; j < 3; j++) c[i + j] *= tone;
+  }
+  // Guide the silhouette through the temple and turn the ends out.
+  wisps(
+    [
+      [5, 112, 48],
+      [-57, 88, 69],
+      [-88, 43, 56],
+      [-108, 10, 25],
+      [-126, 6, 13],
+    ],
+    7,
+    0.44,
+    6,
+    2.2,
+  );
+  wisps(
+    [
+      [-64, 21, 51],
+      [-96, -13, 40],
+      [-91, -41, 32],
+      [-79, -67, 22],
+      [-94, -92, 13],
+    ],
+    4,
+    0.54,
+    6,
+    2.1,
+  );
+  wisps(
+    [
+      [49, 76, 64],
+      [76, 22, 52],
+      [108, -9, 18],
+      [95, -48, 18],
+      [99, -73, 12],
+    ],
+    7,
+    0.48,
+    5,
+    1.95,
+  );
+  wisps(
+    [
+      [14, 97, 63],
+      [5, 57, 99],
+      [-8, 29, 102],
+      [-24, 15, 100],
+      [-41, 17, 95],
+    ],
+    6,
+    0.36,
+    3,
+    1.6,
+  );
+  tuft(
+    [
+      [16, 98, 71],
+      [10, 63, 99],
+      [-12, 31, 102],
+      [-56, 16, 88],
+      [-86, -8, 56],
+      [-98, -36, 32],
+    ],
+    11,
+    6,
+    0.64,
+  );
+  tuft(
+    [
+      [10, 101, 65],
+      [-19, 92, 92],
+      [-60, 53, 88],
+      [-96, 15, 57],
+      [-128, -2, 31],
+    ],
+    7,
+    4,
+    0.74,
+  );
+  tuft(
+    [
+      [-51, 29, 69],
+      [-83, -6, 49],
+      [-89, -40, 33],
+      [-70, -74, 25],
+      [-76, -91, 17],
+    ],
+    7,
+    5,
+    0.85,
+  );
+  tuft(
+    [
+      [30, 103, 57],
+      [48, 62, 87],
+      [72, 22, 70],
+      [100, -6, 47],
+      [104, -44, 23],
+    ],
+    9,
+    6,
+    0.82,
+  );
   const g = new T.BufferGeometry();
   g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
   g.setAttribute("position", new T.Float32BufferAttribute(p, 3));
@@ -1732,7 +1860,7 @@ export function addHair(head) {
       map,
       color: new T.Color(0.3, 0.3, 0.3),
       vertexColors: true,
-      roughness: 0.59,
+      roughness: 0.61,
       side: T.DoubleSide,
     }),
   );
@@ -1746,10 +1874,10 @@ export function addHair(head) {
       roughness: 0.27,
     }),
   );
-  clip.position.set(76, 41, 71);
+  clip.position.set(73, 41, 71);
   clip.quaternion.setFromUnitVectors(
     new V(0, 1, 0),
-    new V(0.51, 0.31, -1).normalize(),
+    new V(0.46, 0.32, -1).normalize(),
   );
   const pin = clip.geometry.attributes.position;
   for (let i = 0; i < pin.count; i++) {

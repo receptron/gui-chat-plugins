@@ -181,10 +181,10 @@ export function addBody(group) {
           p[2] += front * (0.9 * tendon + 0.85 * clavicle - 1.1 * dip);
           const shade =
             1 +
-            0.08 * band(x - 21, 22) -
+            0.11 * band(x - 10, 33) -
             0.18 * dip -
             0.23 * band(y + 164 - 21 * (1 - front ** 1.2), 4) -
-            0.58 * band(y + 98 - 0.14 * x, 21) +
+            0.32 * band(y + 96 - 0.08 * x, 18) +
             0.06 * tendon +
             0.032 * Math.sin(x * 337 + y * 482);
           tints.push(shade, shade ** 1.2, shade ** 1.4);

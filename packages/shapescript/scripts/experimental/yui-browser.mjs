@@ -47,19 +47,19 @@ async function start() {
   // Angles are in radians, in the same local head frame as the rig.
   const studies = {
     curious: {
-      rotation: [-0.095, 0.17, 0.084],
+      rotation: [-0.095, 0.122, 0.072],
       expression: { open: 0.9, gaze: 0.48, elevation: 0.16 },
     },
     sly: {
-      rotation: [-0.018, -0.21, 0.146],
+      rotation: [-0.018, -0.159, 0.086],
       expression: { smile: 0.82, gaze: -0.74 },
     },
     joy: {
-      rotation: [-0.125, 0.195, 0.185],
+      rotation: [-0.125, 0.166, 0.126],
       expression: { smile: 1, blink: 1, open: 0.94 },
     },
     wink: {
-      rotation: [0.062, -0.078, 0.19],
+      rotation: [0.062, -0.105, 0.125],
       expression: { smile: 0.76, wink: 1, gaze: 0.16 },
     },
     warm: {
