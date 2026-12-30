@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import {
+  MToonMaterialLoaderPlugin,
   VRMExpression,
   VRMExpressionManager,
   VRMExpressionMaterialColorBind,
@@ -44,6 +45,10 @@ export type VrmFiles =
   | ReadonlyMap<string, ArrayBuffer | Uint8Array>;
 
 export interface VrmLoadOptions {
+  /** Experimental local preview only. Keep disabled when publishing or reading shared files. */
+  experimentalVrm0?: boolean;
+  /** A WebGPU host can supply MToonNodeMaterial from @pixiv/three-vrm/nodes. */
+  mtoonMaterialType?: typeof THREE.Material;
   /** The largest file taken. Default 64 MiB. */
   maxFileBytes?: number;
   /** The largest `.vrma` taken. Default 16 MiB. */
@@ -94,8 +99,12 @@ function disposeTemplate(root: THREE.Object3D): void {
   bitmaps.forEach((bitmap) => bitmap.close());
 }
 
-async function loadOne(name: string, bytes: ArrayBuffer): Promise<VRM> {
-  checkVrm(name, bytes);
+async function loadOne(
+  name: string,
+  bytes: ArrayBuffer,
+  { mtoonMaterialType: materialType, experimentalVrm0 }: VrmLoadOptions,
+): Promise<VRM> {
+  checkVrm(name, bytes, experimentalVrm0);
   const failed: string[] = [];
   const manager = new THREE.LoadingManager();
   // Only what is made from the file's own bytes: `checkVrm` has refused any
@@ -107,7 +116,19 @@ async function loadOne(name: string, bytes: ArrayBuffer): Promise<VRM> {
   });
   manager.onError = () => failed.push("a texture that could not be read");
   const loader = new GLTFLoader(manager);
-  loader.register((parser) => new VRMLoaderPlugin(parser));
+  loader.register(
+    (parser) =>
+      new VRMLoaderPlugin(
+        parser,
+        materialType
+          ? {
+              mtoonMaterialPlugin: new MToonMaterialLoaderPlugin(parser, {
+                materialType,
+              }),
+            }
+          : {},
+      ),
+  );
   const gltf = await loader.parseAsync(bytes, "");
   const vrm = gltf.userData.vrm as VRM | undefined;
   // (GLTFLoader goes on without a texture it could not load.)
@@ -117,6 +138,7 @@ async function loadOne(name: string, bytes: ArrayBuffer): Promise<VRM> {
       `VRM "${name}" was not loaded: ${failed[0] ?? "no VRM model was found in it"}`,
     );
   }
+  if (experimentalVrm0) VRMUtils.rotateVRM0(vrm);
   removeColliders(vrm.scene);
   // Marked on the nodes themselves, so every clone has the marks.
   for (const [bone, { node }] of Object.entries(vrm.humanoid.rawHumanBones))
@@ -416,7 +438,7 @@ export async function loadVrmLibrary(
   try {
     for (const [name, data] of entries)
       if (isMotion(name)) motions.set(name, loadVrma(name, copyOf(data)));
-      else templates.set(name, await loadOne(name, copyOf(data)));
+      else templates.set(name, await loadOne(name, copyOf(data), options));
   } catch (error) {
     dispose();
     throw error;

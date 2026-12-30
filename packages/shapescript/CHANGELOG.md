@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.111.0
+
+- [Local character study](docs/portrait-vrm.md) compares a built-in rig with VRM avatars, including a reference overlay and PNG export. WebGPU hosts can pass an MToon material class. VRM 0.x loading requires explicit experimental opt-in.
+
 ## 8.110.0
 
 - [Anime portraits](docs/portrait.md) add optional cheek, jaw, pupil, skin gloss and build controls.
