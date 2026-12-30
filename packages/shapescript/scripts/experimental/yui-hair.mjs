@@ -36,7 +36,9 @@ export function addHair(head) {
       z + fringe * 10 - temple - 3 * falloff((z + 88) / 57, (y - 4) / 69),
     );
   }
+  const locks = [];
   function grid(m, n, point, closed = true) {
+    locks.push({ start: p.length, m, n });
     for (let i = 0; i <= m; i++) {
       const sample = point(i / m);
       for (let j = 0; j < n; j++) {
@@ -46,7 +48,7 @@ export function addHair(head) {
         const { x, y } = pt;
         brightness *=
           0.82 +
-          3.6 *
+          1.8 *
             falloff((x + 5) / 24, (y - 51) / 27) *
             T.MathUtils.smoothstep(pt.z, 45, 70) +
           0.95 * falloff((x + 8) / 66, (y - 81) / 32) +
@@ -119,13 +121,13 @@ export function addHair(head) {
           y = cos(a);
         const pt = center
           .clone()
-          .addScaledVector(side, width * x * h * 1.045)
+          .addScaledVector(side, width * x * h * (near ? 1.13 : 1.045))
           .addScaledVector(up, depth * y * h * 0.69);
         return [
           pt,
           shade *
             tone[j] *
-            (0.73 + 0.39 * y) *
+            (0.64 + 0.56 * y) *
             (0.57 +
               0.51 * sin(PI * t) +
               0.25 * Math.pow(Math.max(0, cos(18 * t + k * 0.5 + 2 * x)), 9)),
@@ -138,12 +140,12 @@ export function addHair(head) {
     for (let j = 0; j < count; j++) {
       const v = ((j + rand()) / count) * 2 - 1;
       const fly = j % 7 === 0;
-      const w = fly ? 0.068 + rand() * 0.07 : 0.13 + rand() * 0.32;
+      const w = fly ? 0.068 + rand() * 0.07 : 0.1 + rand() * 0.19;
       const lift = fly ? 3 + rand() * 6 : rand() * 1.8;
       const phase = rand() * PI * 2;
       const kink = (rand() - 0.5) * (fly ? 9 : 3.4);
       const length = (rand() - 0.4) * (near ? 9 : 10);
-      const light = (0.47 + Math.pow(rand(), 2) * 1.62) * shade;
+      const light = (0.85 + Math.pow(rand(), 2) * 0.78) * shade;
       for (const { t, center, side, up, h, dir } of frames) {
         const tip = t ** 5;
         const x = v + 0.086 * sin(8 * t + phase);
@@ -1099,6 +1101,7 @@ export function addHair(head) {
       falloff((y - 15) / 21, (x + 33) / 25) *
       T.MathUtils.smoothstep(z, 60, 78);
   }
+  const wispStart = p.length;
   // Flyaway strands follow independent guides from the part. Taper
   // both ends so the fine locks cast broken shadows across the brow.
   function wisps(knots, count, radius, spread, tone, profile = false) {
@@ -1120,8 +1123,8 @@ export function addHair(head) {
       const phase = rand() * 2 * PI,
         off = (j / (count - 1) - 0.5) * spread;
       const tipLength = -rand() * 0.07;
-      const width = radius * (0.3 + 0.85 * rand());
-      const shade = tone * (0.45 + rand() ** 2 * 2.5);
+      const width = radius * (0.19 + 0.36 * rand());
+      const shade = tone * (0.79 + rand() ** 2 * 0.78);
       for (const [t, center, normal] of frames) {
         const id = p.length / 3,
           taper = sin(PI * t) ** 0.65;
@@ -1139,7 +1142,7 @@ export function addHair(head) {
             pt.z + (profile ? 0 : drift),
           );
           uv.push(0.5 + s * 0.018, t);
-          const val = shade * (1 + 0.7 * s) * (0.6 + 0.6 * taper);
+          const val = shade * (1 + 0.23 * s) * (0.6 + 0.6 * taper);
           c.push(base.r * val, base.g * val, base.b * val);
         }
         if (t > 0) idx.push(id - 2, id - 1, id, id - 1, id + 1, id);
@@ -1425,7 +1428,7 @@ export function addHair(head) {
         45,
         Math.min(
           255,
-          91 + 91 * n + 4 * sin(a * 37) + 12 * sin(a * 9 + b) + glint * 39,
+          123 + 36 * n + 3 * sin(a * 37) + 14 * sin(a * 9 + b) + glint * 32,
         ),
       );
       const encoded = Math.round(
@@ -1920,12 +1923,19 @@ export function addHair(head) {
     p[i] += veil * (5 * tips - 3);
     p[i + 1] += veil * (-1 - 0.6 * tips);
 
+    // Open a crescent between the broad fringe and the last fine tendrils.
+    const gap =
+      falloff((x + 2) / 30, (y - 42) / 33) * T.MathUtils.smoothstep(z, 68, 87);
+    const free =
+      i >= wispStart ? T.MathUtils.smoothstep(x - 0.48 * (y - 40), -2, 5) : 0;
+    p[i] += gap * (-4 + 5 * free);
+    p[i + 1] += gap * (3 - 5 * free);
     const frontLight =
       T.MathUtils.smoothstep(z, 60, 86) *
       falloff((x + 20) / 54, (y - 67 - x * 0.33) / 15);
     const rootDepth = parting * falloff((x - 15) / 16, 0);
     for (let j = 0; j < 3; j++)
-      c[i + j] *= 1 + 0.56 * frontLight - 0.42 * rootDepth;
+      c[i + j] *= 1 + 0.85 * frontLight - 0.42 * rootDepth;
 
     const shell = T.MathUtils.smoothstep(x, 74, 104);
     p[i] +=
@@ -1981,6 +1991,56 @@ export function addHair(head) {
     p[i] += 4 * outerWave;
     p[i + 1] -= 1.6 * outerWave;
 
+    const loop = falloff((x + 86) / 27, (y + 24) / 39);
+    p[i] += loop * (6 - 14 * T.MathUtils.smoothstep(z, -8, 21));
+    p[i + 1] -= 6 * loop;
+    const arch = falloff((x + 32) / 64, (y - 96 - 0.2 * x) / 30);
+    p[i + 1] -= 2 * arch;
+    p[i] -= 3 * arch;
+    const templeLine =
+      falloff((x - 71) / 21, (y - 6) / 23) * T.MathUtils.smoothstep(z, 0, 25);
+    p[i] += 3 * templeLine;
+    p[i + 1] += 5 * templeLine;
+    // Curl the tips toward the nape and keep the face framing locks separate.
+    const side = Math.sign(x);
+    const under =
+      T.MathUtils.smoothstep(-y, 30, 97) *
+      T.MathUtils.smoothstep(Math.abs(x), 30, 81);
+    p[i] -= side * 7 * under;
+    p[i + 1] -= 7 * under;
+    const fringeLift =
+      T.MathUtils.smoothstep(z, 76, 97) *
+      falloff((x - 0.46 * y + 10) / 25, (y - 45) / 34);
+    p[i] -= 2 * fringeLift;
+    p[i + 1] += 1.2 * fringeLift;
+    const wave = falloff((x + 89) / 22, (y - 5) / 30);
+    p[i] -= 7 * wave;
+    p[i + 1] += 6 * wave;
+    // Preserve the outer silhouette as the bob curves back below the ear.
+    const flare =
+      T.MathUtils.smoothstep(-x, 62, 95) * T.MathUtils.smoothstep(z, -47, 10);
+    const bend = falloff((y + 36) / 34, 0);
+    p[i] += flare * (7 * bend - 12 * falloff((y - 8) / 19, 0));
+    p[i + 1] -= flare * 10 * bend;
+    const tuckTip =
+      T.MathUtils.smoothstep(-y, 42, 80) *
+      T.MathUtils.smoothstep(Math.abs(x), 32, 70);
+    p[i] += 4 * side * tuckTip;
+    const crown = falloff((y - 87) / 31, (x + 48) / 50);
+    p[i] -= 8 * crown;
+    p[i + 1] += 4 * crown;
+    // Deepen the part and let the two sides rise in separate arcs.
+    const sideLock = T.MathUtils.smoothstep(Math.abs(x), 75, 96);
+    // Offset neighboring sheets by depth to avoid a single straight edge.
+    const outerCurl =
+      sideLock * falloff((y + 8) / 54, 0) * Math.sin(z * 0.112 + y * 0.049);
+    p[i] += 3.5 * side * outerCurl;
+    p[i + 1] += 4.5 * outerCurl;
+    const hairline = T.MathUtils.smoothstep(y, 66, 105);
+    const valley = falloff((x - 17) / 7, 0);
+    p[i + 1] += hairline * (3.7 - 7 * valley);
+    const lightBand = falloff((y - 74 - 0.35 * x) / 18, (x + 45) / 57);
+    for (let j = 0; j < 3; j++) c[i + j] *= 0.58 + 1.33 * lightBand;
     // A warm band follows the swept locks, leaving the inner layer darker.
     const surface = T.MathUtils.smoothstep(Math.hypot(x, z), 77, 106);
     const ribbon = surface * falloff((y - 0.42 * z - 19) / 16, (z + 23) / 85);
@@ -1988,6 +2048,76 @@ export function addHair(head) {
     c[i] *= 1.11 + 0.48 * ribbon + 0.32 * edge;
     c[i + 1] *= 1.055 + 0.4 * ribbon + 0.2 * edge;
     c[i + 2] *= 1.02 + 0.32 * ribbon + 0.13 * edge;
+  }
+  // A narrow lock follows the forehead beyond the edge of the fringe.
+  // Separate tips and roots so the skin stays visible through the gaps.
+  wisps(
+    [
+      [19, 97, 62],
+      [17, 76, 87],
+      [12, 55, 98],
+      [4, 35, 101],
+      [-10, 21, 99],
+      [-30, 14, 92],
+    ],
+    7,
+    1.45,
+    1.7,
+    1.13,
+  );
+  wisps(
+    [
+      [-54, 68, 62],
+      [-71, 39, 65],
+      [-95, 13, 63],
+      [-112, 7, 39],
+      [-124, 13, 32],
+    ],
+    4,
+    2.15,
+    3.3,
+    1.35,
+  );
+  wisps(
+    [
+      [55, 63, 56],
+      [70, 32, 51],
+      [97, 14, 40],
+      [111, -11, 20],
+      [103, -36, 24],
+      [94, -44, 28],
+    ],
+    4,
+    1.8,
+    3,
+    1.45,
+  );
+  // Relax bends along the comb direction after all displacements. Avoid
+  // smoothing across the part or across neighboring strands. Pin tips.
+  const previous = new Float32Array(p.length);
+  for (let pass = 0; pass < 3; pass++) {
+    previous.set(p);
+    for (const { start, m, n } of locks) {
+      const stride = n * 3;
+      for (let j = start + stride; j < start + m * stride; j += 3) {
+        const a = Math.abs(previous[j]);
+        const weight = 0.075 + 0.23 * T.MathUtils.smoothstep(a, 46, 83);
+        for (let i = j; i < j + 3; i++) {
+          p[i] +=
+            weight *
+            (previous[i - stride] + previous[i + stride] - 2 * previous[i]);
+        }
+      }
+    }
+  }
+  // Tuck the cap underneath the individual locks at temple height.
+  const cap = locks[0];
+  for (let i = 0; i < 3 * (cap.m + 1) * cap.n; i += 3) {
+    p[i] -=
+      Math.sign(p[i]) *
+      9 *
+      T.MathUtils.smoothstep(Math.abs(p[i]), 57, 86) *
+      falloff((p[i + 1] - 5) / 54, 0);
   }
   const g = new T.BufferGeometry();
   g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
@@ -2002,13 +2132,25 @@ export function addHair(head) {
   );
   g.setIndex(idx);
   g.computeVertexNormals();
+  // Pull sharp highlights on fine locks toward the soft head envelope.
+  const normals = g.attributes.normal;
+  const n = new V(),
+    radial = new V();
+  for (let i = 0; i < normals.count; i++) {
+    n.fromBufferAttribute(normals, i);
+    radial.fromArray(p, i * 3);
+    radial.y = Math.max(0, radial.y - 8);
+    radial.normalize();
+    n.lerp(radial.multiplyScalar(n.dot(radial) < 0 ? -1 : 1), 0.32).normalize();
+    normals.setXYZ(i, n.x, n.y, n.z);
+  }
   const hair = new T.Mesh(
     g,
     new T.MeshStandardMaterial({
       map,
       color: new T.Color(0.3, 0.3, 0.3),
       vertexColors: true,
-      roughness: 0.61,
+      roughness: 0.68,
       side: T.DoubleSide,
     }),
   );
@@ -2022,7 +2164,7 @@ export function addHair(head) {
       roughness: 0.27,
     }),
   );
-  clip.position.set(83.6, 43.9, 42);
+  clip.position.set(81.9, 44.8, 43);
   clip.quaternion.setFromUnitVectors(
     new V(0, 1, 0),
     new V(0.36, 0.215, -1).normalize(),
