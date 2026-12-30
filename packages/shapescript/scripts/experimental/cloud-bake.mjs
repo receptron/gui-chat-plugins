@@ -21,12 +21,14 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
 // WGSL counterpart of cloudField.ts and volumeShaders.ts. Only static
-// density and optical depth are cached. Both cameras advect them at draw time.
-import { Storage3DTexture, UnsignedByteType, RGBAFormat } from "three";
+// fields are advected at draw time. Custom cloud fields bake at their local time.
+import { densityWGSL } from "./wgsl-shade.mjs";
+import { volumeNoise } from "./volume-noise.mjs";
+import { Storage3DTexture, UnsignedByteType, RGBAFormat } from "three/webgpu";
 import { fieldSize } from "../../src/display/cloudField";
 
-const code = `
-struct Settings { span:vec4f, shift:vec4f, optical:vec4f, sun:vec4f }
+const bindings = `
+struct Settings { span:vec4f, shift:vec4f, optical:vec4f, sun:vec4f, params:vec4f }
 @group(0) @binding(0) var<uniform> u:Settings;
 @group(0) @binding(1) var src:texture_3d<f32>;
 @group(0) @binding(2) var linear:sampler;
@@ -34,6 +36,8 @@ struct Settings { span:vec4f, shift:vec4f, optical:vec4f, sun:vec4f }
 @group(0) @binding(4) var cells:texture_3d<f32>;
 @group(0) @binding(5) var tile:sampler;
 
+`;
+const builtin = `
 fn noise3(p:vec3f)->vec4f{return textureSampleLevel(cells,tile,p+u.shift.xyz,0.);}
 fn cell(a:vec4f)->f32{return dot(a.gba,vec3f(.64,.265,.095))-.485;}
 fn shape(p:vec3f)->f32{
@@ -119,9 +123,29 @@ fn density(@builtin(global_invocation_id) id:vec3u){
  let rho=smoothstep(-.018,.181,d)*(1.-smoothstep(edge,.49,wall));
  textureStore(outGrid,id,vec4f(rho));
 }
+`;
+
+const custom = (source) => `
+${volumeNoise}
+${densityWGSL(source)}
+@compute @workgroup_size(4,4,4)
+fn density(@builtin(global_invocation_id) id:vec3u){
+ let dim=textureDimensions(outGrid);
+ if(any(id>=dim)){return;}
+ let x=(vec3f(id)+.5)/vec3f(dim)-.5;
+ let p=x*u.span.xyz-u.shift.xyz*u.optical.w;
+ let value=densityAt(p,p/u.span.xyz+.5,u.span.xyz,u.params,u.optical.w,u.shift.w);
+ let wall=max(abs(x.x),max(abs(x.y),abs(x.z)));
+ let r=select(0.,clamp(value,0.,32.),abs(value)<=3.4028234e38)*(1.-smoothstep(.425,.5,wall))/32.;
+ textureStore(outGrid,id,vec4f(floor(r*255.)/255.,fract(r*255.),0.,1.));
+}
+`;
+
+const transport = `
 fn mass(p:vec3f)->f32{
  if(any(abs(p-.5)>vec3f(.5))){return 0.;}
- return textureSampleLevel(src,linear,p,0.).r;
+ let sampleValue=textureSampleLevel(src,linear,p,0.);
+ return select(sampleValue.r,dot(sampleValue.rg,vec2f(32.,32./255.)),u.sun.w>0.);
 }
 @compute @workgroup_size(4,4,4)
 fn lighting(@builtin(global_invocation_id) id:vec3u){
@@ -142,14 +166,16 @@ fn lighting(@builtin(global_invocation_id) id:vec3u){
 
 export function cloudBaker(renderer, count) {
   const device = renderer.backend.device;
-  const module = device.createShaderModule({ code });
-  const pipeline = (entryPoint) =>
+  const pipeline = (entryPoint, source) =>
     device.createComputePipeline({
       layout: "auto",
-      compute: { module, entryPoint },
+      compute: {
+        module: device.createShaderModule({ code: bindings + source }),
+        entryPoint,
+      },
     });
-  const density = pipeline("density"),
-    lighting = pipeline("lighting");
+  let density;
+  const lighting = pipeline("lighting", transport);
   const linear = device.createSampler({
     minFilter: "linear",
     magFilter: "linear",
@@ -176,54 +202,77 @@ export function cloudBaker(renderer, count) {
       { low: 32, medium: 48, high: 72, cinematic: 96 }[v.quality],
     );
     const buffer = device.createBuffer({
-      size: 64,
+      size: 80,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
-    device.queue.writeBuffer(
-      buffer,
+    const data = new Float32Array([
+      ...(v.glsl
+        ? [...v.size, 0, ...v.wind, v.seed]
+        : [...config.span, config.center, ...offset.toArray(), config.kind]),
+      v.erosion,
+      v.coverage,
+      v.density * (v.glsl ? v.size[1] : 24),
       0,
-      new Float32Array([
-        ...config.span,
-        config.center,
-        ...offset.toArray(),
-        config.kind,
-        v.erosion,
-        v.coverage,
-        24 * v.density,
-        0,
-        ...v.sun.map((f, i) => (f * v.size[1]) / v.size[i]),
-        0,
-      ]),
-    );
-    const encoder = device.createCommandEncoder();
-    function bake(pipe, input, w, h, more = []) {
+      ...v.sun.map((f, i) => (f * v.size[1]) / v.size[i]),
+      v.glsl ? 1 : 0,
+      ...v.params,
+    ]);
+    function prepare(pipe, w, h, inputs) {
       const tex = new Storage3DTexture(w, h, w);
       tex.generateMipmaps = false;
       tex.type = UnsignedByteType;
       tex.format = RGBAFormat;
-      const resources = [{ buffer }, view(input), linear, view(tex), ...more];
       const group = device.createBindGroup({
         layout: pipe.getBindGroupLayout(0),
-        entries: resources.map((resource, binding) => ({ binding, resource })),
+        entries: [
+          { binding: 0, resource: { buffer } },
+          { binding: 3, resource: view(tex) },
+          ...inputs.map((resource, i) => ({
+            binding: [1, 2, 4, 5][i],
+            resource,
+          })),
+        ],
       });
-      const pass = encoder.beginComputePass();
-      pass.setPipeline(pipe);
-      pass.setBindGroup(0, group);
-      pass.dispatchWorkgroups(
-        Math.ceil(w / 4),
-        Math.ceil(h / 4),
-        Math.ceil(w / 4),
-      );
-      pass.end();
-      return tex;
+      return {
+        tex,
+        run(encoder) {
+          const pass = encoder.beginComputePass();
+          pass.setPipeline(pipe);
+          pass.setBindGroup(0, group);
+          pass.dispatchWorkgroups(
+            Math.ceil(w / 4),
+            Math.ceil(h / 4),
+            Math.ceil(w / 4),
+          );
+          pass.end();
+        },
+      };
     }
-    const field = bake(density, form, d, Math.round(d * 0.7), [
-      view(noise),
-      tile,
-    ]);
-    const light = bake(lighting, field, n, Math.ceil(n * 0.75));
-    device.queue.submit([encoder.finish()]);
+    const height = Math.ceil(n * 0.75);
+    const field = v.glsl
+      ? prepare(pipeline("density", custom(v.glsl)), n, height, [])
+      : prepare(
+          (density ??= pipeline("density", builtin)),
+          d,
+          Math.round(d * 0.7),
+          [view(form), linear, view(noise), tile],
+        );
+    const light = prepare(lighting, n, height, [view(field.tex), linear]);
+    let previous;
+    function update(time) {
+      if (time < 0 || time === previous) return;
+      previous = time;
+      data[11] = time;
+      device.queue.writeBuffer(buffer, 0, data);
+      const encoder = device.createCommandEncoder();
+      field.run(encoder);
+      light.run(encoder);
+      device.queue.submit([encoder.finish()]);
+    }
+    const maps = { field: field.tex, light: light.tex };
+    if (v.glsl) return { ...maps, update, dispose: () => buffer.destroy() };
+    update(0);
     buffer.destroy();
-    return { field, light };
+    return maps;
   };
 }
