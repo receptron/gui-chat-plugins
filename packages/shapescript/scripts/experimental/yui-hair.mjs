@@ -7,7 +7,7 @@ export function addHair(head) {
     c = [],
     uv = [],
     idx = [];
-  const base = new T.Color(0x4a2c1c);
+  const base = new T.Color(0x4a2d1d);
   const V = T.Vector3,
     { sin, cos, PI } = Math;
   const falloff = (a, b) => Math.exp(-a * a - b * b);
@@ -19,12 +19,12 @@ export function addHair(head) {
     const temple = falloff((Math.abs(x) - 65) / 20, (y + 3) / 42);
     p.push(
       x +
-        fringe * 7.5 +
+        fringe * 7.7 +
         lift * 4 +
         Math.sign(x) *
           (temple * 7.4 + 5 * falloff((y + 36) / 34, (Math.abs(x) - 93) / 22)),
       y -
-        3 * fringe -
+        5 * fringe -
         10 * T.MathUtils.smoothstep(y, 80, 123) -
         15 *
           T.MathUtils.smoothstep(-y, 32, 96) *
@@ -36,7 +36,7 @@ export function addHair(head) {
       z + fringe * 10 - temple - 3 * falloff((z + 88) / 57, (y - 4) / 69),
     );
   }
-  function grid(m, n, point) {
+  function grid(m, n, point, closed = true) {
     for (let i = 0; i <= m; i++) {
       const sample = point(i / m);
       for (let j = 0; j < n; j++) {
@@ -53,7 +53,7 @@ export function addHair(head) {
           0.35 * falloff((x - 70) / 47, (y - 29) / 35);
         uv.push(j / n, i / m);
         c.push(base.r * brightness, base.g * brightness, base.b * brightness);
-        if (i) {
+        if (i && (closed || j)) {
           const prev = j ? id - 1 : id + n - 1;
           idx.push(prev - n, prev, id, prev - n, id, id - n);
         }
@@ -65,6 +65,8 @@ export function addHair(head) {
     const a = 2 * PI * u;
     const stop =
       0.94 +
+      0.045 * sin(6 * a) +
+      0.038 * cos(11 * a) +
       1.66 * T.MathUtils.smoothstep(0.73 - cos(a) - 0.21 * sin(a), 0, 0.87);
     const b = t * stop;
     const drop = Math.max(0, b - 1.64);
@@ -95,7 +97,7 @@ export function addHair(head) {
     const axis = new V(...normal).normalize();
     const k = rand() * 10;
     const near = normal[2] > 0.4;
-    const steps = near ? 30 : 24;
+    const steps = near ? 30 : 21;
     const frames = Array.from({ length: steps + 1 }, (_, i) => {
       const t = i / steps,
         center = path.getPointAt(t),
@@ -173,23 +175,83 @@ export function addHair(head) {
       }
     }
   }
-  // Tresses against the back, fanning out and turning under at the ends.
-  for (let i = 0; i < 24; i++) {
-    const a = 1.83 + ((2 * PI - 3.51) * i) / 23;
-    const x = sin(a),
+  // Continuous combed mantle. Adjacent waves share vertices all the way
+  // from the offset part to the scalloped nape. Tuck the open edges inside.
+  const mantle = [
+    [14, 110, 0],
+    [53, 102, 5],
+    [86, 65, 0],
+    [101, 15, 2],
+    [98, -23, 11],
+    [84, -55, 10],
+    [66, -79, 0],
+    [60, -88, -6],
+  ];
+  grid(
+    36,
+    128,
+    (t) => {
+      const k = t * (mantle.length - 1),
+        i = Math.min(mantle.length - 2, Math.floor(k)),
+        f = k - i;
+      const [r, y, sweep] = mantle[i].map((v, j) => {
+        const b = mantle[i + 1][j],
+          a = mantle[Math.max(0, i - 1)][j],
+          d = mantle[Math.min(i + 2, mantle.length - 1)][j];
+        return (
+          v +
+          f *
+            (0.5 * (b - a) +
+              f *
+                (a -
+                  2.5 * v +
+                  2 * b -
+                  0.5 * d +
+                  f * (1.5 * (v - b) + 0.5 * (d - a))))
+        );
+      });
+      return (u) => {
+        const a = 1.54 + 3.21 * u;
+        const wave = 26 * a + 2 * sin(6 * a) + 1.8 * sin(t * 5 + a);
+        const edge = T.MathUtils.smoothstep(Math.min(u, 1 - u), 0, 0.095);
+        const radius =
+          r * (0.68 + 0.32 * edge) + t * (2.5 * cos(wave) + 4 * sin(8 * a));
+        const tail =
+          t ** 6 * (4 * cos(wave) + 1.5 * sin(49 * a) + 4 * sin(9 * a));
+        return [
+          new V(
+            12 * (1 - t) ** 4 + radius * sin(a) + sweep * cos(a),
+            y + tail,
+            radius * cos(a) - 12 - sweep * sin(a),
+          ),
+          0.92 + 0.15 * cos(wave) + 0.09 * cos(2 * wave),
+        ];
+      };
+    },
+    false,
+  );
+  // A few free locks follow the surface and turn out near the ears.
+  for (let i = 0; i < 12; i++) {
+    const a = 1.68 + ((2 * PI - 3.36) * i) / 11,
+      x = sin(a),
       z = cos(a);
     const at = (r, y, w = 0) => [x * r + z * w, y, z * r - 12 - x * w];
-    const pts = [
-      [12, 102, -27],
-      at(57, 101 + 4 * cos(i * 2), 5),
-      at(88 + 5 * cos(i * 5), 58 + 8 * sin(i * 4), -4),
-      at(98 + 6 * sin(i), 4 + 7 * cos(i * 4), 8 * cos(i * 0.5)),
-      at(89 + 7 * sin(i), -35 + 6 * cos(i * 3), 6),
-      at(72 + 8 * cos(i * 4), -66, -12 * cos(i * 0.5)),
-      at(57 + 10 * sin(i * 7), -86 + 10 * sin(i * 3.5), -8),
-      at(64 + 13 * sin(i * 7), -91 + 12 * sin(i * 3.5), -12),
-    ];
-    lock(pts, 20, 11, [x, 0.26, z], 0.8 + 0.22 * cos(i * 3));
+    lock(
+      [
+        [12, 106, -24],
+        at(57, 101, 6),
+        at(89, 63, 0),
+        at(101, 8, 6),
+        at(99, -22, 9),
+        at(87, -54, 10),
+        at(70, -78, 0),
+        at(69 + 7 * sin(i * 7), -89 + 6 * sin(i * 3.5), -10),
+      ],
+      16,
+      5,
+      [x, 0.26, z],
+      0.96 + 0.15 * cos(i * 3),
+    );
   }
   // Locks starting at the offset part. Comb the far side behind the ear.
   lock(
@@ -359,7 +421,7 @@ export function addHair(head) {
       [21, 88, 64],
       [34, 60, 84],
       [70, 14, 64],
-      [65, -24, 10],
+      [63, -12, 23],
     ],
     3,
     2,
@@ -537,7 +599,7 @@ export function addHair(head) {
       0.0055 * (x + 7) ** 2 -
       0.004 * (z + 2) ** 2 -
       7 * Math.exp(-(((x - 15) / 10) ** 2));
-    const k = T.MathUtils.smoothstep(y, 76, 113) * 0.69;
+    const k = T.MathUtils.smoothstep(y, 76, 113) * 0.83;
     p[i + 1] = y + k * (crown - y);
     p[i] *= 1 - 0.114 * T.MathUtils.smoothstep(y, 0, 85);
     p[i + 1] -=
@@ -548,6 +610,13 @@ export function addHair(head) {
       T.MathUtils.smoothstep(z, 62, 80) *
       T.MathUtils.smoothstep(-x, 8, 26) *
       T.MathUtils.smoothstep(55 - y, 2, 40);
+    // Round the temple into the loose curl behind the ear.
+    const sweep =
+      falloff((y - 5) / 34, (z + 54) / 37) *
+      T.MathUtils.smoothstep(Math.abs(x), 56, 84);
+    p[i] -= Math.sign(x) * sweep * 9;
+    p[i + 1] += sweep * (8 + 6 * sin(z * 0.08));
+    p[i + 2] += sweep * 6;
     const ends = T.MathUtils.smoothstep(-y, 25, 95);
     p[i] *=
       1 -
@@ -560,14 +629,17 @@ export function addHair(head) {
         T.MathUtils.smoothstep(-z, 12, 52) *
         T.MathUtils.smoothstep(y, -56, 0);
     p[i] += ends * (2.5 * sin(x * 0.21 + z * 0.17) - x * 0.055);
-    p[i + 1] += ends * (3 * sin(z * 0.16 + x * 0.09) - 3);
+    p[i + 1] +=
+      ends * (2 * sin(z * 0.16 + x * 0.09) + 1 + Math.max(0, -y - 84) * 0.29);
+    p[i + 2] +=
+      ends * (8 * sin(x * 0.06) + 5) * T.MathUtils.smoothstep(-z, 25, 85);
   }
   // Fine independent tufts break the silhouette. Keep the guide curves in
   // portrait coordinates so the outer wisps can be tuned against the sheet.
   function tuft(knots, count, width, light) {
     const path = new T.CatmullRomCurve3(knots.map((k) => new V(...k)));
-    const frames = Array.from({ length: 35 }, (_, i) => {
-      const t = i / 34,
+    const frames = Array.from({ length: 27 }, (_, i) => {
+      const t = i / 26,
         center = path.getPointAt(t),
         dir = path.getTangentAt(t);
       const side = new V(dir.y, -dir.x, 0).normalize();
@@ -580,6 +652,7 @@ export function addHair(head) {
       const brightness = (0.38 + rand() ** 2 * 3.6) * light;
       const wander = (rand() - 0.5) * 17,
         tail = (rand() - 0.4) * 25;
+      const glintCenter = 0.3 + 0.21 * sin(phase);
       const radius = 0.071 + rand() ** 1.8 * 0.34;
       for (const { t, center, side, dir } of frames) {
         const h = sin(PI * t) ** 0.47;
@@ -593,7 +666,10 @@ export function addHair(head) {
             .addScaledVector(dir, tail * t ** 4);
           p.push(pt.x, pt.y, pt.z + h * lift);
           uv.push(0.45 + 0.02 * s, t);
-          const value = brightness * (0.75 + 0.25 * cos(15 * t + phase));
+          // A secondary, narrower streak follows each ribbon.
+          const filament = falloff((t - glintCenter) / 0.063, spread * 0.86);
+          const value =
+            brightness * (0.68 + 0.21 * cos(15 * t + phase) + 1.9 * filament);
           c.push(base.r * value, base.g * value, base.b * value);
         }
         if (t > 0) idx.push(id - 2, id - 1, id, id - 1, id + 1, id);
@@ -894,6 +970,108 @@ export function addHair(head) {
       );
     }
   }
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 4; i++)
+      tuft(
+        [
+          [s * 80, -21, -23 - 8 * i],
+          [s * (79 - i * 3), -54, -31 - 9 * i],
+          [s * (67 - i * 4), -81, -14 - 10 * i],
+          [s * (56 - i * 3), -93, 1 - 10 * i],
+        ],
+        8,
+        6,
+        0.84,
+      );
+    tuft(
+      [
+        [s * 76, 60, 40],
+        [s * 88, 19, 2],
+        [s * 96, 0, -31],
+        [s * 101, -32, -62],
+        [s * 77, -62, -49],
+      ],
+      12,
+      8,
+      1.23,
+    );
+  }
+  tuft(
+    [
+      [16, 91, 67],
+      [17, 74, 82],
+      [10, 49, 86],
+      [-3, 32, 89],
+      [-25, 24, 79],
+    ],
+    12,
+    4,
+    1.28,
+  );
+  tuft(
+    [
+      [8, 94, 66],
+      [12, 74, 79],
+      [1, 41, 86],
+      [-14, 32, 89],
+      [-36, 27, 80],
+    ],
+    10,
+    3,
+    1.45,
+  );
+  for (const sign of [-1, 1]) {
+    tuft(
+      [
+        [sign * 64, 60, 52],
+        [sign * 87, 22, 8],
+        [sign * 95, 12, -28],
+        [sign * 92, -4, -70],
+        [sign * 75, -27, -94],
+      ],
+      14,
+      8,
+      1.58,
+    );
+    tuft(
+      [
+        [sign * 81, -19, -47],
+        [sign * 85, -49, -27],
+        [sign * 71, -77, -12],
+        [sign * 58, -85, 6],
+      ],
+      14,
+      5,
+      1.48,
+    );
+  }
+  // Sweep the lower bob forward. Curve the silhouette over the ear,
+  // including the fine ribbons that stand away from the main locks.
+  for (let i = 0; i < p.length; i += 3) {
+    const x = p[i],
+      y = p[i + 1],
+      z = p[i + 2];
+    // Pull the front hairline into the off-centre part.
+    const split =
+      falloff((x - 12) / 14, (y - 70) / 19) * T.MathUtils.smoothstep(z, 43, 71);
+    p[i] -= split * 3.5;
+    p[i + 1] -= split * 6.3;
+    p[i + 2] += split * 4;
+    const rear = T.MathUtils.smoothstep(-z, 15, 95);
+    const tip = T.MathUtils.smoothstep(-y, 32, 91);
+    const part = falloff((x - 12) / 28, (y - 101) / 31);
+    const curl =
+      falloff((z + 48) / 46, (y + 20) / 48) *
+      T.MathUtils.smoothstep(Math.abs(x), 56, 92);
+    p[i] += Math.sign(x) * tip * 5;
+    p[i + 1] += part * 6 + curl * (11 * sin(z * 0.056 + 1) + 4) - tip * 3;
+    p[i + 2] += rear * (8 + tip * 6) - curl * 6;
+    const nape =
+      T.MathUtils.smoothstep(-y, 54, 100) * T.MathUtils.smoothstep(-z, 0, 48);
+    p[i + 1] += nape * (-1 + Math.max(0, -y - 85) * 0.35);
+    p[i + 2] += nape * 5;
+    p[i] += nape * 6 * Math.sign(x);
+  }
   // Fine, brushed highlights follow each lock. Use a small, periodic strip
   // with mipmaps to avoid resolving individual fibres at a distance.
   const pixels = new Uint8Array(256 * 64 * 4);
@@ -947,7 +1125,7 @@ export function addHair(head) {
       map,
       color: new T.Color(0.3, 0.3, 0.3),
       vertexColors: true,
-      roughness: 0.49,
+      roughness: 0.51,
       side: T.DoubleSide,
     }),
   );

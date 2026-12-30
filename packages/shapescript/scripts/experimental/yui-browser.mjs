@@ -51,8 +51,15 @@ async function start() {
       });
       scene.background = new T.Color(0x777777);
     }
-    head.rotation.y = 0.05;
-    pose({});
+    const pitch = T.MathUtils.clamp(Number(query.get("pitch")) || 0, -45, 45);
+    head.rotation.set(T.MathUtils.degToRad(pitch), 0.05, 0);
+    pose(
+      query.has("closed")
+        ? { blink: 1 }
+        : query.has("smiling")
+          ? { blink: 1, smile: 1, open: 0.85 }
+          : {},
+    );
     return still(
       renderer,
       scene,

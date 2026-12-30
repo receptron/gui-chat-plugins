@@ -59,3 +59,11 @@
 [法線画像から形を作る実験](https://x.com/gamemangaanime/status/2135703201211146331)を参考に、ChatGPTの画像生成でYuiの正面法線を推定した。目と口の位置が原画からずれたため、Yui専用の対応付けを行う。`node scripts/experimental/yui-sample.mjs Normals.png` で手元の1196×1315の法線画像から左右平均した勾配を再抽出できる。通常のビルドには同梱の数値だけを使う。手作業の曲面との勾配差をスクリーン付きポアソン方程式で積分し、顔とその上のパーツの頂点に反映。鼻の中央は横顔を優先して弱めた。
 
 比較は生成HTMLの `?still=0&samples=96` に `&sculptOnly` を付けると補正だけを切れる。原画の正面290×319枠、顔中央の矩形 [96,199) × [94,201) でRGB平均絶対差は第81稿14.4、手直し後13.0、補正込み12.7。鼻の領域で10.8から10.3。目と唇の83点は局所色の縦方向の照合で77点が同じ行、6点が1画素差。横顔26行の平均ずれは0.92から0.96画素に微増。次に横から見た目尻と後頭部の髪束を見直す。
+
+### 第100稿　眼窩と髪の立体を多方向から検証
+
+[DollKit の眼窩とまぶた](https://github.com/king78122/dollkit/blob/main/skills/dollkit/references/face.md)を参考に、顔グリッドの左右に開口を設けた。眉と頬からまぶたまでを動く曲面でつなぎ、内壁の奥には輪郭に沿ったドームを置く。閉眼時にドームも閉じるため、視線とまばたきはこのモデル専用の近似。後頭部は連続した曲面に沿って毛束を配置。[Pure-Code Animation の虹彩](https://github.com/vastxie/pure-code-animation/blob/main/astra-6.3/src/face.h)と[髪の反射](https://github.com/vastxie/pure-code-animation/blob/main/astra-6.3/src/hair.h)に着想を得て、虹彩の暗い縁、下部の明るい帯、小さな反射を独立に調整し、毛流れに沿った細い明部を追加。光の帯は頂点色による表現。
+
+`node scripts/experimental/yui.mjs Yui.html` に続き `node scripts/experimental/yui-review.mjs Yui.html 32` で上下、閉眼、笑顔、白い素体、反対側、後頭部を同じフォルダの Angles.html に出力する。顔の穴や髪の隙間、顎と首の接続を確認する。
+
+96サンプルで正面の局所照合は83点中76点が同じ行、7点は1画素差。横顔26行は平均0.96から0.92画素、最大3画素。顔中央のRGB平均絶対差は12.7から13.0に増加。眉と前髪の間、下まぶたの影、襟足の硬さを引き続き調整する。GLBは11,727,332バイト、369,056三角形。Mulmo3D CLIでcheck、WebGPUとWebGLの静止画出力を確認。
