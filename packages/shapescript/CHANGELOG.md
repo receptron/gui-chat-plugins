@@ -2,7 +2,7 @@
 
 ## 8.106.1
 
-WebGPU keeps the original geometry for scenes using WebGL impostors. This lets the View switch renderers and can increase the cost of drawing distant objects.
+WebGPU keeps the original geometry for scenes using WebGL impostors. The View can switch renderers without losing those objects, though distant geometry may cost more to draw. WebGPU batches repeated surfaces that translate together and computes sunlight through animated custom clouds, restoring light and shadow in dense plumes.
 
 ## 8.106.0
 
