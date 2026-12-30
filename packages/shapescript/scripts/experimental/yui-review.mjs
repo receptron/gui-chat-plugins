@@ -1,4 +1,4 @@
-// node scripts/experimental/yui-review.mjs /path/to/Yui.html [samples] [eyes|expressions|matrix]
+// node scripts/experimental/yui-review.mjs /path/to/Yui.html [samples] [eyes|expressions|matrix|profile]
 import { writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import puppeteer from "puppeteer";
@@ -9,9 +9,17 @@ if (!Number.isInteger(samples) || samples < 1 || samples > 96)
   throw new RangeError("Expected 1–96 samples");
 const eyes = process.argv[4] === "eyes";
 const expressions = process.argv[4] === "expressions";
-const matrix = process.argv[4] === "matrix";
+const profile = process.argv[4] === "profile";
+const matrix = profile || process.argv[4] === "matrix";
+// Account for the neutral rig's 0.05-radian yaw when framing true side views.
+const yawOffset = (0.05 * 180) / Math.PI;
+const angles = profile
+  ? [32, 60, 90 + yawOffset, -90 + yawOffset]
+  : [0, 42, -42, -76];
 const prefix = matrix
-  ? "matrix"
+  ? profile
+    ? "profile"
+    : "matrix"
   : expressions
     ? "expression"
     : eyes
@@ -24,8 +32,8 @@ const poses = matrix
       ["ウインク", "wink"],
       ["驚き", "curious"],
     ].flatMap(([label, key]) =>
-      [0, 42, -42, -76].map((yaw) => [
-        label + " " + yaw + "°",
+      angles.map((yaw) => [
+        label + " " + Math.round(yaw) + "°",
         yaw + "&locked&study=" + key,
       ]),
     )
@@ -95,7 +103,9 @@ try {
   writeFileSync(
     new URL(
       matrix
-        ? "Matrix.html"
+        ? profile
+          ? "Profiles.html"
+          : "Matrix.html"
         : expressions
           ? "Expressions.html"
           : eyes
@@ -105,7 +115,7 @@ try {
     ),
     `<!doctype html><html lang=ja><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Yui ｜ 立体の確認</title>
 <style>body{margin:2vw auto;padding:0 3vw;max-width:1420px;background:#292320;color:#f7ebda;font:15px system-ui}h1{font:italic 30px Georgia}main{display:grid;grid-template-columns:repeat(${expressions ? 3 : eyes ? 2 : 4},1fr);gap:1vw}img{display:block;width:100%;border-radius:6px;margin-bottom:.4em}a{color:#f7dcac}figure{margin:0}@media(max-width:750px){main{grid-template-columns:1fr 1fr}}</style>
-<h1>Yui / ${matrix ? "Angle × expression" : expressions ? "Expression" : eyes ? "Eye" : "Form"} study</h1><p><a href="${url.pathname.split("/").pop()}${matrix ? "?locked" : eyes ? "?eyes" : ""}">3Dで見る</a>  画像を選ぶと原寸で開きます。</p><main>${cards}</main></html>`,
+<h1>Yui / ${profile ? "Profile" : matrix ? "Angle × expression" : expressions ? "Expression" : eyes ? "Eye" : "Form"} study</h1><p><a href="${url.pathname.split("/").pop()}${matrix ? "?locked" : eyes ? "?eyes" : ""}">3Dで見る</a>  画像を選ぶと原寸で開きます。</p><main>${cards}</main></html>`,
   );
 } finally {
   await browser.close();

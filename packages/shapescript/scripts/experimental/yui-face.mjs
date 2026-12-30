@@ -6,11 +6,11 @@ const bell = (x, y = 0) => exp(-x * x - y * y);
 const color = (c) => new T.Color(c);
 // y, half width, front plane, rear depth in portrait units.
 const rings = [
-  [-97.9, 0.12, 71, -70.8],
-  [-97, 9.4, 78, -55],
-  [-94, 18.4, 83, -35],
-  [-89, 27.3, 85, -25],
-  [-83, 35.7, 85.8, -7],
+  [-97.9, 0.12, 66, -65.8],
+  [-97, 9.4, 79, -45],
+  [-94, 18.4, 84, -28],
+  [-89, 27.3, 86, -16],
+  [-83, 35.7, 86.8, -5],
   [-77, 41.2, 86, 6],
   [-68, 48.8, 87.4, 24],
   [-56, 54.6, 89, 43],
@@ -32,11 +32,15 @@ function section(y) {
     c = rings[i + 1],
     d = rings[min(i + 2, rings.length - 1)];
   const t = (y - b[0]) / (c[0] - b[0]);
+  // Scale each tangent by its actual ring spacing to avoid shading bands at the jaw.
   return b.map(
     (v, k) =>
       v +
       (c[k] - v) * t * t * (3 - 2 * t) +
-      0.5 * t * (1 - t) * ((c[k] - a[k]) * (1 - t) - (d[k] - v) * t),
+      t *
+        (1 - t) *
+        (((c[k] - a[k]) * (1 - t) * (c[0] - b[0])) / (c[0] - a[0]) -
+          ((d[k] - v) * t * (c[0] - b[0])) / (d[0] - b[0])),
   );
 }
 function sculpt(x, y) {
@@ -101,6 +105,25 @@ function gain(x, y, z, channel) {
   const fade = T.MathUtils.smoothstep(Math.min(u, v, 28 - u, 30 - v), 0, 3);
   return exp(0.0108 * value * fade);
 }
+// The reference camera has 0.05 radians of yaw. Recede along that
+// viewing axis, preserving frontal registration across skin and lip patches.
+// The commissures wrap farther around the dental arch than the lip centre.
+function profileDepth(x, y, z) {
+  if (y >= -2 || z <= -8) return 0;
+  const envelope =
+    T.MathUtils.smoothstep(z, -8, 52) * T.MathUtils.smoothstep(-y, 2, 4);
+  const midface =
+    5 * T.MathUtils.smoothstep(-y, 3, 34) +
+    3 * T.MathUtils.smoothstep(-y, 26, 53);
+  const chin =
+    2 * T.MathUtils.smoothstep(-y, 59, 86) +
+    0.48 * bell(x / 16, (y + 75) / 5.5);
+  const nose = 2.55 * bell(x / 10, (y + 32) / 11);
+  const mouth =
+    0.85 * bell(x / 16, (y + 55) / 7) +
+    4.7 * bell((abs(x) - 22) / 14, (y + 58) / 15);
+  return 1.15 * envelope * (midface + chin + nose + mouth);
+}
 function grid(parent, nu, nv, material, fn, dynamic = false, omit, deform) {
   const geo = new T.BufferGeometry(),
     idx = [];
@@ -149,8 +172,10 @@ function grid(parent, nu, nv, material, fn, dynamic = false, omit, deform) {
           T.MathUtils.smoothstep(-y, 22, 73) *
           T.MathUtils.smoothstep(abs(x), 14, 42);
         const lateral = x + jaw * (2.8 - 1.55 * Math.sign(x));
-        if (deform) deform(pos, k, lateral, y, z);
-        else pos.setXYZ(k, lateral, y, z);
+        const shift = profileDepth(x, y, z);
+        const px = lateral + shift * Math.tan(0.05);
+        if (deform) deform(pos, k, px, y, z - shift);
+        else pos.setXYZ(k, px, y, z - shift);
         uv?.setXY(k, 0.5 + x / 160, 0.5 + y / 210);
         if (gains) {
           const i = k * 3;
@@ -260,11 +285,11 @@ const lids = [
 const lips = [
   [-21.5, -59.67, -59.67, -59.67],
   [-18, -59.16, -60.34, -62.94],
-  [-14, -57.93, -61, -65.21],
+  [-14, -57.55, -61, -65.21],
   [-10, -56.2, -61.23, -68.0],
-  [-5, -53.89, -61.28, -69.48],
-  [0, -54.7, -61, -71.1],
-  [5, -54.2, -60.97, -69.65],
+  [-5, -53.89, -61.28, -70.15],
+  [0, -54.7, -61, -71.65],
+  [5, -54.2, -60.97, -70.22],
   [10, -54.9, -59.75, -68.02],
   [15, -56.52, -59.0, -63.71],
   [19, -57.02, -57.8, -59.54],
@@ -303,7 +328,7 @@ export function addFace(head, eyes = null) {
             bell((a - 27) / 15, (y + 8.22) / 2.68) +
           0.56 * corner +
           0.27 * squeeze * crease +
-          0.27 * bell(x / 15, (y + 67) / 5) +
+          0.13 * bell(x / 15, (y + 67) / 5) +
           0.19 * bell(x / 11, (y + 40) / 3.4),
       );
     const shade =
@@ -314,10 +339,10 @@ export function addFace(head, eyes = null) {
       0.13 * squeeze * crease -
       0.045 * bell((a - 58) / 10, (y - 1) / 56) -
       0.05 * bell(x / 18, (y + 43) / 5) -
-      0.15 * bell(x / 18, (y + 73) / 5) -
+      0.025 * bell(x / 18, (y + 73) / 5) -
       0.13 * bell(x / 19, (y + 93) / 7) -
       0.41 * bell((a - 12.4) / 1.9, (y + 37) / 4.2) +
-      0.82 * bell((x - 3) / 3, (y + 33) / 2.2) -
+      0.53 * bell((x - 3) / 3, (y + 33) / 2.2) -
       0.16 * bell((x + 9) / 9, (y + 22) / 28) +
       0.38 * bell(x / 5, (y + 25) / 16) +
       0.26 * bell((x + 6) / 6, (y + 34) / 5) +
@@ -436,7 +461,7 @@ export function addFace(head, eyes = null) {
         z = (f - r) / 2 + ((f + r) / 2) * cos(t);
       // Lift the mandibular angle behind the chin while retaining the frontal outline.
       const lift =
-        14 *
+        7 *
         T.MathUtils.smoothstep(-y, 46, 96) *
         T.MathUtils.smoothstep(75 - z, 0, 86);
       rest[id] =
@@ -476,9 +501,10 @@ export function addFace(head, eyes = null) {
         d = v * (1 + 0.14 * h);
       const rim = bell((v - 0.79) / 0.16),
         inner = bell((v - 0.48) / 0.11);
-      const x = 65 + 5.8 * w * d + 4 * h * d + 5.6 * rim + 2.5 * inner;
+      const x =
+        63 - 3.4 * w * d + 2 * h * d + 8.1 * rim + 4.5 * inner - 4 * v ** 8;
       const y = -18 + 21 * h * d;
-      const z = -4 + 17 * w * d + 6 * rim + 3 * inner - 3 * h * d;
+      const z = -1 + 16 * w * d - 5 * h * d + 1.7 * inner;
       const c = skin
         .clone()
         .lerp(
@@ -487,11 +513,11 @@ export function addFace(head, eyes = null) {
         );
       return [s * x, y, z, c];
     });
-    oval(s * 62, -19, -11, 8, 20, 9, 0xa45940);
-    oval(s * 67, -23, 0, 3, 5, 4, 0xd48d66);
-    oval(s * 65, -35, -6, 7.6, 8.6, 7, skin);
-    oval(s * 66, -40, 6, 2.7, 2.8, 2.8, 0xdda64b);
-    oval(s * 67, -39, 8.1, 1, 1, 1, 0xfff3d1);
+    oval(s * 59, -19, -6, 5, 18, 10, 0xa45940);
+    oval(s * 65, -23, 9, 2.6, 4, 3, 0xd48d66);
+    oval(s * 64, -35, 5, 6.5, 8.2, 8.2, skin);
+    oval(s * 68.8, -38, 10.4, 3, 3, 3, 0xe5ae59);
+    oval(s * 70.3, -37, 12.5, 1, 1, 1, 0xfff3d1);
     // Taper the nostril shadow into the alar fold along the nose surface.
     patch(head, 20, 10, {}, (u, v) => {
       const t = 2 * u - 1,
@@ -599,11 +625,11 @@ export function addFace(head, eyes = null) {
         );
         iris.lerp(color(0x150703), T.MathUtils.smoothstep(r, 5.63, 6.48));
         iris.lerp(
-          color(0x030101),
+          color(0x0f0402),
           T.MathUtils.smoothstep(3.7 - pupil, 0, 0.89),
         );
         if (eyes && r < 7.81) {
-          const pigment = eyes.iris(dx * s, dy).multiplyScalar(0.63);
+          const pigment = eyes.iris(dx * s, dy).multiplyScalar(0.69);
           iris.lerp(pigment, 0.5 * (1 - T.MathUtils.smoothstep(r, 5.8, 7.16)));
         }
         c.lerp(iris, T.MathUtils.smoothstep(7.81 - r, 0, 0.75));
@@ -616,7 +642,7 @@ export function addFace(head, eyes = null) {
         // The lid occludes the sclera. Keep the two studio reflections
         // on the corneal surface, independent of the iris pigment.
         const lid = bell((v - 1) / 0.26) + 0.33 * bell(v / 0.16);
-        c.multiplyScalar(1 - 0.48 * lid);
+        c.multiplyScalar(1 - 0.42 * lid);
         // The studio reflection lies on a convex cap. The reflected ray
         // points at the source when its normal bisects light and view.
         // Evaluate it in head coordinates, independently of iris rotation.
@@ -633,7 +659,7 @@ export function addFace(head, eyes = null) {
           : s < 0
             ? 1.89
             : 1.87;
-        const glint = bell((shineX - keyX) / 0.64, (shineY - keyY) / 0.56);
+        const glint = bell((shineX - keyX) / 0.54, (shineY - keyY) / 0.5);
         const reflectedStrip = bell(
           (shineX - keyX + 1.18) / 1.85,
           (shineY - keyY - 0.1) / 0.29,
@@ -656,8 +682,8 @@ export function addFace(head, eyes = null) {
           color(0xfff9ec).multiplyScalar(
             visibility *
               ((eyes ? 2.95 : 2.4) * glint +
-                0.13 * reflectedStrip +
-                (s < 0 ? 0.07 : 0.69) * windowEdge +
+                0.2 * reflectedStrip +
+                (s < 0 ? 0.14 : 0.7) * windowEdge +
                 0.017 * rim +
                 0.11 *
                   bell(
@@ -741,7 +767,7 @@ export function addFace(head, eyes = null) {
               front(x, y) +
               (top ? 0.94 : 0.12) +
               sin(v * PI) * (top ? 0.21 : 0.038),
-            top ? ink.clone().lerp(shadow, 0.37 * v ** 3) : color(0xb9735c),
+            top ? ink.clone().lerp(shadow, 0.46 * v ** 3) : color(0xb9735c),
           ];
         },
         { userData: { eye: true } },
@@ -892,13 +918,13 @@ export function addFace(head, eyes = null) {
           (1.1 - 2.2 * u) * smile +
           (s < 0 ? 1 : -1) * smile * (1 - open) * (1 - wink) * 2.6 * (1 - u) +
           s * 0.55 +
-          (v - 0.5) * 8.32 * (1 - u ** 2.75) * (0.54 + 0.46 * min(1, u * 11));
+          (v - 0.5) * 7.85 * (1 - u ** 2.75) * (0.54 + 0.46 * min(1, u * 11));
       const c = color(0x462619).lerp(
         skin,
         0.012 +
           0.53 * (2 * v - 1) ** 4 +
-          0.022 * cos(u * 184 - v * 7 + sin(u * 51)) +
-          0.38 * bell(u / 0.145),
+          0.027 * cos(u * 184 - v * 7 + sin(u * 51)) +
+          0.29 * bell(u / 0.145),
       );
       return [x, y, front(x, y) + 0.54, c];
     });
@@ -1007,8 +1033,8 @@ export function addFace(head, eyes = null) {
           .lerp(
             color(0xffe5ca),
             s < 0
-              ? 0.51 * bell((x - 6.6) / 1.2, (v - 0.31) / 0.11) +
-                  0.27 * bell((x - 3.5) / 1.1, (v - 0.3) / 0.12)
+              ? 0.5 * bell((x - 6.6) / 1.18, (v - 0.31) / 0.11) +
+                  0.32 * bell((x - 3.5) / 1.1, (v - 0.3) / 0.12)
               : 0,
           ),
       ];

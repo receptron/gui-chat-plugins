@@ -1841,6 +1841,22 @@ export function addHair(head) {
     6,
     0.82,
   );
+  // Lift the crown and let the fringe sweep lower toward the part.
+  for (let i = 0; i < p.length; i += 3) {
+    const x = p[i],
+      y = p[i + 1],
+      z = p[i + 2];
+    const fringe =
+      T.MathUtils.smoothstep(z, 60, 91) *
+      Math.exp(-(((x + 5) / 24) ** 2 + ((y - 37) / 24) ** 2));
+    p[i + 1] += 1.8 * T.MathUtils.smoothstep(y, 60, 114) - 5 * fringe;
+    p[i] += 3.6 * fringe;
+    const tuck =
+      Math.exp(-(((x - 64) / 10) ** 2 + ((y + 14) / 21) ** 2)) *
+      T.MathUtils.smoothstep(z, 0, 35);
+    p[i] += 4 * tuck;
+    p[i + 2] -= 10 * tuck;
+  }
   const g = new T.BufferGeometry();
   g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
   g.setAttribute("position", new T.Float32BufferAttribute(p, 3));
@@ -1874,17 +1890,17 @@ export function addHair(head) {
       roughness: 0.27,
     }),
   );
-  clip.position.set(73, 41, 71);
+  clip.position.set(86, 41, 57);
   clip.quaternion.setFromUnitVectors(
     new V(0, 1, 0),
-    new V(0.46, 0.32, -1).normalize(),
+    new V(0.42, 0.24, -1).normalize(),
   );
   const pin = clip.geometry.attributes.position;
   for (let i = 0; i < pin.count; i++) {
     const x = pin.getX(i),
       y = pin.getY(i);
     pin.setZ(i, pin.getZ(i) * 0.52);
-    pin.setX(i, x * (1 + 0.0008 * y * y) + 3 - 0.009 * y * y);
+    pin.setX(i, x * (1 + 0.0008 * y * y) + 7 - 0.017 * y * y);
   }
   clip.geometry.computeVertexNormals();
   head.add(clip);
