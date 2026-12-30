@@ -176,18 +176,23 @@ for (const file of files) {
   try {
     const script = readFileSync(file, "utf8");
     at = performance.now();
-    const built = stage.buildModel(script);
+    const built = stage.buildModel(script, {
+      localCrowd: process.env.MULMO3D_LOCAL_CROWD === "1",
+    });
     result.build = performance.now() - at;
 
     at = performance.now();
     device = await deviceOf(await findAdapter());
     opened = await stage.openStage({
       built,
+      populationCompute: process.env.POPULATION_COMPUTE !== "0",
       windShelter: process.env.WIND_SHELTER === "1",
       width: WIDTH,
       height: HEIGHT,
       device,
     });
+    if (opened.population)
+      log("Population compute " + JSON.stringify(opened.population));
     result.init = performance.now() - at;
 
     const save = (pixels, suffix) => {
@@ -225,6 +230,7 @@ for (const file of files) {
     result.duration = opened.duration;
     result.shadows = opened.shadows();
     result.gaps = opened.gaps();
+    result.population = opened.population;
     result.particles = opened.particles;
     result.engine = built.warnings;
 

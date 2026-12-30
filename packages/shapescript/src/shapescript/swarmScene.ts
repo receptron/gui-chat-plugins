@@ -11,6 +11,8 @@ import type { SwarmViewSpec } from "./swarmView";
 export const MAX_SWARMS = 4;
 export const MAX_SWARM_COUNT = 500;
 export const MAX_SWARM_SECONDS = 20;
+export const LOCAL_SWARM_COUNT = 10_000;
+export const MAX_MEMBER_SECONDS = MAX_SWARM_COUNT * MAX_SWARM_SECONDS;
 /** The widest a side of a `spawn` box is, the farthest one sees (m), and the
  *  most a `separation`, an `alignment` or a `cohesion` weighs. */
 export const MAX_SWARM_SPAWN = 1000;

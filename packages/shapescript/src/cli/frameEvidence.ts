@@ -65,3 +65,68 @@ export function frameEvidence() {
     };
   };
 }
+
+// Suggest checks, never rewrite the scene. Names can repeat, so preserve IDs.
+// Container groups don't own their named children's pixels.
+export function suggestChecks(
+  frame: Inspection,
+  repeat?: { identicalPng: boolean },
+) {
+  const checks: {
+    code: string;
+    objectId?: number;
+    frontId?: number;
+    advice: string;
+  }[] = [];
+  if (repeat?.identicalPng === false)
+    checks.push({
+      code: "repeat-mismatch",
+      advice:
+        "Render this time in a fresh process and compare with the first PNG. Check seek history and seeds.",
+    });
+  const parents = new Set(frame.objects.map((o) => o.parent));
+  for (const obj of frame.objects) {
+    if (!obj.name || parents.has(obj.id)) continue;
+    const objectId = obj.id;
+    if (obj.outsideFrustum && !obj.visible)
+      checks.push({
+        objectId,
+        code: "outside-frustum",
+        advice:
+          "Check camera aim, field of view and clipping distances at this time.",
+      });
+    else if (obj.occluded && !obj.visible) {
+      const frontId = obj.occlusionSample?.frontId;
+      const blocker =
+        frontId === undefined ? undefined : frame.objects[frontId - 1];
+      checks.push({
+        objectId,
+        code: "occluded",
+        ...(frontId ? { frontId } : {}),
+        advice:
+          "Check the sightline past " +
+          (blocker?.name ?? "the foreground") +
+          " at the sampled pixel. Try a lateral camera move.",
+      });
+    } else if (obj.visible && obj.pixels < 9)
+      checks.push({
+        objectId,
+        code: "small-projection",
+        advice:
+          "Fewer than nine pixels. Try a closer camera or a higher output resolution.",
+      });
+    else if (
+      obj.visible &&
+      obj.pixels >= 64 &&
+      obj.meanLuminance !== undefined &&
+      obj.meanLuminance < 0.005
+    )
+      checks.push({
+        objectId,
+        code: "dark-subject",
+        advice:
+          "Check whether this silhouette is intentional. Compare a fill light with the same framing.",
+      });
+  }
+  return checks;
+}

@@ -146,6 +146,7 @@ export function buildScene(
     const ast = parseShapeScript(script, { authoring });
     parsed?.();
     return astToThreeJS(ast, {
+      localCrowd: process.env.MULMO3D_LOCAL_CROWD === "1",
       drawTextures: false,
       ...(physicsSolver ? { physicsSolver } : {}),
       ...(fonts ? { fonts } : {}),

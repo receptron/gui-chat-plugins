@@ -317,6 +317,7 @@ describe("mulmo3d inspect", () => {
     assert.deepEqual(calls, [["inspect", 0]]);
     assert.deepEqual(JSON.parse(out), {
       file: "scene.shape",
+      checks: [],
       time: 0,
       width: 4,
       height: 2,
@@ -668,8 +669,18 @@ describe("render with --evidence", () => {
   });
 
   it("rejects modes without a matching ID pass", () => {
+    const gpu = parseArgs([
+      "render",
+      "scene.shape",
+      "--backend",
+      "webgpu",
+      "--evidence",
+      "-o",
+      "frame.png",
+    ]);
+    assert.ok(gpu !== "help");
+    assert.equal(gpu.evidence, true);
     for (const flags of [
-      ["--backend", "webgpu"],
       ["--pass", "depth"],
       ["--supersample", "2"],
     ])

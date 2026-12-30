@@ -1,0 +1,42 @@
+// fluid-bake basin.json -o basin.json.gz
+background .012 .025 .047
+camera {
+ position .48 .97 1.19
+ target 0 0 0
+ fov .245
+}
+light { color .74 .9 1 .5 }
+light {
+ orientation 0 .33 .12
+ color .75 .95 1 1.8
+}
+light {
+ orientation 0 -.5 .08
+ color .38 .65 1 1.35
+}
+color .36 .22 .12
+cube {
+ position 0 0 -.18
+ size .08 .16 .64
+}
+cylinder {
+ position .24 0 .23
+ size .21 .14 .18
+}
+cube {
+ position 0 -.07 0
+ size 1 .03 1
+ color .01 .09 .12
+}
+for s in (-1 1) {
+ cube {
+  position 0 -.041 .52*s
+  size 1.08 .12 .04
+  color .032 .072 .125
+ }
+ cube {
+  position .52*s -.041 0
+  size .04 .12 1
+  color .032 .072 .125
+ }
+}

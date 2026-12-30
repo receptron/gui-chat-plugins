@@ -152,6 +152,8 @@ import { buildSwarmView, seekSwarmView } from "./swarmView";
 import {
   MAX_SWARMS,
   MAX_SWARM_COUNT,
+  LOCAL_SWARM_COUNT,
+  MAX_MEMBER_SECONDS,
   MAX_SWARM_PERCEPTION,
   MAX_SWARM_SECONDS,
   MAX_SWARM_SPAWN,
@@ -1289,6 +1291,8 @@ export async function ensureCsgEngine(engine?: CsgEngine): Promise<void> {
 }
 
 export interface ConversionOptions {
+  /** Trusted local tools only. No scene syntax or server opt-in. */
+  localCrowd?: boolean;
   /** Optional local pose source, supplied only for explicit physics bakes. */
   physicsSolver?: (scene: RigidScene, start?: number) => PhysicsRun;
   wireframe?: boolean;
@@ -3571,6 +3575,8 @@ export class Converter {
             name === "temporal" ||
             name === "samples" ||
             name === "ao" ||
+            name === "autoexposure" ||
+            name === "bounces" ||
             name === "bounce" ||
             name === "reach" ||
             name === "focus" ||
@@ -3584,6 +3590,8 @@ export class Converter {
               samples: 4,
               ao: 4,
               bounce: 3,
+              autoexposure: 1,
+              bounces: 3,
               reach: 10000,
               focus: 1e6,
               aperture: 32,
@@ -3592,6 +3600,8 @@ export class Converter {
             }[name];
             if (n < 0 || n > hi || (name === "focus" && n === 0))
               throw Error(where + " invalid " + name);
+            if (name === "bounces" && (!Number.isInteger(n) || n < 1))
+              throw Error(where + " bounces must be 1, 2 or 3");
             if (name === "samples" && n !== 1 && n !== 4)
               throw Error(where + " samples must be 1 or 4");
             fx[name] = n;
@@ -3617,6 +3627,8 @@ export class Converter {
           const n = preset[key];
           if (n !== undefined && !seen.has(key)) fx[key] = n;
         }
+        if (fx.bounces && !fx.bounce)
+          throw Error(where + " bounces requires positive bounce");
         if (fx.reach === 0) throw Error(where + " reach must be positive");
         if (fx.rackFocus && !fx.aperture)
           throw Error(where + " rackFocus requires aperture");
@@ -14363,9 +14375,12 @@ export class Converter {
       throw refuse(
         `needs its \`count\` as a whole number, 1 or more, not ${readable(count)}`,
       );
-    if (others + count > MAX_SWARM_COUNT)
+    const maxMembers = this.options.localCrowd
+      ? LOCAL_SWARM_COUNT
+      : MAX_SWARM_COUNT;
+    if (others + count > maxMembers)
       throw limit(
-        `has a \`count\` of ${count}, and ${others > 0 ? `the script's swarms have ${MAX_SWARM_COUNT} between them (${others} above this one)` : `a script's swarms have ${MAX_SWARM_COUNT} at most`} — lower it`,
+        `has a \`count\` of ${count}, and ${others > 0 ? `the script's swarms have ${maxMembers} between them (${others} above this one)` : `a script's swarms have ${maxMembers} at most`} — lower it`,
       );
     const seed = number("seed", node.seed);
     if (!Number.isInteger(seed) || Math.abs(seed) > 0x7fffffff)
@@ -14389,6 +14404,16 @@ export class Converter {
         `needs its \`spawn\` (line ${node.spawn.line}) as a box of three widths, each above 0 and ${MAX_SWARM_SPAWN} at most (\`spawn box(4 4 4)\`)`,
       );
     const duration = within("duration", node.duration, 0.1, MAX_SWARM_SECONDS);
+    if (this.options.localCrowd) {
+      const seconds = this.swarms.reduce(
+        (sum, { info }) => sum + info.count * info.duration,
+        count * duration,
+      );
+      if (seconds > MAX_MEMBER_SECONDS)
+        throw limit(
+          "local crowd exceeds 10,000 member-seconds — reduce count or duration",
+        );
+    }
     const perception = within(
       "perception",
       node.perception,
@@ -14522,6 +14547,7 @@ export class Converter {
         prototype,
         spec,
         this.swarms.map((s) => s.object),
+        this.options.localCrowd,
       );
     } catch (error) {
       disposeObject3D(prototype);

@@ -38,7 +38,7 @@ Test a small frame first:
 npx --no-install mulmo3d render scene.shape --time 0 --width 320 --height 180 -o probe.png
 ```
 
-Fix missing browser or WebGL 2 as indicated. Never disable sandboxing or use unsafe GPU flags. If the WebGPU sidecar, adjacent `webgpu@0.6.2` and adapter are available, `render --backend webgpu` works without Chromium. Read preview warnings. If no renderer works, use `check` and report that no frame was seen.
+Fix missing browser or WebGL 2 as indicated. Never disable sandboxing or use unsafe GPU flags. If the WebGPU sidecar, adjacent `webgpu@0.6.2` and adapter are available, `render --backend webgpu` works without Chromium. Prefer `render --backend webgpu --evidence --times 0,1,0 --preview review.html -o frames` for local diagnosis. Read sidecar `checks`, occluder IDs and repeat hashes. Verify changes visually. Read preview warnings. If no renderer works, use `check` and report that no frame was seen.
 
 ## Reuse published parts
 

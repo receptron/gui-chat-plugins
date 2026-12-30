@@ -14,6 +14,24 @@ export function setGustExposure(node: THREE.Object3D, exposure: Exposure) {
   if (exposures.has(node)) exposures.set(node, exposure);
 }
 
+// Only the preview renderer opts in. The scene, exporters and CPU tools
+// keep their original attributes and have no GPU dependencies.
+interface WindDraft {
+  levels: THREE.BufferGeometry[];
+  terms: Float32Array;
+  roots: { start: number; point: THREE.Vector3 }[];
+  peak: number;
+  period: number;
+  wavelength: number;
+  gustMix: number;
+  stride: number;
+  time?: number;
+}
+const drafts = new WeakMap<THREE.Object3D, WindDraft>();
+export function windDraftOf(node: THREE.Object3D) {
+  return exposures.get(node) ? undefined : drafts.get(node);
+}
+
 const V = THREE.Vector3;
 const tau = 2 * Math.PI;
 function radial(a: number, r: number, y: number) {
@@ -563,11 +581,26 @@ export function vegetation(
     }
   weights.length = 0;
   if (gustMix) exposures.set(result, undefined);
+  const draft: WindDraft = {
+    levels,
+    terms,
+    roots,
+    peak,
+    period,
+    wavelength,
+    gustMix,
+    stride,
+  };
+  drafts.set(result, draft);
   const mirror = previewPose(geometry, "wind");
   let bounds: THREE.Sphere | undefined;
   const effect: PoseEffect = {
     end,
     seek(time) {
+      if (draft.time !== undefined) {
+        draft.time = time;
+        return;
+      }
       const exposure = gustMix ? exposures.get(result) : undefined;
       if (!exposure && mirror(time)) {
         if (!bounds) {

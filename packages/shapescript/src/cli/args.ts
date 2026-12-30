@@ -172,7 +172,8 @@ ${MATERIAL_HELP}
   mulmo3d boundary scene.shape -o evidence --axis z --step 0.00001 --threshold 0.001
   mulmo3d render scene.shape --vertex-cache fabric.json -o replay.html
   mulmo3d rigid-import take.json -o pieces.shape
-  mulmo3d fluid-bake settings.json -o plume.plm
+  mulmo3d fluid-bake settings.json -o plume.plm  Local WebGPU smoke or fire with optional obstacles.
+  mulmo3d fluid-bake water.json -o waves.json.gz  Shallow water with drops and reflecting obstacles.
   mulmo3d fluid-bake settings.json|plume.plm [--style colors.json] -o cells.json.gz
   mulmo3d vertex-pack take.json -o take.json.gz [--json]
   mulmo3d tile-diff BEFORE.json AFTER.json [--json]
@@ -185,7 +186,7 @@ ${MATERIAL_HELP}
   mulmo3d render scene.shape --time 1 -o frame.png [--impostors scene.imp]
   mulmo3d render scene.shape --times 0,1,2 -o frames
   mulmo3d render scene.shape --pass depth --time 1 -o depth.png
-  mulmo3d inspect scene.shape [--time 1] [--json]
+  mulmo3d inspect scene.shape [--backend webgpu|webgl] [--time 1] [--json]
   mulmo3d movie scene.shape [--fps 24] [--start 0] [--end 2] -o movie.mp4
   mulmo3d audio scene.shape [--start 0] [--end 2] -o audio.wav
   mulmo3d breakdown scene.shape [--time 0] [--width 1280] [--height 720] -o comparison.html [--json]
@@ -297,7 +298,7 @@ Options:
   --meter              benchmark only. Measure brightness without overlays. Includes profiling.
   --profile            benchmark only. Capture renderer CPU phases and GPU time when available.
   --preview FILE.html  With render --evidence, inspect object bounds and occlusion offline.
-  --evidence           Save matching frame.json beside each WebGL colour PNG with camera, object IDs, bounds and visibility.
+  --evidence           Save matching frame.json beside each colour PNG with camera, object IDs, bounds and visibility.
                        With --times, compare visibility changes and PNG equality at repeated times.
   --supersample 2|4    Draw render/movie at 2× or 4× per axis then reduce to output size (16 MiPixel limit).
   --width <pixels>     Frame width (default 1280).
@@ -405,7 +406,7 @@ const VALUED: Record<string, readonly Command[]> = {
   axis: ["boundary"],
   step: ["boundary"],
   threshold: ["boundary"],
-  backend: ["render", "movie", "benchmark"],
+  backend: ["render", "movie", "benchmark", "inspect"],
   engine: ["bake-physics"],
   current: ["bake-physics"],
   vortex: ["bake-physics"],
@@ -760,9 +761,9 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
   }
   if (flags.has("profile")) options.profile = true;
   if (flags.has("evidence")) {
-    if (backend === "webgpu" || values.has("pass") || values.has("supersample"))
+    if (values.has("pass") || values.has("supersample"))
       throw new UsageError(
-        "--evidence needs a WebGL colour render without --pass or --supersample",
+        "--evidence needs a colour render without --pass or --supersample",
       );
     options.evidence = true;
   }

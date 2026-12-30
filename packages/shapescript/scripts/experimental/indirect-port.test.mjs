@@ -24,6 +24,11 @@ test(
       ],
       ["occlusion", " ao 1.5"],
       ["bounce", " bounce 1.2"],
+      [
+        "adaptive",
+        " bounce 1.2\n bounces 3\n reach .85\n autoExposure .75\n samples 4",
+      ],
+      ["meter", " autoExposure 1"],
     ].map(([name, options]) => {
       const path = join(dir, name + ".shape");
       writeFileSync(

@@ -63,13 +63,15 @@ export interface InspectedObject extends ObjectEntry {
   /** `pixels` as a share of the frame, 0 to 1. */
   coverage: number;
   visible: boolean;
+  /** Linear luminance of the final colour frame under the ID mask. */
+  meanLuminance?: number;
   /** The box of those pixels, from the frame's top left; null where none. */
   bbox: { x: number; y: number; width: number; height: number } | null;
 }
 
 export interface Inspection {
   camera?: { world: number[]; view: number[]; projection: number[] };
-  backend?: "webgl";
+  backend?: "webgl" | "webgpu";
   exposure?: number;
   warnings?: string[];
   lodCounts?: Record<number, number>;
