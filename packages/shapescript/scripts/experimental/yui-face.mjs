@@ -11,9 +11,9 @@ const rings = [
   [-94, 18.4, 83, -35],
   [-89, 27.3, 85, -25],
   [-83, 35.7, 85.8, -7],
-  [-77, 41.2, 86, 6],
-  [-68, 48.8, 87.4, 24],
-  [-56, 54.6, 89, 43],
+  [-77, 42.5, 86, 6],
+  [-68, 50.6, 87.4, 24],
+  [-56, 55.5, 89, 43],
   [-40, 59, 88, 66],
   [-22, 59.7, 86, 80],
   [0, 63, 83, 94],
@@ -49,6 +49,7 @@ function sculpt(x, y) {
     0.75 * bell((a - 4) / 2.7, (y + 47) / 6) -
     6.3 * bell((a - 29) / 21, (y - 1) / 11) +
     2.5 * bell((a - 32) / 24, (y - 16) / 9) +
+    0.45 * bell((a - 36) / 16, (y + 42) / 14) +
     5.9 * bell((a - 37) / 21, (y + 20) / 22) +
     0.82 * bell((a - 46) / 11, (y + 14) / 15) +
     4.35 * bell(x / 22, (y + 57) / 14) +
@@ -195,7 +196,7 @@ function pigment() {
     const cx = n * (0.5 + x / 160),
       cy = n * (0.5 + y / 210);
     const r = 0.52 + random() ** 2 * 1.58,
-      f = (0.044 + 0.29 * random() ** 3) * bell((y + 21) / 17);
+      f = (0.052 + 0.29 * random() ** 3) * bell((y + 21) / 17);
     for (let a = Math.floor(cx) - 5; a <= cx + 5; a++)
       for (let b = Math.floor(cy) - 5; b <= cy + 5; b++) {
         const depth = f * bell((a - cx) / r, (b - cy) / r);
@@ -251,8 +252,8 @@ const lids = [
     [29, -3.93, 7.59, 4.08],
     [33, -3.81, 7.6, 3.95],
     [37, -3.18, 6.8, 4],
-    [40, -1.68, 6.5, 3.46],
-    [42.4, 0.14, 4.87, 3.1],
+    [40, -1.47, 6.5, 3.46],
+    [42.4, -0.15, 4.87, 3.1],
     [45, 2.39, 2.39, 3.1],
   ],
 ];
@@ -286,13 +287,13 @@ export function addFace(head, eyes = null) {
       .lerp(
         blush,
         0.2 * bell((a - 13) / 6, (y + 57) / 3.8) +
-          0.48 * bell((a - 39) / 23, (y + 23) / 20) +
+          0.5 * bell((a - 38) / 23, (y + 23) / 20) +
           0.39 * bell(x / 13, (y + 34) / 9),
       )
       .lerp(
         shadow,
         0.43 * bell((a - 28) / 21, (y - 8) / 9) +
-          (0.36 + sgn * 0.08) *
+          (0.35 + sgn * 0.08) *
             (1 - 0.77 * max(blink, sgn > 0 ? wink : 0)) *
             bell((a - 27) / 15, (y + 8.22) / 2.68) +
           0.56 * corner +
@@ -479,7 +480,7 @@ export function addFace(head, eyes = null) {
         smile * (1.1 + 0.5 * arc * (1 - v) * (1 - shut)) +
         (high -
           low +
-          ((s < 0 ? 0.41 : 0.48) + balance * 1.15 + open * (3.15 - 2 * smile)) *
+          ((s < 0 ? 0.41 : 0.51) + balance * 1.15 + open * (3.15 - 2 * smile)) *
             arc) *
           v *
           (1 - shut) +
@@ -525,7 +526,7 @@ export function addFace(head, eyes = null) {
         const r = Math.hypot(dx, dy);
         const c = color(0xffe5dc).lerp(
           color(0x64392e),
-          min(0.99, v ** 1.75 * 0.88 + 0.97 * (2 * u - 1) ** 4),
+          min(0.99, v ** 1.75 * 0.8 + 0.97 * (2 * u - 1) ** 4),
         );
         // Pigment, warm lower crescent and the dark limbal ring follow
         // the pupil. Keep corneal reflections independent of those bands.
@@ -573,7 +574,7 @@ export function addFace(head, eyes = null) {
         // The lid occludes the sclera. Keep the two studio reflections
         // on the corneal surface, independent of the iris pigment.
         const lid = bell((v - 1) / 0.26) + 0.33 * bell(v / 0.16);
-        c.multiplyScalar(1 - 0.48 * lid);
+        c.multiplyScalar(1 - 0.46 * lid);
         // The studio reflection lies on a convex cap. The reflected ray
         // points at the source when its normal bisects light and view.
         // Evaluate it in head coordinates, independently of iris rotation.
@@ -590,7 +591,7 @@ export function addFace(head, eyes = null) {
           : s < 0
             ? 1.89
             : 1.87;
-        const glint = bell((shineX - keyX) / 0.64, (shineY - keyY) / 0.56);
+        const glint = bell((shineX - keyX) / 0.72, (shineY - keyY) / 0.64);
         const reflectedStrip = bell(
           (shineX - keyX + 1.18) / 1.85,
           (shineY - keyY - 0.1) / 0.29,
@@ -612,7 +613,7 @@ export function addFace(head, eyes = null) {
         c.add(
           color(0xfff9ec).multiplyScalar(
             visibility *
-              ((eyes ? 2.95 : 2.4) * glint +
+              ((eyes ? 2.1 : 2.4) * glint +
                 0.13 * reflectedStrip +
                 (s < 0 ? 0.07 : 0.69) * windowEdge +
                 0.017 * rim +
@@ -852,9 +853,9 @@ export function addFace(head, eyes = null) {
       const c = color(0x462619).lerp(
         skin,
         0.012 +
-          0.53 * (2 * v - 1) ** 4 +
+          0.45 * (2 * v - 1) ** 4 +
           0.022 * cos(u * 184 - v * 7 + sin(u * 51)) +
-          0.38 * bell(u / 0.145),
+          0.29 * bell(u / 0.145),
       );
       return [x, y, front(x, y) + 0.54, c];
     });

@@ -1,8 +1,14 @@
 // Estimate low-frequency reflectance corrections from a registered neutral
 // render. Exclude eye and mouth interiors and reject dark or outlier samples.
 // node yui-calibrate.mjs Yui.png uncalibrated.png > yui-tones.mjs
+// To refine the current tones, render with them enabled, then run
+// node yui-calibrate.mjs Yui.png calibrated.png 0.74 > candidate.mjs
+// Inspect the result before replacing yui-tones.mjs.
 import { readFileSync } from "node:fs";
 import puppeteer from "puppeteer";
+const weight = Number(process.argv[4] ?? 0);
+if (!Number.isFinite(weight) || weight < 0 || weight > 1)
+  throw new Error("Expected a residual weight between 0 and 1");
 const browser = await puppeteer.launch();
 try {
   const gains = await (
@@ -62,11 +68,23 @@ try {
       return rows;
     },
     process.argv
-      .slice(2)
+      .slice(2, 4)
       .map(
         (f) => "data:image/png;base64," + readFileSync(f).toString("base64"),
       ),
   );
+  if (weight) {
+    const { tones } = await import("./yui-tones.mjs");
+    const previous = Buffer.from(tones, "base64");
+    if (previous.length !== gains.length)
+      throw new Error("Incompatible tone grid");
+    // Saturate before encoding. Byte wrap produces isolated false colors.
+    for (const [i, delta] of gains.entries())
+      gains[i] = Math.max(
+        28,
+        Math.min(228, Math.round(previous[i] + weight * (delta - 128))),
+      );
+  }
   console.log(
     '// Log gains in the neutral head frame, sampled every four portrait units.\nexport const tones = "' +
       Buffer.from(gains).toString("base64") +

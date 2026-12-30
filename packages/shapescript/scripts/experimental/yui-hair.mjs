@@ -97,7 +97,7 @@ export function addHair(head) {
     const axis = new V(...normal).normalize();
     const k = rand() * 10;
     const near = normal[2] > 0.4;
-    const steps = near ? 25 : 17;
+    const steps = near ? 23 : 16;
     const frames = Array.from({ length: steps + 1 }, (_, i) => {
       const t = i / steps,
         center = path.getPointAt(t),
@@ -1103,7 +1103,7 @@ export function addHair(head) {
   // both ends so the fine locks cast broken shadows across the brow.
   function wisps(knots, count, radius, spread, tone, profile = false) {
     const path = new T.CatmullRomCurve3(knots.map((q) => new V(...q)));
-    const steps = 20;
+    const steps = 15;
     const frames = Array.from({ length: steps + 1 }, (_, i) => {
       const t = i / steps,
         dir = path.getTangentAt(t);
@@ -1734,10 +1734,43 @@ export function addHair(head) {
       1 +
       0.42 * bump(-71, 53, 30, 40) +
       0.24 * bump(58, 65, 26, 28) -
-      0.48 * bump(-17, 71, 23, 44) +
+      0.31 * bump(-17, 71, 23, 44) +
       0.68 * bump(69, -57, 28, 33) +
       0.62 * bump(-68, -55, 27, 37);
     for (let j = 0; j < 3; j++) c[i + j] *= tone;
+  }
+  // Carry the part into two broad sweeps, leaving a free curl over the brow.
+  for (let i = 0; i < p.length; i += 3) {
+    const x = p[i],
+      y = p[i + 1],
+      z = p[i + 2];
+    const lobe = (u, v, w, h) => falloff((x - u) / w, (y - v) / h);
+    const front = T.MathUtils.smoothstep(z, 42, 87);
+    const bang = front * lobe(-11, 34, 26, 27);
+    const crown = lobe(-22, 101, 50, 25);
+    p[i] +=
+      -7 * bang +
+      7 * front * lobe(38, 44, 21, 23) +
+      6 * lobe(-112, 30, 21, 51) -
+      8 * lobe(-91, -69, 23, 23) +
+      6 * lobe(86, -62, 22, 24) -
+      6 * lobe(106, 6, 26, 26);
+    p[i + 1] +=
+      2 * bang +
+      2 * crown +
+      5 * lobe(-66, -95, 25, 26) -
+      7 * lobe(99, -6, 26, 34);
+    const gloss =
+      1 +
+      1.28 * crown +
+      0.75 * lobe(39, 80, 21, 22) +
+      0.9 * lobe(-94, -64, 22, 31) -
+      0.32 * lobe(9, 68, 32, 31) -
+      0.12 * lobe(-43, 11, 39, 32) +
+      0.55 * lobe(75, 8, 40, 70) +
+      0.47 * lobe(-72, -10, 43, 56) +
+      0.58 * lobe(-23, 30, 24, 24);
+    for (let j = 0; j < 3; j++) c[i + j] *= gloss;
   }
   // Guide the silhouette through the temple and turn the ends out.
   wisps(
@@ -1841,6 +1874,182 @@ export function addHair(head) {
     6,
     0.82,
   );
+  wisps(
+    [
+      [11, 98, 79],
+      [6, 65, 107],
+      [-7, 38, 110],
+      [-22, 23, 108],
+      [-38, 15, 88],
+    ],
+    14,
+    0.56,
+    7,
+    1.06,
+  );
+  wisps(
+    [
+      [11, 99, 74],
+      [14, 64, 99],
+      [8, 39, 102],
+      [-4, 20, 107],
+      [-21, 12, 104],
+    ],
+    10,
+    0.49,
+    3.5,
+    1.16,
+  );
+  wisps(
+    [
+      [14, 100, 62],
+      [-3, 117, 57],
+      [-51, 96, 63],
+      [-77, 63, 55],
+      [-106, 13, 22],
+    ],
+    9,
+    0.46,
+    6,
+    1.52,
+  );
+  wisps(
+    [
+      [-69, 46, 73],
+      [-85, 19, 62],
+      [-108, -3, 56],
+      [-130, -3, 49],
+    ],
+    8,
+    0.59,
+    4,
+    1.8,
+  );
+  // Combed outer locks. Use a narrow oval section that turns with the
+  // guide, so these still have a silhouette when seen edge-on.
+  function sweep(points, width, shade) {
+    const curve = new T.CatmullRomCurve3(points.map((pt) => new V(...pt)));
+    const n = 10,
+      steps = 30;
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps,
+        center = curve.getPointAt(t);
+      const tangent = curve.getTangentAt(t);
+      const side = new V(-tangent.y, tangent.x, 0).normalize();
+      const up = new V().crossVectors(tangent, side);
+      const w =
+        width * 0.39 * (0.012 + sin(PI * t) ** 0.72 * (1.25 - 0.58 * t));
+      for (let j = 0; j < n; j++) {
+        const id = p.length / 3,
+          angle = (2 * PI * j) / n;
+        const point = center
+          .clone()
+          .addScaledVector(side, w * cos(angle))
+          .addScaledVector(up, w * 0.32 * sin(angle));
+        p.push(...point.toArray());
+        uv.push(j / n, t);
+        const value =
+          (0.8 + 0.34 * sin(48 * angle + 1.8 * t)) *
+          shade *
+          (0.65 + 0.35 * sin(angle)) *
+          (0.56 +
+            0.8 * falloff((t - 0.35) / 0.16, 0) +
+            0.46 * falloff((t - 0.78) / 0.09, 0));
+        c.push(base.r * value, base.g * value, base.b * value);
+        if (i) {
+          const prev = j ? id - 1 : id + n - 1;
+          idx.push(prev - n, prev, id, prev - n, id, id - n);
+        }
+      }
+    }
+  }
+  sweep(
+    [
+      [12, 99, 76],
+      [7, 71, 104],
+      [-8, 38, 110],
+      [-22, 20, 108],
+      [-38, 14, 93],
+    ],
+    2.15,
+    2.1,
+  );
+  sweep(
+    [
+      [11, 99, 76],
+      [-4, 73, 101],
+      [-27, 38, 104],
+      [-54, 17, 97],
+      [-74, -8, 65],
+    ],
+    5,
+    1.2,
+  );
+  sweep(
+    [
+      [10, 96, 79],
+      [-17, 81, 105],
+      [-47, 46, 96],
+      [-89, 12, 78],
+      [-126, -2, 37],
+    ],
+    4.4,
+    1.74,
+  );
+  sweep(
+    [
+      [-14, 105, 72],
+      [-55, 80, 83],
+      [-83, 39, 73],
+      [-107, 12, 46],
+      [-116, 22, 28],
+    ],
+    2,
+    2.35,
+  );
+  sweep(
+    [
+      [-72, 29, 62],
+      [-103, 2, 45],
+      [-119, -20, 27],
+      [-117, -48, 16],
+      [-107, -62, 10],
+    ],
+    2.25,
+    2.3,
+  );
+  sweep(
+    [
+      [-85, -6, 43],
+      [-88, -30, 41],
+      [-77, -65, 33],
+      [-87, -92, 17],
+    ],
+    3,
+    1.95,
+  );
+  sweep(
+    [
+      [18, 98, 70],
+      [37, 82, 91],
+      [63, 37, 81],
+      [97, 13, 47],
+      [105, -12, 30],
+    ],
+    4.2,
+    1.6,
+  );
+  sweep(
+    [
+      [81, 29, 54],
+      [103, 8, 45],
+      [106, -14, 28],
+      [87, -54, 18],
+      [94, -77, 10],
+    ],
+    3.5,
+    1.92,
+  );
   const g = new T.BufferGeometry();
   g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
   g.setAttribute("position", new T.Float32BufferAttribute(p, 3));
@@ -1860,7 +2069,7 @@ export function addHair(head) {
       map,
       color: new T.Color(0.3, 0.3, 0.3),
       vertexColors: true,
-      roughness: 0.61,
+      roughness: 0.64,
       side: T.DoubleSide,
     }),
   );
@@ -1869,7 +2078,7 @@ export function addHair(head) {
   const clip = new T.Mesh(
     new T.CapsuleGeometry(3.1, 34, 6, 12),
     new T.MeshStandardMaterial({
-      color: 0xffc265,
+      color: 0xffd589,
       metalness: 0.35,
       roughness: 0.27,
     }),
@@ -1877,7 +2086,7 @@ export function addHair(head) {
   clip.position.set(73, 41, 71);
   clip.quaternion.setFromUnitVectors(
     new V(0, 1, 0),
-    new V(0.46, 0.32, -1).normalize(),
+    new V(0.46, 0.28, -1).normalize(),
   );
   const pin = clip.geometry.attributes.position;
   for (let i = 0; i < pin.count; i++) {
