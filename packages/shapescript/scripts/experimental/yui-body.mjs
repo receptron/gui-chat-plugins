@@ -4,10 +4,10 @@ import * as T from "three";
 export function addBody(group) {
   const cloth = (color, roughness = 0.85) =>
     new T.MeshStandardMaterial({ color, roughness, side: T.DoubleSide });
-  const skin = cloth(0xedb28f, 0.6);
-  const knit = cloth(0x34545f);
-  const trim = cloth(0x2f5058);
-  const tee = cloth(0xf1dfc9);
+  const skin = cloth(0xeeb58b, 0.6);
+  const knit = cloth(0x304852);
+  const trim = cloth(0x2a4850);
+  const tee = cloth(0xd6bdab);
   const navy = cloth(0x303042);
   const belt = cloth(0x222232);
   const boot = cloth(0x96522e, 0.38);
@@ -135,7 +135,7 @@ export function addBody(group) {
         const front = Math.max(0, Math.cos(a));
         const drop = neckline
           ? 8 * T.MathUtils.smoothstep(y, -205, -132) +
-            42 * front ** 1.28 * T.MathUtils.smoothstep(y, -252, -132)
+            38 * front ** 1.28 * T.MathUtils.smoothstep(y, -252, -132)
           : 0;
         const x = cx + rx * r * Math.sin(a);
         const crease =
@@ -165,10 +165,10 @@ export function addBody(group) {
           p[2] += front * (1.5 * tendon + 1.4 * clavicle - 1.5 * dip);
           const shade =
             1 -
-            0.24 * dip -
+            0.18 * dip -
             0.18 * band(y + 162, 6) -
-            0.32 * band(y + 82, 32) +
-            0.09 * tendon +
+            0.44 * band(y + 91, 32) +
+            0.06 * tendon +
             0.015 * Math.sin(x * 337 + y * 482);
           tints.push(shade, shade ** 1.2, shade ** 1.4);
         }
