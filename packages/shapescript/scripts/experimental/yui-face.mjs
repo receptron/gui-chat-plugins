@@ -189,6 +189,22 @@ function softenJaw(geo, columns) {
     normal.setXYZ(k, sample.x, sample.y, sample.z);
   }
 }
+// Adjust the orbital rim and lower profile in the same reference frame
+// for skin, lids, cornea, lashes and lips. Fade out before the ear.
+function facialDepth(x, y, z) {
+  const { smoothstep } = T.MathUtils;
+  // Keep the central cornea fixed. Bring the outer canthus forward
+  // to leave about 10-11 units of depth behind the eye surface.
+  const orbital =
+    smoothstep(abs(x), 30, 49) *
+    smoothstep(z, 12, 50) *
+    smoothstep(y, -43, -10) *
+    smoothstep(41 - y, 0, 30);
+  const lower =
+    smoothstep(z, 45, 78) *
+    (1.35 * bell(x / 21, (y + 83) / 9) - 0.55 * bell(x / 22, (y + 60) / 10));
+  return 10 * orbital + lower;
+}
 function grid(
   parent,
   nu,
@@ -276,6 +292,15 @@ function grid(
     if (uv) uv.needsUpdate = true;
     geo.computeVertexNormals();
     if (smoothJaw) softenJaw(geo, nu + 1);
+    // Retain the portrait's sculpted shading normals. Moving the orbital
+    // rim before computing normals introduces a bright band at the temples.
+    for (let k = 0; k < pos.count; k++) {
+      const x = pos.getX(k),
+        z = pos.getZ(k);
+      const dz = facialDepth(x, pos.getY(k), z);
+      pos.setX(k, x - dz * portraitSlope);
+      pos.setZ(k, z + dz);
+    }
     geo.computeBoundingSphere();
   }
   if (!dynamic) update();
