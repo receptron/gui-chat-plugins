@@ -1,0 +1,81 @@
+// A reusable six-second greeting.
+export define Greeting motion {
+ life {
+  seed 42
+  breathing .72
+  weightShift .55
+  secondaryMotion .62
+  blink .4
+ }
+ face {
+  key 0 expression calm
+  key .75 blink
+  key 1.15 expression surprised weight .68
+  key 2 expression smile weight .42
+  key 2.8 expression happy weight .8
+  key 4.6 expression smile
+  key 5.3 wink left
+ }
+ dance {
+  tempo 60
+  hold beats 2
+  hold beats 2 with wave right
+  hold beats 2 with nod
+ }
+}
+background .57 .78 .94
+camera {
+ position .2 1.5 2.06
+ target 0 1.40 0
+ fov .14
+}
+light { color .85 .91 1 .38 }
+light {
+ orientation 0 .18 .23
+ color 1 .82 .66 .59
+}
+light {
+ orientation 0 -.86 .13
+ color 1 .66 .38 .45
+}
+rig anime {
+ name "Yui"
+ height 1.65
+ orientation 0 .5 0
+ outfit "concert"
+ hair .099 .046 .037
+ skin .72 .43 .32
+ eyes .21 .08 .025
+ color .035 .22 .23
+ accent .82 .28 .15
+ animeHead {
+  hair bob
+  cheeks .65
+  jaw -.45
+  pupil 1.2
+  skinGloss .16
+  build .94
+ }
+ perform Greeting
+ gaze camera start 1 duration 5 blend .4
+}
+color .17 .33 .34
+for i in 0 to 18 {
+ cube {
+  position -4 + i * .45 .5 -2
+  size .34 1 + (i % 4)*.12 .35
+ }
+}
+color .24 .1 .06
+cylinder {
+ position -1 1 -1.4
+ size .135 2.6 .135
+}
+for i in 0 to 69 {
+ sphere {
+  color .97 (.42 + .31 * rnd) .58
+  position -1.5 + 3 * rnd 2.04 + .54 * rnd -1.6 + .5 * rnd
+  size .18 + .51 * rnd
+  detail 8
+ }
+}

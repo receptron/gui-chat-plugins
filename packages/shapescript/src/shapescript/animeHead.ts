@@ -74,6 +74,11 @@ export interface AnimeHeadSpec {
   width: number;
   depth: number;
   chin: number;
+  cheeks?: number;
+  jaw?: number;
+  pupil?: number;
+  skinGloss?: number;
+  build?: number;
   /** The sagittal profile: [height, forward] from the chin (0) to the crown
    *  (1), in head units; replaces the front of the head. */
   profile?: [number, number][];
@@ -124,6 +129,11 @@ const RANGES = {
   width: [0.6, 1.6],
   depth: [0.6, 1.6],
   chin: [-1, 1],
+  cheeks: [-1, 1],
+  jaw: [-1, 1],
+  pupil: [0.6, 1.5],
+  skinGloss: [0, 1],
+  build: [0.8, 1.2],
   eyeX: [0.08, 0.3],
   eyeY: [0.3, 0.6],
   size: [0.5, 2],
@@ -185,6 +195,11 @@ export const HEAD_LINES = [
   "width",
   "depth",
   "chin",
+  "cheeks",
+  "jaw",
+  "pupil",
+  "skinGloss",
+  "build",
   "profile",
   "eyes",
   "nose",
@@ -202,7 +217,7 @@ export const HEAD_LINES = [
 ] as const;
 
 const USAGE =
-  '`animeHead { … }` in a `rig anime`, one line each, e.g. `width 1.1`, `chin 0.4`, `profile 0 0.2 0.5 0.34 1 0`, `eyes x 0.16 y 0.43 size 1.1 tilt 0.03`, `nose y 0.285 size 1`, `mouth y 0.165 width 1`, `ears size 1 point 0.4`, `hair bob`, `teeth smile grin`, `front "front.png" crop 0.1 0 0.9 1 eyes 0.38 0.42 0.62 0.42 mouth 0.5 0.7`, `side "side.png" facing right`, `illustrated`, `blend 0.3`';
+  '`animeHead { … }` in a `rig anime`, one line each, e.g. `width 1.1`, `chin 0.4`, `cheeks 0.5`, `jaw -0.3`, `pupil 1.2`, `skinGloss 0.15`, `build 1.1`, `profile 0 0.2 0.5 0.34 1 0`, `eyes x 0.16 y 0.43 size 1.1 tilt 0.03`, `nose y 0.285 size 1`, `mouth y 0.165 width 1`, `ears size 1 point 0.4`, `hair bob`, `teeth smile grin`, `front "front.png" crop 0.1 0 0.9 1 eyes 0.38 0.42 0.62 0.42 mouth 0.5 0.7`, `side "side.png" facing right`, `illustrated`, `blend 0.3`';
 
 const finite = (n: unknown): n is number =>
   typeof n === "number" && Number.isFinite(n);
@@ -298,6 +313,11 @@ export function resolveAnimeHead(
       case "width":
       case "depth":
       case "chin":
+      case "cheeks":
+      case "jaw":
+      case "pupil":
+      case "skinGloss":
+      case "build":
       case "blend":
       case "seam": {
         const values = numbers();
@@ -621,6 +641,19 @@ export function resolveAnimeHead(
     delete spec.illustrated;
   }
   if (spec.front && !paintAsked) spec.paint = new Set(PAINTABLE);
+  if (isIllustrated(spec) && (spec.cheeks || spec.jaw))
+    warn(
+      "Illustrated heads use their own profile. Omit illustrated to apply jaw and cheeks.",
+    );
+  if (
+    spec.front &&
+    spec.paint.has("eyes") &&
+    spec.pupil !== undefined &&
+    spec.pupil !== 1
+  )
+    warn(
+      "Painted eyes retain the picture's pupils. Exclude eyes from paint to apply pupil.",
+    );
   // (Lips unsaid: a head with a picture has some, one without is as it was.)
   if (spec.mouth.lips < 0) spec.mouth.lips = spec.front ? 0.8 : 0;
   return spec;

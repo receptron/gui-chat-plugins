@@ -1,6 +1,12 @@
 // Validation is also used for an isolated public definition with no call site.
 // Only closed scalar expressions may cross the part boundary.
-import type { AnimateNode, Expression, ScatterNode, SwarmNode } from "./types";
+import type {
+  RigNode,
+  AnimateNode,
+  Expression,
+  ScatterNode,
+  SwarmNode,
+} from "./types";
 
 function scalar(e: Expression, formula = false): number {
   if (e.type === "number" && Number.isFinite(e.value)) return e.value;
@@ -27,7 +33,9 @@ function scalar(e: Expression, formula = false): number {
     "Expected a finite number in a rule or a closed motion formula using time",
   );
 }
-export function validateRule(n: ScatterNode | AnimateNode | SwarmNode) {
+export function validateRule(
+  n: ScatterNode | AnimateNode | SwarmNode | RigNode,
+) {
   function range(
     e: Expression | undefined,
     min: number,
@@ -46,6 +54,31 @@ export function validateRule(n: ScatterNode | AnimateNode | SwarmNode) {
           " to " +
           max,
       );
+  }
+  if (n.type === "rig") {
+    if (
+      !n.face?.keys.length &&
+      !n.face?.blink &&
+      !n.dance?.moves.length &&
+      !Object.keys(n.life ?? {}).length
+    )
+      throw Error("Empty acting motion");
+    for (const [name, line] of Object.entries(n.life ?? {})) {
+      if (name === "seed") range(line.value, 0, 4294967295, true);
+      else range(line.value, 0, 1);
+    }
+    range(n.face?.blink?.every, 0.5, 60);
+    if ((n.face?.keys.length ?? 0) > 1024 || (n.dance?.moves.length ?? 0) > 256)
+      throw Error("Too many acting cues");
+    for (const key of n.face?.keys ?? []) {
+      range(key.time, 0, 300);
+      range(key.expressionWeight, 0, 1);
+    }
+    for (const line of Object.values(n.dance?.options ?? {}))
+      scalar(line.value);
+    for (const move of n.dance?.moves ?? [])
+      for (const e of Object.values(move.options)) scalar(e);
+    return;
   }
   if (n.type === "scatter") {
     if (!!n.count === !!n.density)

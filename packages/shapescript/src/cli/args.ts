@@ -157,6 +157,7 @@ Usage:
   mulmo3d field scatter blocks.json --verify Tower.shape [--verify Hotel.shape] [--json]
   mulmo3d field sample fields.json [--terrain survey.zip]
   mulmo3d field scatter grove.json [--terrain survey.zip] [--json]
+  mulmo3d acting-review scene.shape --subject NAME --times 0,1,2 [--aspect 1.77778] [--max-turn 45] [--max-slip .01]
   mulmo3d direct scene.shape --spec shots.json -o takes [--max-frames 24] [--min-pixels 16] [--target-luma .18]
   mulmo3d reframe scene.shape --spec shot.json -o fixed.shape [--attempts 8] [--min-pixels N [--max-frames N]]
   mulmo3d contract scene.shape --spec shot.json [--json] [--min-pixels N] [--html report.html [--only-failures]]

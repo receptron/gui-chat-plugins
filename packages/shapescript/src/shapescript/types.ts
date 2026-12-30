@@ -573,6 +573,7 @@ export interface TransformNode {
 
 export type RuleKind = "scatter" | "motion" | "behavior" | "sound";
 export interface DefineNode {
+  acting?: true;
   rule?: RuleKind;
   sound?: import("./soundPart").SoundScore;
   part?: "export" | "import";
@@ -1280,6 +1281,8 @@ export interface AttachNode {
  *  say. Worked out once, while the model is built (`ik.ts`). Not upstream's:
  *  an extension of this package. */
 export interface IkNode {
+  /** Direct biped shorthand with an anatomical pole and optional sole reference. */
+  contact?: "reach" | "plant";
   type: "ik";
   line?: number;
   /** The values of the bone's name, written together as one string. */
@@ -1428,6 +1431,17 @@ export interface RigDanceNode {
  *  own statements are a skeleton's. Not upstream's: an extension of this
  *  package. */
 export interface RigNode {
+  life?: Partial<
+    Record<
+      | "seed"
+      | "breathing"
+      | "blink"
+      | "eyeMotion"
+      | "weightShift"
+      | "secondaryMotion",
+      AnimateLine
+    >
+  >;
   type: "rig";
   line?: number;
   kind: RigKind;
@@ -1489,7 +1503,7 @@ export interface RigFaceKey {
   unit?: "beat" | "bar";
   time: Expression;
   expression?: string;
-  /** A `vrm`'s alone: how much of the expression, 0 to 1 (1 if not said). */
+  /** How much of the expression, 0 to 1 (1 if not said). */
   expressionWeight?: Expression;
   mouth?: string;
   /** A `vrm`'s alone: how far the mouth opens, 0 to 1 (1 if not said). */

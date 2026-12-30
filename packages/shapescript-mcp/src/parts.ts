@@ -43,6 +43,8 @@ export function partNeeds(
     return "Effects with geometry, point lights or volumes require Mulmo3D 8.94.0+. Update the CLI or reload the current View.";
   if (/^\s*effect\s*\{/.test(block))
     return "Compound particle effects require Mulmo3D 8.93.0+. Update the CLI or reload the current View.";
+  if (kind === "motion" && /\b(?:face|life|dance)\s*\{/.test(block))
+    return "Acting motions require Mulmo3D 8.110.0+. Use perform inside rig anime.";
   if (kind === "sound")
     return "Sound parts require Mulmo3D 8.106.0+. Update the CLI or reload the current View.";
   if (kind && kind !== "material")
@@ -228,6 +230,7 @@ export const partTools = [
   },
 ];
 type Part = {
+  acting?: true;
   // Preserve the public kind on new material records without rewriting old shaders.
   kind?: "material" | "scatter" | "motion" | "behavior" | "sound";
   lod?: PublishedLod;
@@ -574,6 +577,8 @@ const use = (p: Part, placed = true) => {
  surface { cube { size 6 .1 6 } }
  cube { size .05 }
 }`;
+  if (p.kind === "motion" && p.acting)
+    return "rig anime {\n perform " + p.name + "\n}";
   if (p.kind === "motion")
     return `animate {
  motion ${p.name}
@@ -1085,7 +1090,7 @@ export async function preparePart(
     path,
     version: (last?.version ?? 0) + 1,
     ...(rule
-      ? { kind: rule }
+      ? { kind: rule, ...(node.acting ? { acting: true as const } : {}) }
       : kind === "material"
         ? { kind: "material" as const }
         : {}),

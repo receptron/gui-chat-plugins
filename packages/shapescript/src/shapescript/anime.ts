@@ -125,7 +125,7 @@ export interface AnimeFacePlan {
   every: number;
   blinks: number[];
   winks: { time: number; side: "left" | "right" }[];
-  expressions: { time: number; name: AnimeExpression }[];
+  expressions: { time: number; name: AnimeExpression; weight?: number }[];
   mouths: { time: number; name: AnimeMouth }[];
   hands: {
     time: number;
@@ -449,12 +449,23 @@ function headModel(spec?: AnimeHeadSpec): HeadModel {
       // mouth up. A positive `chin` is longer and pointed, a negative one
       // short and broad.
       const low = (1 - smooth(clamp(y / 0.45, 0, 1))) ** 1.2;
+      // Two independent smooth bands. Fade out at the poles and before
+      // reaching the eyes, so the lashes and the chin seam stay anchored.
+      const jaw = spec?.jaw
+        ? spec.jaw * ramp(y, 0, 0.12) * (1 - ramp(y, 0.16, 0.35))
+        : 0;
+      const cheek = spec?.cheeks
+        ? spec.cheeks * ramp(y, 0.1, 0.28) * (1 - ramp(y, 0.28, 0.4))
+        : 0;
       const [x, z] = oval(
         angle,
         front(y) * depth * (1 + 0.12 * chin * low),
         -BACK(y) * depth,
-        WIDE(y) * width * (1 - (chin > 0 ? 0.38 : 0.22) * chin * low),
-        SQUARE(y) - 0.35 * chin * low,
+        WIDE(y) *
+          width *
+          (1 - (chin > 0 ? 0.38 : 0.22) * chin * low) *
+          (1 + 0.15 * jaw + 0.08 * cheek),
+        SQUARE(y) - 0.35 * chin * low + 0.32 * jaw,
         2,
       );
       // A small nose, and the softest cheeks.
@@ -481,7 +492,12 @@ function headModel(spec?: AnimeHeadSpec): HeadModel {
             ) *
             (Math.cos(angle) > 0 ? 1 : 0)
           : 0;
-      return [x + bump + lipBump, y, z];
+      // Add relief off the midline, leaving nose and lips unchanged.
+      const pad =
+        cheek && Math.cos(angle) > 0
+          ? 0.032 * cheek * depth * Math.sin(2 * angle) ** 2
+          : 0;
+      return [x + bump + lipBump + pad, y, z];
     },
   };
 }
@@ -856,7 +872,12 @@ export interface AnimeGazeFace {
 }
 
 /** An open eye: its white, its iris and pupil, its glints, its lashes. */
-function openEye(z: number, eyes: RGB, lashes: RGB): BuiltNode[] {
+function openEye(
+  z: number,
+  eyes: RGB,
+  lashes: RGB,
+  pupilScale = 1,
+): BuiltNode[] {
   const opening = eyeOpening();
   const top = 0.5;
   const white = (_x: number, y: number): RGB =>
@@ -878,10 +899,11 @@ function openEye(z: number, eyes: RGB, lashes: RGB): BuiltNode[] {
     const spoke = 0.06 * Math.sin(Math.atan2(dy, dx) * 9) * ramp(r, 0.4, 0.8);
     return lerp3(c, WHITE, Math.max(0, spoke));
   };
-  const pupil = within(ellipse(cx, cy + 0.003, 0.018, 0.027, 24), opening, [
-    cx,
-    cy,
-  ]);
+  const pupil = within(
+    ellipse(cx, cy + 0.003, 0.018 * pupilScale, 0.027 * pupilScale, 24),
+    opening,
+    [cx, cy],
+  );
   // The upper lid's liner: dark and heavy across the top, out past the outer
   // corner in a wing that tapers to a point.
   const lashLine = stroke(
@@ -1451,11 +1473,36 @@ function face(
   const blinks = [...plan.blinks, ...autoBlinks(plan.every, duration)].sort(
     (a, b) => a - b,
   );
+  const expressionKey = (t: number) => {
+    let key: AnimeFacePlan["expressions"][number] | undefined;
+    for (const each of plan.expressions) {
+      if (each.time <= t + 1e-9) {
+        key = each;
+        continue;
+      }
+      // Adjacent explicit weights of the same expression are a continuous ramp.
+      if (
+        key &&
+        key.name === each.name &&
+        key.weight !== undefined &&
+        each.weight !== undefined
+      ) {
+        return {
+          ...key,
+          weight: THREE.MathUtils.lerp(
+            key.weight,
+            each.weight,
+            (t - key.time) / (each.time - key.time),
+          ),
+        };
+      }
+      break;
+    }
+    return key;
+  };
   const expressionAt = (t: number): AnimeExpression => {
-    let name: AnimeExpression = restExpression;
-    for (const each of plan.expressions)
-      if (each.time <= t + 1e-9) name = each.name;
-    return name;
+    const key = expressionKey(t);
+    return !key || key.weight === 0 ? restExpression : key.name;
   };
   const vowelAt = (t: number): AnimeMouth => {
     let vowel: AnimeMouth = "rest";
@@ -1539,7 +1586,23 @@ function face(
     );
     const eyeWarp = warps.eye(z);
     const middle = placeWith(eyeWarp, z * EYE_MIDDLE[0], EYE_MIDDLE[1] - 0.03);
-    const eyeAt = (t: number) => EXPRESSION_EYES[expressionAt(t)];
+    const eyeAt = (t: number) => {
+      const key = expressionKey(t);
+      const rest = EXPRESSION_EYES[restExpression];
+      if (!key || key.weight === 0) return rest;
+      const e = EXPRESSION_EYES[key.name];
+      const k = key.weight ?? 1;
+      if (k === 1) return e;
+      const open =
+        (rest.glad ? 0 : rest.open) * (1 - k) + (e.glad ? 0 : e.open) * k;
+      return {
+        open,
+        glad: open < 0.14,
+        raise: rest.raise + (e.raise - rest.raise) * k,
+        tilt: rest.tilt + (e.tilt - rest.tilt) * k,
+        iris: rest.iris + (e.iris - rest.iris) * k,
+      };
+    };
     // Open: squeezed toward its lower lid as it shuts, and by expression.
     const openSize = (t: number): V3 => {
       const shut = Math.min(1, shutAt(t, winks));
@@ -1572,7 +1635,7 @@ function face(
       );
     else if (!painted("eyes")) {
       const drawn: SceneNode[] = about(
-        openEye(z, palette.eyes, lashes),
+        openEye(z, palette.eyes, lashes, head?.pupil),
         middle,
         eyeWarp,
       );
@@ -1795,7 +1858,9 @@ function face(
     const keys = keysOf(
       (t) =>
         mouthAt(t) === shape && teethAt(shape, t) === teeth && drawnAt(t)
-          ? 1
+          ? vowelAt(t) === "rest" && expressionAt(t) !== restExpression
+            ? 1 - 0.34 * (1 - (expressionKey(t)?.weight ?? 1))
+            : 1
           : HIDDEN,
       mouthMarks,
       duration,
@@ -2411,7 +2476,10 @@ function animeNodes(
   const shown = (bone: string): boolean => !all && !bare.has(bone);
 
   const skin = palette.skin;
-  const skinToon = toonFor(skin, { shade: [0.9, 0.72, 0.74] });
+  const skinToon = toonFor(skin, {
+    shade: [0.9, 0.72, 0.74],
+    gloss: headSpec?.skinGloss ?? 0,
+  });
   // The hair's shadow a deeper, warmer tone of it (gold to amber), its ink a
   // dark tone of it too, finer than the body's.
   const hairToon: Toon = {
@@ -2472,7 +2540,11 @@ function animeNodes(
   const neckY = J("neck")[1];
   const torso = (y: number) => {
     const t = (y - hipY) / (neckY - hipY);
-    const k = W * S;
+    // Both the skin and the fitted clothing sample this same section.
+    // Keep hip and shoulder joins fixed and do not change bone lengths.
+    const build = headSpec?.build ?? 1;
+    const k =
+      W * S * (1 + (build - 1) * ramp(t, 0, 0.26) * (1 - ramp(t, 0.55, 0.88)));
     return {
       side:
         k *

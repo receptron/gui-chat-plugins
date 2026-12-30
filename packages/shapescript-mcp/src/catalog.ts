@@ -148,8 +148,8 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "motion",
-      "Formula over time. In 8.89+ publish transform keys or timed sin/cos/abs formulas as part.kind motion with export define Rise motion { ... }. Use motion Rise inside animate, with the model outside the rule. From 8.92 use motion Rise delay 2 to hold the first pose for two seconds before starting. A motion can also switch lit windows with visible keys.",
-      "時間式",
+      "In 8.110+ export define Hello motion { face { key 1 expression smile weight .7 } } then rig anime { perform Hello }. Publish as motion. Combine life, face and dance once each, using literal numbers. Formula over time. In 8.89+ publish transform keys or timed sin/cos/abs formulas as part.kind motion with export define Rise motion { ... }. Use motion Rise inside animate, with the model outside the rule. From 8.92 use motion Rise delay 2 to hold the first pose for two seconds before starting. A motion can also switch lit windows with visible keys.",
+      "時間式 演技 perform",
       "animate {\nduration 3\nmotion position sin(time) 0 0\nsphere\n}",
     ],
     [
@@ -768,6 +768,12 @@ cube {
       'vrm "Ani.vrm" { face { key 0 expression smile } }',
     ],
     [
+      "life",
+      "Idle motion on rig anime. Strengths 0..1, integer seed, up to 120 s. Explicit gaze overrides eyeMotion. Add cheeks and jaw (-1..1), pupil (.6..1.5), build (.8..1.2), skinGloss (0..1) on separate lines inside animeHead.",
+      "呼吸 瞬き 視線 表情 重心 人物 acting performance portrait pupil",
+      "rig anime {\n life {\n seed 42\n breathing .6\n blink .65\n eyeMotion .4\n weightShift .35\n secondaryMotion .4\n }\n}",
+    ],
+    [
       "gaze",
       "Look direction: gaze camera on a vrm, and on a rig anime in the same words",
       "視線 カメラ目線 目線 eyes eyeline",
@@ -775,7 +781,7 @@ cube {
     ],
     [
       "reach",
-      "Hand target",
+      "Hand target. On rig anime in 8.110+ use reach right { lock 0 2 position .31 1.1 .19 } for the wrist or plant left { lock 0 2 position 0 0 -.083 } for the sole, in rig coordinates.",
       "手を伸ばす",
       'vrm "Ani.vrm" { reach right target -.25 1.3 .32 duration 5 }',
     ],
