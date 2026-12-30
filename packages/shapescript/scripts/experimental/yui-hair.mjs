@@ -37,14 +37,15 @@ export function addHair(head) {
     );
   }
   const locks = [];
-  function grid(m, n, point, closed = true) {
+  function grid(m, n, point, closed = true, headSpace = false) {
     locks.push({ start: p.length, m, n });
     for (let i = 0; i <= m; i++) {
       const sample = point(i / m);
       for (let j = 0; j < n; j++) {
         const id = p.length / 3;
         let [pt, brightness] = sample(j / n);
-        shape(pt);
+        if (headSpace) p.push(pt.x, pt.y, pt.z);
+        else shape(pt);
         const { x, y } = pt;
         brightness *=
           0.82 +
@@ -63,7 +64,7 @@ export function addHair(head) {
     }
   }
   // Underlayer closes the crown and follows the nape.
-  grid(32, 96, (t) => (u) => {
+  grid(17, 52, (t) => (u) => {
     const a = 2 * PI * u;
     const stop =
       0.94 +
@@ -2209,6 +2210,161 @@ export function addHair(head) {
       ];
     };
   });
+  // Wind the lower right side of the bob back around the neck.
+  // Rotate the whole cross section, including the fine exterior strands.
+  for (let i = 0; i < p.length; i += 3) {
+    const x = p[i],
+      y = p[i + 1],
+      z = p[i + 2];
+    const bend =
+      0.46 *
+      T.MathUtils.smoothstep(x, 64, 102) *
+      T.MathUtils.smoothstep(-y, -42, 50) *
+      T.MathUtils.smoothstep(z, -60, 18);
+    p[i] = x * cos(bend) + z * sin(bend);
+    p[i + 2] = z * cos(bend) - x * sin(bend);
+  }
+  // Frame the forehead with overlapping, tapered locks. Sweep flattened
+  // cross sections in the final head frame, keeping the ends independent.
+  function curl(knots, radius, tone) {
+    const path = new T.CatmullRomCurve3(knots.map((q) => new V(...q)));
+
+    grid(
+      20,
+      10,
+      (t) => {
+        const center = path.getPointAt(t),
+          tangent = path.getTangentAt(t);
+        const side = new V(-tangent.y, tangent.x, 0).normalize();
+        const outward = tangent.clone().cross(side).normalize();
+        const taper =
+          (0.38 + 0.62 * sin(PI * t)) *
+          (1 - T.MathUtils.smoothstep(t, 0.58, 1));
+        return (u) => {
+          const a = PI * 2 * u;
+          const q = center
+            .clone()
+            .addScaledVector(side, radius * taper * cos(a))
+            .addScaledVector(outward, radius * taper * 0.3 * sin(a));
+          return [
+            q,
+            tone *
+              (0.92 + 0.42 * cos(a * 4) + 0.2 * sin(a)) *
+              (0.76 + 0.54 * sin(t * PI)),
+          ];
+        };
+      },
+      true,
+      true,
+    );
+  }
+  curl(
+    [
+      [16, 92, 50],
+      [13, 74, 80],
+      [1, 50, 101],
+      [-18, 39, 102],
+      [-39, 23, 93],
+      [-64, 8, 77],
+    ],
+    10,
+    0.91,
+  );
+  curl(
+    [
+      [17, 93, 48],
+      [16, 73, 78],
+      [9, 48, 99],
+      [0, 30, 101],
+      [-12, 19, 96],
+      [-26, 16, 91],
+    ],
+    2.8,
+    1.23,
+  );
+  curl(
+    [
+      [19, 95, 47],
+      [20, 69, 81],
+      [16, 46, 95],
+      [10, 28, 96],
+      [-2, 15, 94],
+      [-14, 12, 92],
+    ],
+    1.15,
+    1.365,
+  );
+  curl(
+    [
+      [-49, 80, 52],
+      [-71, 44, 64],
+      [-86, 21, 60],
+      [-101, 10, 48],
+      [-118, 7, 39],
+      [-129, 14, 30],
+    ],
+    4.3,
+    0.91,
+  );
+  curl(
+    [
+      [-83, 23, 43],
+      [-105, -2, 39],
+      [-116, -24, 25],
+      [-117, -42, 13],
+      [-106, -57, 2],
+    ],
+    3.9,
+    1.02,
+  );
+  curl(
+    [
+      [66, 46, 42],
+      [82, 26, 32],
+      [99, 4, -6],
+      [105, -16, -19],
+      [96, -37, -28],
+      [82, -56, -26],
+    ],
+    4.8,
+    0.91,
+  );
+  curl(
+    [
+      [15, 95, 48],
+      [4, 70, 85],
+      [-9, 51, 104],
+      [-22, 36, 105],
+      [-41, 24, 94],
+      [-72, 5, 63],
+    ],
+    7.8,
+    0.79,
+  );
+  curl(
+    [
+      [-59, 48, 56],
+      [-88, 17, 54],
+      [-106, -7, 35],
+      [-109, -29, 10],
+      [-96, -55, -11],
+      [-77, -72, -18],
+    ],
+    6.8,
+    0.76,
+  );
+  curl(
+    [
+      [14, 89, 58],
+      [7, 64, 92],
+      [-1, 47, 105],
+      [-15, 31, 105],
+      [-35, 21, 96],
+      [-61, 12, 72],
+    ],
+    1.25,
+    1.45,
+  );
   const g = new T.BufferGeometry();
   g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
   g.setAttribute("position", new T.Float32BufferAttribute(p, 3));

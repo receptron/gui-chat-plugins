@@ -31,7 +31,7 @@ try {
     return pixels;
   }, images);
   // Fixed patches on the reference crop, x relative to the center.
-  // Vertical registration only. This does not measure horizontal error or identity.
+  // Measure each axis separately. Repeated colors may have no unique fit.
   const groups = [
     [
       "L1",
@@ -79,28 +79,40 @@ try {
       : 0.8 * data[i + 1] + 0.2 * data[i];
   }
   for (const [index, render] of renders.entries()) {
-    const offsets = [];
+    const offsets = [],
+      columns = [];
     for (const [name, xs, ys] of groups) {
       const lip = name === "low" || name === "top";
-      const rows = xs.map((x, i) => {
-        let best = Infinity,
-          offset = 0;
-        for (let dy = -4; dy <= 4; dy++) {
-          let score = 0;
-          for (let y = ys[i] - 2; y <= ys[i] + 2; y++)
-            for (let col = x - 1; col <= x + 1; col++) {
-              const d =
-                value(reference, col, y, lip) - value(render, col, y + dy, lip);
-              score += Math.min(Math.abs(d), 65) ** 2;
-            }
-          if (score < best) {
-            best = score;
-            offset = dy;
+      const match = (horizontal) =>
+        xs.map((x, i) => {
+          let best = Infinity,
+            offset = null;
+          for (let shift = -4; shift <= 4; shift++) {
+            let score = 0;
+            for (let y = ys[i] - 2; y <= ys[i] + 2; y++)
+              for (let col = x - 1; col <= x + 1; col++) {
+                const d =
+                  value(reference, col, y, lip) -
+                  value(
+                    render,
+                    col + (horizontal ? shift : 0),
+                    y + (horizontal ? 0 : shift),
+                    lip,
+                  );
+                score += Math.min(Math.abs(d), 65) ** 2;
+              }
+            if (score < best) {
+              best = score;
+              offset = shift;
+            } else if (score === best) offset = null;
           }
-        }
-        return offset;
-      });
-      console.log(name, rows.join(" "));
+          return offset;
+        });
+      const rows = match(false);
+      const horizontal = match(true);
+      columns.push(...horizontal);
+      console.log(name, rows.map((v) => v ?? "?").join(" "));
+      console.log(name + " x", horizontal.map((v) => v ?? "?").join(" "));
       offsets.push(...rows);
     }
     function rgbDifference(x0, x1, y0, y1, signed = false) {
@@ -126,6 +138,9 @@ try {
     }
     console.log(files[index + 1], {
       sameRow: offsets.filter((v) => v === 0).length,
+      sameColumn: columns.filter((v) => v === 0).length,
+      ambiguousRows: offsets.filter((v) => v === null).length,
+      ambiguousColumns: columns.filter((v) => v === null).length,
       total: offsets.length,
       maeRGB: rgbDifference(96, 199, 94, 201),
       // Left/right refer to the image, not anatomical sides.

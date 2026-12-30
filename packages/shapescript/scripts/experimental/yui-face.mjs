@@ -133,7 +133,7 @@ function profileDepth(x, y, z) {
     2.6 * bell((abs(x) - 22) / 20, (y + 58) / 22);
   return 1.15 * envelope * (midface + chin + nose + mouth);
 }
-// Filter only the mandibular normals along the head meridians. Uneven
+// Filter cheek and jaw normals across adjacent meridians. Uneven
 // cross-section spacing can cause bands under grazing illumination.
 // Never feed smoothed values into later rows or change the silhouette.
 function softenJaw(geo, columns) {
@@ -141,26 +141,36 @@ function softenJaw(geo, columns) {
   const position = geo.getAttribute("position");
   const direction = new T.Vector3(),
     sample = new T.Vector3();
-  // Copy the lower rows plus the five rows sampled above the jaw.
-  const last = Math.min(normal.count, 43 * columns);
+  // Include the five rows sampled above the cheek.
+  const last = Math.min(normal.count, 64 * columns);
   const source = normal.array.slice(0, last * 3);
   for (let k = columns; k < last - 5 * columns; k++) {
     const y = position.getY(k),
       z = position.getZ(k);
     const strength =
-      T.MathUtils.smoothstep(-y, 51, 72) *
+      T.MathUtils.smoothstep(-y, 27, 58) *
       T.MathUtils.smoothstep(y, -99, -90) *
       T.MathUtils.smoothstep(z, -22, 14) *
-      (1 - T.MathUtils.smoothstep(z, 56, 76));
+      (1 - T.MathUtils.smoothstep(z, 62, 81));
     if (!strength) continue;
+    // Exclude both the sculpted expression lines around the mouth
+    // and the seam at the back of the head.
+    const side = T.MathUtils.smoothstep(abs(position.getX(k)), 22, 40);
+    if (k % columns < 3 || k % columns >= columns - 3) continue;
     direction.set(0, 0, 0);
     for (let j = -Math.min(5, Math.floor(k / columns)); j <= 5; j++) {
-      sample.fromArray(source, (k + j * columns) * 3);
-      direction.addScaledVector(sample, 6 - abs(j));
+      for (let i = -3; i <= 3; i++) {
+        sample.fromArray(source, (k + j * columns + i) * 3);
+        direction.addScaledVector(sample, (6 - abs(j)) * (4 - abs(i)));
+      }
     }
     sample
       .fromArray(source, 3 * k)
-      .lerp(direction.normalize(), strength)
+      .lerp(
+        direction.normalize(),
+        strength *
+          T.MathUtils.lerp(T.MathUtils.smoothstep(-y, 51, 72), 1, side),
+      )
       .normalize();
     normal.setXYZ(k, sample.x, sample.y, sample.z);
   }
@@ -274,8 +284,8 @@ function pigment() {
       y = -8 - random() * 23 - abs(x) * 0.18;
     const cx = n * (0.5 + x / 160),
       cy = n * (0.5 + y / 210);
-    const r = 0.48 + random() ** 2 * 1.42,
-      f = (0.046 + 0.18 * random() ** 3) * bell((y + 21) / 17);
+    const r = 0.56 + random() ** 2 * 1.64,
+      f = (0.05 + 0.218 * random() ** 3) * bell((y + 21) / 17);
     for (let a = Math.floor(cx) - 5; a <= cx + 5; a++)
       for (let b = Math.floor(cy) - 5; b <= cy + 5; b++) {
         const depth = f * bell((a - cx) / r, (b - cy) / r);
@@ -686,13 +696,14 @@ export function addFace(head, eyes = null) {
           : lash,
       ];
     }
+    const irisOffset = s < 0 ? 1.82 : 1.69;
     // Recess the limbus behind the lash line. The cornea bows forward
     // and faces the viewer at the iris instead of following the temple.
     function globe(u, v) {
       const [x, y, z] = edge(u, v);
       const span = sin(PI * u) * (1 - max(blink, s === 1 ? wink : 0));
       const dome = 4 * v * (1 - v) * span;
-      const axis = abs(x) - 29.81 + s * 1.77;
+      const axis = abs(x) - 29.81 + s * irisOffset;
       return [
         x,
         y,
@@ -704,7 +715,7 @@ export function addFace(head, eyes = null) {
       52,
       (u, v) => {
         const [x, y, z] = globe(u, v),
-          localX = x - s * 29.81 + 1.77,
+          localX = x - s * 29.81 + irisOffset,
           localY = y - 1.74 - s * 0.86,
           // Project into the rotating iris frame on a spherical eyeball.
           localZ = sqrt(max(0, eyeRadius ** 2 - localX ** 2 - localY ** 2)),
@@ -733,7 +744,7 @@ export function addFace(head, eyes = null) {
           color(0x985728),
           (0.104 +
             0.16 * lower +
-            0.13 * crescent +
+            0.09 * crescent +
             (s < 0 ? 0.22 : 0.064) * bell((lateral + 4.8) / 2.4, dy / 3.25)) *
             fiber,
         );
@@ -754,7 +765,7 @@ export function addFace(head, eyes = null) {
           const pigment = eyes.iris(dx * s, dy).multiplyScalar(0.69);
           iris.lerp(pigment, 0.31 * (1 - T.MathUtils.smoothstep(r, 5.8, 7.16)));
         }
-        if (s > 0) iris.multiplyScalar(1 - 0.14 * bell(r / 5.4));
+        if (s > 0) iris.multiplyScalar(1 - 0.2 * bell(r / 5.4));
         c.lerp(iris, T.MathUtils.smoothstep(7.81 - r, 0, 0.75));
         c.multiplyScalar(
           (1 - (s < 0 ? 0.12 : 0.19) * v ** 3) *
@@ -782,7 +793,7 @@ export function addFace(head, eyes = null) {
           : s < 0
             ? 1.89
             : 1.87;
-        const glint = bell((shineX - keyX) / 0.52, (shineY - keyY) / 0.46);
+        const glint = bell((shineX - keyX) / 0.54, (shineY - keyY) / 0.48);
         const reflectedStrip = bell(
           (shineX - keyX + 1.18) / 1.85,
           (shineY - keyY - 0.1) / 0.29,
@@ -805,7 +816,7 @@ export function addFace(head, eyes = null) {
           color(0xfff9ec).multiplyScalar(
             visibility *
               ((eyes ? 2.75 : 2.4) * glint +
-                0.216 * reflectedStrip +
+                0.16 * reflectedStrip +
                 (s < 0 ? 0.18 : 0.5) * windowEdge +
                 0.017 * rim +
                 0.11 *
@@ -1169,7 +1180,7 @@ export function addFace(head, eyes = null) {
           (s < 0 ? 0.83 : 0.73 + 0.12 * bell(x / 4.5)) *
             sin(PI * u) *
             sin(v * PI),
-        color(s < 0 ? 0xdd816c : 0xc46548)
+        color(s < 0 ? 0xdd816c : 0xc56548)
           .lerp(skin, v ** (s < 0 ? 5.6 : 4.8) * 0.87)
           .lerp(
             color(0x9f6a59),
