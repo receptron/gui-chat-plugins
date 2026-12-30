@@ -18,11 +18,17 @@ export function addHair(head) {
       falloff((x - 51) / 32, (y - 30) / 48) * T.MathUtils.smoothstep(z, 22, 56);
     const temple = falloff((Math.abs(x) - 65) / 20, (y + 3) / 42);
     p.push(
-      x + fringe * 4.5 + lift * 4 + Math.sign(x) * temple * 3.4,
-      y +
-        -8 * fringe -
+      x +
+        fringe * 7.5 +
+        lift * 4 +
+        Math.sign(x) *
+          (temple * 7.4 + 5 * falloff((y + 36) / 34, (Math.abs(x) - 93) / 22)),
+      y -
+        3 * fringe -
         10 * T.MathUtils.smoothstep(y, 80, 123) -
-        8 * T.MathUtils.smoothstep(-y, 42, 96) +
+        15 *
+          T.MathUtils.smoothstep(-y, 32, 96) *
+          T.MathUtils.smoothstep(95 - Math.abs(x), 0, 45) +
         4 * lift +
         10 *
           falloff(z / 25, (y + 20) / 31) *
@@ -40,6 +46,9 @@ export function addHair(head) {
         const { x, y } = pt;
         brightness *=
           0.82 +
+          3.6 *
+            falloff((x + 5) / 24, (y - 51) / 27) *
+            T.MathUtils.smoothstep(pt.z, 45, 70) +
           0.95 * falloff((x + 8) / 66, (y - 81) / 32) +
           0.35 * falloff((x - 70) / 47, (y - 29) / 35);
         uv.push(j / n, i / m);
@@ -459,9 +468,9 @@ export function addHair(head) {
     [
       [14, 81, 55],
       [11, 78, 75],
-      [4, 52, 85],
-      [-9, 37, 85],
-      [-28, 31, 79],
+      [10, 49, 87],
+      [-6, 31, 94],
+      [-26, 26, 91],
     ],
     [
       [11, 78, 51],
@@ -513,7 +522,7 @@ export function addHair(head) {
     lock(
       pts,
       [21, 21, 18, 18, 16, 17, 12, 7, 23, 19, 19, 17, 11][i],
-      i === 7 ? 3 : 8,
+      i === 7 ? 4.5 : 8,
       axis,
       0.95 + 0.16 * cos(i * 4),
     );
@@ -780,8 +789,8 @@ export function addHair(head) {
       [11, 97, 53],
       [9, 80, 85],
       [4, 50, 94],
-      [-7, 31, 96],
-      [-23, 22, 92],
+      [-4, 31, 99],
+      [-18, 23, 98],
     ],
     4,
     2,
@@ -820,8 +829,8 @@ export function addHair(head) {
       [11, 82, 74],
       [6, 55, 90],
       [-2, 32, 94],
-      [-12, 16, 93],
-      [-24, 11, 88],
+      [-10, 22, 97],
+      [-23, 18, 95],
     ],
     3.6,
     2,
@@ -832,8 +841,8 @@ export function addHair(head) {
     [
       [4, 96, 66],
       [-8, 77, 82],
-      [-33, 39, 87],
-      [-57, 27, 73],
+      [-32, 32, 93],
+      [-59, 21, 84],
       [-78, 4, 70],
       [-98, 8, 54],
     ],
@@ -952,16 +961,16 @@ export function addHair(head) {
       roughness: 0.27,
     }),
   );
-  clip.position.set(96, 43, 39);
+  clip.position.set(84, 42, 59);
   clip.quaternion.setFromUnitVectors(
     new V(0, 1, 0),
-    new V(0.43, 0.23, -1).normalize(),
+    new V(0.55, 0.25, -1).normalize(),
   );
   const pin = clip.geometry.attributes.position;
   for (let i = 0; i < pin.count; i++) {
     const x = pin.getX(i),
       y = pin.getY(i);
-    pin.setX(i, x + 3 - 0.011 * y * y);
+    pin.setX(i, x + 3 - 0.004 * y * y);
   }
   clip.geometry.computeVertexNormals();
   head.add(clip);

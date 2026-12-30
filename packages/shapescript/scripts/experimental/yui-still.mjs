@@ -87,8 +87,10 @@ export async function still(renderer, scene, camera, angle, samples, clay) {
       .addScaledVector(side, r * Math.cos(theta))
       .addScaledVector(up, r * Math.sin(theta))
       .multiplyScalar(500);
-    const x = (((i * 0.75487766) % 1) - 0.5) * 0.3,
-      y = (((i * 0.56984029) % 1) - 0.5) * 0.3;
+    // Jitter in the 290 x 319 portrait grid to soften subpixel strand detail.
+    const footprint = clay ? 0.3 : 0.86;
+    const x = (((i * 0.75487766) % 1) - 0.5) * footprint,
+      y = (((i * 0.56984029) % 1) - 0.5) * footprint;
     Object.assign(camera, {
       left: -145 + x,
       right: 145 + x,
