@@ -189,30 +189,30 @@ function contour(rows, u) {
 // Inner to outer canthus, lower rim, upper rim, lash thickness.
 const lids = [
   [
-    [18.5, -4.61, -4.61, 0.23],
+    [17.45, -4.94, -4.94, 0.23],
     [20, -4.57, -1.89, 1.15],
-    [22, -4.37, 1.6, 1.82],
-    [25, -4.83, 4.23, 2.65],
+    [22, -4.67, 1.6, 1.82],
+    [25, -4.83, 4.07, 2.65],
     [28, -5.35, 5.4, 2.5],
-    [32, -6.15, 6.29, 3.68],
-    [36, -5.85, 5.88, 3.67],
-    [40, -5.2, 4.25, 5.12],
-    [43, -3.28, 4.22, 4.7],
-    [45, -3.8, 1.8, 4.5],
-    [47.79, -2.85, -2.85, 5.1],
+    [32, -6.15, 6.86, 3.72],
+    [36, -5.85, 6.43, 3.55],
+    [40, -5.15, 4.59, 4.94],
+    [43, -3.54, 3.97, 4.72],
+    [45, -3.65, 1.8, 4.5],
+    [47.79, -2.15, -2.15, 5.1],
   ],
   [
-    [14.9, -3.4, -3.4, 0.2],
+    [13.86, -4.34, -4.34, 0.2],
     [16.7, -3.25, 0.84, 1.53],
-    [19, -2.8, 4.22, 1.96],
-    [22, -3.98, 6.47, 2.51],
-    [25, -4.4, 7.23, 3.85],
+    [19, -3.02, 4.22, 1.96],
+    [22, -3.62, 6.47, 2.51],
+    [25, -3.81, 7.23, 3.85],
     [29, -3.93, 7.59, 4.08],
-    [33, -4.23, 7.6, 3.95],
+    [33, -3.81, 7.6, 3.95],
     [37, -3.18, 6.8, 4],
-    [40, -1.88, 6.5, 3.46],
+    [40, -1.68, 6.5, 3.46],
     [42.4, 0.14, 4.87, 3.1],
-    [45, 1.97, 1.97, 3.1],
+    [45, 2.39, 2.39, 3.1],
   ],
 ];
 // Upper vermilion border, lip seal and lower vermilion border.
@@ -248,7 +248,7 @@ export function addFace(head) {
       .lerp(
         shadow,
         0.43 * bell((a - 28) / 21, (y - 8) / 9) +
-          (0.36 + sgn * 0.093) * bell((a - 27) / 15, (y + 8.5) / 3.3) +
+          (0.36 + sgn * 0.08) * bell((a - 27) / 15, (y + 8.22) / 2.68) +
           0.43 * bell((a - 22) / 4, (y + 58) / 4) +
           0.27 * bell(x / 15, (y + 67) / 5) +
           0.19 * bell(x / 11, (y + 40) / 3.4),
@@ -369,7 +369,7 @@ export function addFace(head) {
       const y =
         low +
         smile * 2.8 +
-        (high - low + ((s < 0 ? 0.31 : 0.52) + open * 2) * arc) *
+        (high - low + ((s < 0 ? 0.41 : 0.48) + open * 2) * arc) *
           v *
           (1 - shut) +
         shut * arc * (smile * 7 + 1);
@@ -382,7 +382,7 @@ export function addFace(head) {
       const [x, y, z] = edge(u, v);
       const span = sin(PI * u) * (1 - max(blink, s === 1 ? wink : 0));
       const dome = 4 * v * (1 - v) * span;
-      const axis = abs(x) - 29.84 + s * 1.83 - s * gaze * 5;
+      const axis = abs(x) - 29.81 + s * 1.77 - s * gaze * 5;
       return [
         x,
         y,
@@ -390,12 +390,12 @@ export function addFace(head) {
       ];
     }
     moving(
-      72,
-      30,
+      116,
+      52,
       (u, v) => {
         const [x, y, z] = globe(u, v),
-          dx = abs(x) - 29.84 + s * 1.83 - s * gaze * 5,
-          dy = y - 1.85 - s * 0.88;
+          dx = abs(x) - 29.81 + s * 1.77 - s * gaze * 5,
+          dy = y - 1.74 - s * 0.86;
         const r = Math.hypot(dx, dy);
         const c = color(0xffe5dc).lerp(
           color(0x64392e),
@@ -403,47 +403,72 @@ export function addFace(head) {
         );
         // Pigment, warm lower crescent and the dark limbal ring follow
         // the pupil. Keep corneal reflections independent of those bands.
-        const radial = Math.atan2(dy, dx);
+        const lateral = dx * s;
+        const radial = Math.atan2(dy, lateral);
         const fiber =
-          1 + 0.13 * cos(radial * 23 + sin(r * 2)) + 0.08 * sin(radial * 47);
-        const lower = T.MathUtils.smoothstep(1 - dy, 0, 7);
-        const crescent = bell((r - 5.28) / 1.25) * lower;
-        const iris = color(0x24140c).lerp(
-          color(0x925025),
-          (0.13 + 0.26 * lower + 0.21 * crescent) * fiber,
+          1 +
+          0.17 * cos(radial * 23 + sin(r * 2)) +
+          0.125 * sin(radial * 41 + r * 0.75) +
+          0.09 * cos(radial * 13);
+        const lower = T.MathUtils.smoothstep(3.6 - dy, 0, 8.1);
+        const crescent = bell((r - 5.04) / 1.22) * lower;
+        const iris = color(0x20120b).lerp(
+          color(0x985728),
+          (0.104 +
+            0.21 * lower +
+            0.13 * crescent +
+            (s < 0 ? 0.22 : 0.064) * bell((lateral + 4.8) / 2.4, dy / 3.25)) *
+            fiber,
         );
+        // Amber collarette just outside the pupil and narrow dark limbus.
+        const pupil = Math.hypot(lateral - 0.19, dy - 0.26);
         iris.add(
-          color(0xffb764).multiplyScalar(
-            0.046 * bell((dx + 0.36) / 3.1, (dy + 4.9) / 0.85),
+          color(0xffbf77).multiplyScalar(
+            0.037 * bell((pupil - 4.09) / 0.54) * lower * fiber +
+              0.022 * bell((lateral + 1.1) / 3.1, (dy + 4.9) / 0.85),
           ),
         );
-        iris.lerp(color(0x160a07), T.MathUtils.smoothstep(r, 5.6, 6.61));
-        iris.lerp(color(0x060301), T.MathUtils.smoothstep(4.18 - r, 0, 0.92));
-        c.lerp(iris, T.MathUtils.smoothstep(7.93 - r, 0, 0.92));
+        iris.lerp(color(0x150703), T.MathUtils.smoothstep(r, 5.63, 6.48));
+        iris.lerp(
+          color(0x030101),
+          T.MathUtils.smoothstep(3.65 - pupil, 0, 0.89),
+        );
+        c.lerp(iris, T.MathUtils.smoothstep(7.81 - r, 0, 0.75));
         c.multiplyScalar(
           (1 - 0.36 * v ** 3) *
-            (s < 0 ? 1.03 : 0.77) *
-            (1 - 0.83 * bell(u / 0.236)) *
-            (1 - (s < 0 ? 0.63 : 0.18) * bell((1 - u) / (s < 0 ? 0.24 : 0.18))),
+            (s < 0 ? 1.08 : 0.89) *
+            (1 - 0.78 * bell(u / 0.227)) *
+            (1 - (s < 0 ? 0.7 : 0.17) * bell((1 - u) / (s < 0 ? 0.24 : 0.18))),
         );
         // The lid occludes the sclera. Keep the two studio reflections
         // on the corneal surface, independent of the iris pigment.
         const lid = bell((v - 1) / 0.26) + 0.33 * bell(v / 0.16);
-        c.multiplyScalar(1 - 0.45 * lid);
-        const glint = bell((dx * s - 2.78) / 0.82, (dy - 1.66) / 0.66);
-        const softbox = bell((dx * s + 1.42) / 2.3, (dy - 2.72) / 0.64);
+        c.multiplyScalar(1 - 0.42 * lid);
+        const keyX = s < 0 ? 3.25 : 1.81;
+        const keyY = s < 0 ? 1.89 : 1.87;
+        const glint = bell((lateral - keyX) / 0.64, (dy - keyY) / 0.56);
+        const reflectedStrip = bell(
+          (lateral - keyX + 1.18) / 1.85,
+          (dy - keyY - 0.1) / 0.29,
+        );
+        const windowEdge = bell(
+          (lateral - 4.6) / 0.36,
+          (dy - 1.68 + 0.44 * (lateral - 4.6)) / 1.29,
+        );
         const rim = bell((r - 6.38) / 0.38, (dy + 5) / 2.65);
         c.add(
-          color(0xfff6e8).multiplyScalar(
-            1.82 * glint +
-              0.05 * softbox +
-              0.014 * rim +
-              0.21 * bell((dx * s - 1.05) / 0.59, (dy - 1.49) / 0.46),
+          color(0xfff9ec).multiplyScalar(
+            2.4 * glint +
+              0.19 * reflectedStrip +
+              (s < 0 ? 0.07 : 0.69) * windowEdge +
+              0.013 * rim +
+              0.11 *
+                bell((lateral - keyX - 1.35) / 0.44, (dy - keyY - 0.16) / 0.48),
           ),
         );
         return [x, y, z, c];
       },
-      { roughness: 0.78, userData: { eye: true } },
+      { roughness: 0.92, userData: { eye: true } },
     );
     for (const top of [0, 1]) {
       moving(72, 4, (u, v) => {
@@ -472,13 +497,15 @@ export function addFace(head) {
           const arc = sin(PI * u) ** 0.55,
             t = abs(b - y) / (top ? 10 : 8);
           const fade = 1 - T.MathUtils.smoothstep(v, 0.38, 1);
-          const bulge = top ? arc * 1.55 * sin(min(PI, t * PI * 1.33)) : 0;
+          const bulge = top
+            ? arc * 1.55 * sin(min(PI, t * PI * 1.33))
+            : 0.49 * arc * bell((t - 0.54) / 0.39);
           const dz =
             ((z - front(x, y)) * max(0, 1 - t) ** (top ? 1 : 3) + bulge) * fade;
           const tint = top
-            ? 0.07 + 0.54 * arc * bell((t - 0.55) / 0.11) + 0.12 * (1 - v)
-            : 0.058 +
-              (0.38 + 0.5 * u ** 4) * bell(t / 0.26) +
+            ? 0.025 + 0.23 * arc * bell((t - 0.61) / 0.115) + 0.045 * (1 - v)
+            : 0.05 +
+              (0.39 + 0.58 * u ** 4) * bell(t / 0.26) +
               (s > 0 ? 0.23 * bell((u - 0.7) / 0.16, t / 0.36) : 0);
           return [
             a,
@@ -488,7 +515,7 @@ export function addFace(head) {
               .lerp(shadow, tint * fade)
               .multiplyScalar(
                 1 -
-                  (s < 0 ? 0.62 : 0.23) *
+                  (s < 0 ? 0.63 : 0.21) *
                     bell((u - 0.91) / 0.22, v / 0.51) *
                     fade,
               ),
@@ -496,19 +523,24 @@ export function addFace(head) {
         },
         skinMaterial,
       );
-      moving(48, 3, (u, v) => {
-        const [x, y, z, lash] = edge(u, top);
-        return [
-          x,
-          y + (v - 0.04) * (top ? lash : -0.44),
-          front(x, y + (v - 0.04) * (top ? lash : -0.44)) +
-            z -
-            front(x, y) +
-            (top ? 0.94 : 0.12) +
-            sin(v * PI) * (top ? 0.68 : 0.038),
-          top ? ink.clone().lerp(shadow, 0.25 * v ** 3) : color(0xb9735c),
-        ];
-      });
+      moving(
+        48,
+        3,
+        (u, v) => {
+          const [x, y, z, lash] = edge(u, top);
+          return [
+            x,
+            y + (v - 0.04) * (top ? 0.84 * lash : -0.44),
+            front(x, y + (v - 0.04) * (top ? 0.84 * lash : -0.44)) +
+              z -
+              front(x, y) +
+              (top ? 0.94 : 0.12) +
+              sin(v * PI) * (top ? 0.21 : 0.038),
+            top ? ink.clone().lerp(shadow, 0.22 * v ** 3) : color(0xb9735c),
+          ];
+        },
+        { userData: { eye: true } },
+      );
     }
     // Tear meniscus between the lower lid and the sclera.
     moving(
@@ -519,55 +551,94 @@ export function addFace(head) {
         const span = sin(PI * u);
         return [
           x,
-          y - 1.31 * v * span,
+          y - 1.07 * v * span,
           z + 0.38 + 0.49 * sin(PI * v) * span,
           color(0xbd765b).lerp(
             color(0xffe8c8),
-            0.65 * bell((u - 0.55) / 0.27, (v - 0.5) / 0.24),
+            0.49 * bell((u - 0.55) / 0.21, (v - 0.5) / 0.22),
           ),
         ];
       },
       { roughness: 0.23, userData: { eye: true } },
     );
     // Fold of the upper lid, tapering before both canthi.
-    moving(52, 3, (u, v) => {
-      const t = 0.105 + 0.808 * u;
-      const [x, y, , lash] = edge(t, 1);
-      const arc = sin(t * PI) ** 0.55;
-      const width = sin(u * PI) ** 0.55;
-      const h =
-        1.4 + lash * 0.39 + arc * (1.25 + 1.48 * t) + (v - 0.5) * width * 1.06;
-      const b = y + h;
-      const k = h / (10 * (0.12 + 0.88 * arc));
-      const z =
-        front(x, b) +
-        (0.4 + 1.8 * sin(t * PI)) * (1 - k) +
-        arc * 1.7 * sin(k * PI * 1.33) -
-        0.29 * k ** 3 +
-        0.45;
-      return [
-        x,
-        b,
-        z,
-        complexion(x, b).lerp(
-          color(0x633222),
-          width * (0.98 - 0.22 * abs(2 * v - 1)),
-        ),
-      ];
-    });
-    for (let i = 0; i < 8; i++)
-      moving(6, 2, (u, v) => {
-        const [x, y, z] = edge(0.61 + i * 0.055, 1);
+    moving(
+      52,
+      3,
+      (u, v) => {
+        const t = 0.035 + 0.934 * u;
+        const [x, y, , lash] = edge(t, 1);
+        const arc = sin(t * PI) ** 0.55;
+        const width = sin(u * PI) ** 0.55;
+        const h =
+          1.29 +
+          lash * 0.36 +
+          arc * (1.72 + 1.4 * t) +
+          (v - 0.5) * width * 1.03;
+        // Smooth the crease independently of local changes in lash thickness.
+        const outer = Math.min(0.99, t + 0.12);
+        const inner = Math.max(0.01, t - 0.12);
+        const mid = 0.5 * (edge(inner, 1)[1] + edge(outer, 1)[1]);
+        const b = y + h + (s < 0 ? width * (0.4 * (mid - y) + 0.04) : 0);
+        const k = (b - y) / (10 * (0.12 + 0.88 * arc));
+        const z =
+          front(x, b) +
+          (0.4 + 1.8 * sin(t * PI)) * (1 - k) +
+          arc * 1.7 * sin(k * PI * 1.33) -
+          0.29 * k ** 3 +
+          1.08;
         return [
-          x + s * u * (1.89 + (3.56 * i) / 7),
-          y +
-            u * (4.19 - i * 0.46 + 0.7 * cos(i)) +
-            u * u * 0.7 +
-            v * 1.8 * (1 - u),
-          z + 1.0 + sin(u * PI) * 1.2 + u * 2.6,
-          ink,
+          x,
+          b,
+          z,
+          complexion(x, b).lerp(
+            color(0x562a16),
+            width * (0.93 - 0.24 * abs(2 * v - 1)),
+          ),
         ];
-      });
+      },
+      { userData: { eye: true } },
+    );
+    // Clustered root pairs, then a low, curved sweep at the outer corner.
+    // Keep the tips pointed as the moving lid closes over the cornea.
+    for (let i = 0; i < 9; i++)
+      moving(
+        9,
+        2,
+        (u, v) => {
+          const t = [0.57, 0.64, 0.68, 0.735, 0.79, 0.82, 0.881, 0.95, 0.985][
+            i
+          ];
+          const [x, y, z, lash] = edge(t, 1);
+          const length = [1.5, 2.04, 2.25, 2.9, 3.5, 3.2, 3.8, 4.2, 4.6][i];
+          const rise = [3.55, 3.5, 3.05, 2.86, 2.65, 2.02, 1.8, 1.05, 1.03][i];
+          const width = (i < 6 ? 0.89 : 1.53) * (1 - u ** 1.4);
+          const curl = (i < 6 ? 0.37 : 0.72) * sin(u * PI);
+          return [
+            x + s * u * length,
+            y + lash * 0.42 + u * rise - curl + (v - 0.5) * width,
+            z + 1.42 + sin(u * PI) * 1.2 + u * 2.6,
+            ink.clone().lerp(color(0x743621), 0.43 * u),
+          ];
+        },
+        { userData: { eye: true } },
+      );
+    // A few fine strokes below the outer corner interrupt the waterline.
+    for (let i = 0; i < 3; i++)
+      moving(
+        6,
+        2,
+        (u, v) => {
+          const [x, y, z] = edge(0.73 + 0.073 * i, 0);
+          return [
+            x + s * u * (1.15 + i * 0.55),
+            y - 0.16 - u * (2.01 - 0.2 * i) + (v - 0.5) * 1.21 * (1 - u),
+            z + 1.6 + sin(u * PI) * 0.4,
+            color(0x64351f).lerp(shadow, u),
+          ];
+        },
+        { userData: { eye: true } },
+      );
     moving(44, 6, (u, v) => {
       const x = s * (10.7 + 42 * u),
         y =

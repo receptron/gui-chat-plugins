@@ -103,17 +103,23 @@ try {
       console.log(name, rows.join(" "));
       offsets.push(...rows);
     }
-    let error = 0;
-    for (let y = 94; y < 201; y++)
-      for (let x = 96; x < 199; x++)
-        for (let ch = 0; ch < 3; ch++) {
-          const i = 4 * (y * 290 + x) + ch;
-          error += Math.abs(reference[i] - render[i]);
-        }
+    function rgbDifference(x0, x1, y0, y1) {
+      let error = 0;
+      for (let y = y0; y < y1; y++)
+        for (let x = x0; x < x1; x++)
+          for (let ch = 0; ch < 3; ch++) {
+            const i = 4 * (y * 290 + x) + ch;
+            error += Math.abs(reference[i] - render[i]);
+          }
+      return error / ((x1 - x0) * (y1 - y0) * 3);
+    }
     console.log(files[index + 1], {
       sameRow: offsets.filter((v) => v === 0).length,
       total: offsets.length,
-      maeRGB: error / (103 * 107 * 3),
+      maeRGB: rgbDifference(96, 199, 94, 201),
+      // Left/right refer to the image, not anatomical sides.
+      leftEye: rgbDifference(98, 133, 112, 139),
+      rightEye: rgbDifference(161, 196, 112, 139),
     });
   }
 } finally {
