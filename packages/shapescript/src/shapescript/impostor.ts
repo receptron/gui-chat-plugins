@@ -27,7 +27,11 @@ export const impostorSources = new WeakMap<T.Material, ImpostorSource>();
 export class ImpostorBudget {
   private texels = 0;
   private projections = 0;
-  build(source: T.Group, { resolution, views, pixels }: Options) {
+  build(
+    source: T.Group,
+    { resolution, views, pixels }: Options,
+    enabled = true,
+  ) {
     const side = resolution * views;
     if (
       !Number.isInteger(views) ||
@@ -44,7 +48,7 @@ export class ImpostorBudget {
     if (!Number.isFinite(pixels) || pixels < 0 || pixels > 1000000)
       throw Error("impostor pixels must be 0..1000000");
     const triangles = validateImpostor(source);
-    if (!pixels) return source;
+    if (!pixels || !enabled) return source;
     this.texels += side * side;
     this.projections += triangles * views * views;
     if (this.texels > 4194304 || this.projections > 4000000)

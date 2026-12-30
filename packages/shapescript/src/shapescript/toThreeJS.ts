@@ -1289,6 +1289,9 @@ export async function ensureCsgEngine(engine?: CsgEngine): Promise<void> {
 }
 
 export interface ConversionOptions {
+  /** Set false to retain source geometry at all distances on renderers
+   *  without the WebGL impostor shader. */
+  impostors?: boolean;
   /** Optional local pose source, supplied only for explicit physics bakes. */
   physicsSolver?: (scene: RigidScene, start?: number) => PhysicsRun;
   wireframe?: boolean;
@@ -3049,8 +3052,12 @@ export class Converter {
             const atlas = node.impostor.atlas;
             if (atlas && atlas.type !== "string")
               throw Error("impostor atlas expects a string literal");
-            const lod = this.impostors.build(source, args);
-            if (atlas && args.pixels) attachEmbeddedAtlas(lod, atlas.value);
+            const lod = this.impostors.build(
+              source,
+              args,
+              this.options.impostors,
+            );
+            if (atlas && lod !== source) attachEmbeddedAtlas(lod, atlas.value);
             return lod;
           } catch (e) {
             if (source) disposeObject3D(source);
