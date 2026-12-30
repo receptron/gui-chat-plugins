@@ -90,6 +90,14 @@ function front(x, y) {
 // Only the rest pose sets the pigment. Sampling in deformed coordinates
 // would make the complexion slide as the eyelids move.
 const toneGrid = atob(tones);
+// The frontal pigment fit contains lighting near the silhouette. Fade it
+// over the outer cheek and jaw in rest space, clear of lids and lip corners.
+function cheekWeight(x, y) {
+  const edge = T.MathUtils.smoothstep(abs(x), 32, 50);
+  const jaw =
+    T.MathUtils.smoothstep(-y, 36, 63) * T.MathUtils.smoothstep(abs(x), 27, 37);
+  return (edge + jaw * (1 - edge)) * T.MathUtils.smoothstep(-y, 9, 26);
+}
 function gain(x, y, z, channel) {
   const u = (52 + x * cos(0.05) + z * sin(0.05) - 0.5) / 4,
     v = (28 - y) / 4;
@@ -110,7 +118,12 @@ function gain(x, y, z, channel) {
     T.MathUtils.smoothstep(-y, 44, 74) *
     (1 - T.MathUtils.smoothstep(z, 44, 79));
   return exp(
-    0.0108 * (1 - oblique) * value * fade * T.MathUtils.smoothstep(z, 19, 65),
+    0.0108 *
+      (1 - oblique) *
+      value *
+      fade *
+      (1 - cheekWeight(x, y)) *
+      T.MathUtils.smoothstep(z, 19, 65),
   );
 }
 // The reference camera has 0.05 radians of yaw. Recede along that
@@ -421,7 +434,11 @@ export function addFace(head, eyes = null) {
       0.36 * bell((x + 54) / 7, (y + 6) / 22) -
       0.16 * bell((x - 4) / 8, (y + 43) / 4);
     c.multiplyScalar(max(0.14, shade) * (1 + 0.012 * sin(x * 772 + y * 849)));
-    return c;
+    // Retain a continuous blush around the cheekbone as frontal lighting falls away.
+    const cheekTone = skin
+      .clone()
+      .lerp(blush, 0.31 * bell((a - 38) / 27, (y + 26 - 4.1 * squeeze) / 23));
+    return c.lerp(cheekTone, 0.6 * cheekWeight(x, y));
   }
   // Cut both sockets from the head grid. The outer row of each orbital
   // patch lands exactly on the perimeter of the removed quads.
