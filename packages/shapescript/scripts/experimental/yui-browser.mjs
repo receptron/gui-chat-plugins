@@ -1,3 +1,4 @@
+import { optics } from "./yui-optics.mjs";
 import { still } from "./yui-still.mjs";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { loadGlb } from "../../src/shapescript/glb.ts";
@@ -22,8 +23,12 @@ async function start() {
     l.position.set(x, y, z);
     scene.add(l);
   }
-  const pose = addFace(head);
+
   const query = new URLSearchParams(location.search);
+  const eyes = query.has("classic")
+    ? null
+    : await optics(process.env.YUI_PLATES);
+  const pose = addFace(head, eyes);
   const clay = query.has("clay") && query.has("still");
   if (!clay) addHair(head);
   const body = new T.Group();
@@ -53,13 +58,17 @@ async function start() {
     }
     const pitch = T.MathUtils.clamp(Number(query.get("pitch")) || 0, -45, 45);
     head.rotation.set(T.MathUtils.degToRad(pitch), 0.05, 0);
-    pose(
-      query.has("closed")
+    pose({
+      view:
+        T.MathUtils.degToRad(Number(query.get("still")) || 0) - head.rotation.y,
+      pitch: head.rotation.x,
+      gaze: T.MathUtils.clamp(Number(query.get("gaze")) || 0, -1, 1),
+      ...(query.has("closed")
         ? { blink: 1 }
         : query.has("smiling")
           ? { blink: 1, smile: 1, open: 0.85 }
-          : {},
-    );
+          : {}),
+    });
     return still(
       renderer,
       scene,
@@ -75,20 +84,35 @@ async function start() {
   let full = false,
     playing = false,
     frame = 0;
+  let close = false,
+    expression = {},
+    lastPose;
   function draw() {
     const w = main.clientWidth,
       h = main.clientHeight,
       a = (yaw.value * Math.PI) / 180,
-      r = full ? Math.max(930, (345 * h) / w) : Math.max(158, (137 * h) / w),
-      y = full ? -738 : -19;
+      r = close
+        ? Math.max(30, (68 * h) / w)
+        : full
+          ? Math.max(930, (345 * h) / w)
+          : Math.max(158, (137 * h) / w),
+      y = close ? 3 : full ? -738 : -19;
+    if (eyes || expression !== lastPose)
+      pose({
+        ...expression,
+        view: a - head.rotation.y,
+        pitch: head.rotation.x,
+      });
+    lastPose = expression;
     Object.assign(camera, {
       left: (-r * w) / h,
       right: (r * w) / h,
       top: r,
       bottom: -r,
     });
-    camera.position.set(3200 * Math.sin(a), y, 3200 * Math.cos(a));
-    camera.lookAt(0, y, 0);
+    const targetZ = close ? 58 : 0;
+    camera.position.set(3200 * Math.sin(a), y, targetZ + 3200 * Math.cos(a));
+    camera.lookAt(0, y, targetZ);
     camera.updateProjectionMatrix();
     renderer.render(scene, camera);
   }
@@ -106,6 +130,9 @@ async function start() {
   }
   for (const [label, values] of Object.entries({
     自然: {},
+    左を見る: { gaze: -1 },
+    右を見る: { gaze: 1 },
+    半目: { blink: 0.5 },
     微笑み: { smile: 0.8, gaze: -0.6 },
     驚き: { open: 1 },
     笑顔: { blink: 1, smile: 1, open: 0.85 },
@@ -117,7 +144,7 @@ async function start() {
       head.rotation.set(0, 0, 0);
       for (const el of $("moods").children) el.classList.remove("active");
       b.classList.add("active");
-      pose(values);
+      expression = values;
       draw();
     });
   }
@@ -131,7 +158,15 @@ async function start() {
       yaw.value = a;
       draw();
     });
+  button("angles", "目元", () => {
+    close = !close;
+    full = false;
+    view.textContent = "全身";
+    yaw.value = 0;
+    draw();
+  });
   const view = button("angles", "全身", () => {
+    close = false;
     full = !full;
     view.textContent = full ? "顔" : "全身";
     draw();
@@ -158,7 +193,7 @@ async function start() {
         0.32 * beat(1.3, 0.66) - 0.17 * smile,
         0.12 * smile,
       );
-      pose({
+      expression = {
         gaze: beat(0.9, 0.42) - 0.5 * smile,
         smile,
         open: 0.65 * beat(3.25, 0.37),
@@ -167,7 +202,7 @@ async function start() {
           beat(4.7, 0.09),
           0.88 * beat(3.3, 0.36),
         ),
-      });
+      };
       draw();
       frame = requestAnimationFrame(step);
     }
@@ -210,6 +245,11 @@ async function start() {
   window.onresize = resize;
   resize();
   $("moods").firstChild.click();
+  if (query.has("eyes")) {
+    close = true;
+    yaw.value = 0;
+    draw();
+  }
 }
 start().catch((e) => {
   $("status").textContent = e.message;

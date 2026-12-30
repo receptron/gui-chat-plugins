@@ -3,8 +3,9 @@
 import * as T from "three";
 export async function still(renderer, scene, camera, angle, samples, clay) {
   const canvas = document.createElement("canvas");
+  const close = new URLSearchParams(location.search).has("eyes");
   canvas.width = 960;
-  canvas.height = 1056;
+  canvas.height = close ? 420 : 1056;
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   const linear = Float32Array.from(
     { length: 256 },
@@ -72,8 +73,8 @@ export async function still(renderer, scene, camera, angle, samples, clay) {
   renderer.setSize(canvas.width, canvas.height, false);
   const a = (angle * Math.PI) / 180;
   const profileWeight = Math.sin(a) ** 2;
-  const y = -32 - 7 * profileWeight,
-    z = 16 * profileWeight;
+  const y = close ? 5 : -32 - 7 * profileWeight,
+    z = close ? 58 : 16 * profileWeight;
   camera.position.set(3200 * Math.sin(a), y, z + 3200 * Math.cos(a));
   camera.lookAt(0, y, z);
   const dir = new T.Vector3(0.86, 0.48, 1).normalize(),
@@ -104,14 +105,16 @@ export async function still(renderer, scene, camera, angle, samples, clay) {
       .addScaledVector(up, r * Math.sin(theta))
       .multiplyScalar(500);
     // Jitter in the 290 x 319 portrait grid to soften subpixel strand detail.
-    const footprint = clay ? 0.3 : 0.86;
+    const footprint = close ? 0.16 : clay ? 0.3 : 0.86;
     const x = (((i * 0.75487766) % 1) - 0.5) * footprint,
       y = (((i * 0.56984029) % 1) - 0.5) * footprint;
+    const halfWidth = close ? 64 : 145,
+      halfHeight = close ? 28 : 159.5;
     Object.assign(camera, {
-      left: -145 + x,
-      right: 145 + x,
-      top: 159.5 + y,
-      bottom: -159.5 + y,
+      left: -halfWidth + x,
+      right: halfWidth + x,
+      top: halfHeight + y,
+      bottom: -halfHeight + y,
     });
     camera.updateProjectionMatrix();
     renderer.render(scene, camera);
