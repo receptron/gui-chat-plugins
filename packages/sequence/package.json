@@ -42,7 +42,7 @@
   },
   "devDependencies": {
     "@mulmochat-plugin/ui-image": "^0.4.1",
-    "gui-chat-protocol": "^2.3.1",
+    "gui-chat-protocol": "^2.4.0",
     "vue": "^3.5.48"
   },
   "license": "MIT",
