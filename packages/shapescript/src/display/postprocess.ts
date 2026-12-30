@@ -9,6 +9,7 @@ import * as THREE from "three";
 export interface Postprocess extends ExposureTrack {
   ao?: number;
   bounce?: number;
+  bounces?: number;
   samples?: number;
   /** History weight for live playback with depth-tested camera reprojection. Default off. */
   temporal?: number;
@@ -378,9 +379,30 @@ void main(){
   float fade=exp(-density*length(ray)*wet);
   gl_FragColor=vec4(mix(tint*c.a,c.rgb,fade),c.a);
 }`;
+// A single fragment meters a fixed grid of scene-linear samples. Matching
+// the WebGPU pass keeps the exposure independent of frame history and titles.
+const meterShader = `
+uniform sampler2D src;
+uniform float amount;
+void main(){
+ float sum=0.;
+ float weight=0.;
+ for(int y=0;y<16;y++)for(int x=0;x<16;x++){
+  vec4 c=texture2D(src,(vec2(x,y)+.5)/16.);
+  float w=clamp(c.a,0.,1.);
+  float lum=dot(c.rgb,vec3(.2126,.7152,.0722))/max(w,.001);
+  sum+=w*log2(clamp(lum,.0078125,8.));
+  weight+=w;
+ }
+ float ev=weight>0.?clamp(log2(.18)-sum/weight,-2.,2.):0.;
+ gl_FragColor=vec4(exp2(ev*amount));
+}`;
 const outputShader = `
 varying vec2 coord;
 uniform sampler2D src;
+#ifdef METER
+uniform sampler2D meter;
+#endif
 #ifdef SHAFTS
 uniform float rays,cutoff;
 uniform vec2 rayOrigin;
@@ -465,6 +487,9 @@ void main(){
   #ifdef VIGNETTE
     // Lens falloff on scene light, so bright corners roll off through tone mapping.
     c.rgb*=1.-vignette*smoothstep(.3,1.,length(coord-.5)*1.414214);
+  #endif
+  #ifdef METER
+    c.rgb*=texture2D(meter,vec2(.5)).r;
   #endif
   gl_FragColor=vec4(clamp(c.rgb,0.,65504.),clamp(c.a,0.,1.));
   #include <tonemapping_fragment>
@@ -881,11 +906,32 @@ export function createPostprocess(
         }),
       },
     );
+  // Reuse the same two scratch buffers. Each gather reads the previous
+  // composite, and each combine reads the original scene-linear base.
+  const passes = dof.slice();
+  if (indirect) {
+    for (let i = 1; i < (options.bounces ?? 1); i++)
+      passes.unshift(...dof.slice(0, 2));
+  }
   const graded =
     (options.contrast ?? 1) !== 1 || (options.saturation ?? 1) !== 1;
   const grainFrame = { value: 0 };
+  const meter = options.autoexposure
+    ? {
+        to: target(),
+        shader: new THREE.ShaderMaterial({
+          vertexShader,
+          fragmentShader: meterShader,
+          depthWrite: false,
+          depthTest: false,
+          toneMapped: false,
+          uniforms: { src, amount: { value: options.autoexposure } },
+        }),
+      }
+    : undefined;
   const output = new THREE.ShaderMaterial({
     defines: {
+      ...(meter ? { METER: 1 } : {}),
       ...(levels.length ? { BLOOM: 1 } : {}),
 
       ...(options.rays ? { SHAFTS: 1 } : {}),
@@ -898,6 +944,7 @@ export function createPostprocess(
     fragmentShader: outputShader,
     uniforms: {
       src,
+      meter: { value: meter?.to.texture },
       rays: { value: options.rays ?? 0 },
       cutoff: { value: options.threshold },
       rayOrigin: {
@@ -1005,13 +1052,19 @@ export function createPostprocess(
         if (options.waterFog?.[0])
           waterPlaneAt(waterPlane, camera, options.waterFog[1]);
         base.value = image.texture;
-        for (const { to, shader } of dof) {
+        for (const { to, shader } of passes) {
           quad.material = shader;
           to.setSize(size.x, size.y);
           src.value = image.texture;
           renderer.setRenderTarget(to);
           renderer.render(quad, lens);
           image = to;
+        }
+        if (meter) {
+          quad.material = meter.shader;
+          src.value = image.texture;
+          renderer.setRenderTarget(meter.to);
+          renderer.render(quad, lens);
         }
         if (temporal && previousTime !== undefined && time > previousTime)
           image = temporal.resolve(image, time, (shader, to) => {
@@ -1077,6 +1130,8 @@ export function createPostprocess(
         shader.dispose();
       }
       extract.dispose();
+      meter?.to.dispose();
+      meter?.shader.dispose();
       highlights?.dispose();
       for (const { horizontal, vertical } of levels) {
         horizontal.dispose();

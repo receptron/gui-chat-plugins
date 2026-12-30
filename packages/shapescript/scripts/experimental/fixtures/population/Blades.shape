@@ -1,0 +1,14 @@
+camera {
+ position 0 3 5
+ target 0 0 0
+ fov .27
+}
+grass {
+ size 6 4
+ count 40000
+ seed 21
+ wind .55
+ gust .4
+ height .3
+ duration 3
+}

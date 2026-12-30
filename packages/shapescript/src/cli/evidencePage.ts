@@ -9,12 +9,15 @@ export function evidencePage() {
     add(
       frame: Inspection & {
         requestedTime: number;
+        checks?: { objectId?: number; advice: string }[];
         repeat?: { identicalPng: boolean };
       },
       png: Uint8Array,
     ) {
       const record = JSON.stringify({
         time: frame.requestedTime,
+        backend: frame.backend,
+        checks: frame.checks,
         evaluated: frame.time,
         width: frame.width,
         height: frame.height,
@@ -25,6 +28,7 @@ export function evidencePage() {
           name: o.name,
           state: visibilityState(o),
           pixels: o.pixels,
+          mean: o.meanLuminance,
           box: o.bbox,
           hit: o.occlusionSample,
         })),
@@ -58,20 +62,21 @@ input{width:100%;accent-color:#45ffce;margin:20px 0}strong{color:#45ffce}#warn{c
 <header><h1>Mulmo3D · Visibility</h1><nav><button id="prev">Previous</button><span id="counter"></span><button id="next">Next</button></nav></header>
 <input aria-label="Frame" id="slider" type="range" min="0" value="0" step="1">
 <main><figure><img id="picture" alt="Rendered frame"><div hidden id="mark"></div><div hidden id="dot"></div></figure>
-<aside><select id="subject" aria-label="Tracked object"></select><p><strong id="state"></strong></p><p id="info"></p><p id="match"></p><p id="warn"></p></aside></main>
+<aside><select id="subject" aria-label="Tracked object"></select><p><strong id="state"></strong></p><p id="info"></p><p id="match"></p><p id="advice"></p><p id="warn"></p></aside></main>
 <script>
 const data=[${frames.join(",")}], el=id=>document.getElementById(id), slider=el('slider'), select=el('subject');
 slider.max=data.length-1;
+const firstHit=data.find(row=>row.frame.objects.some(o=>o.hit))?.frame.objects.find(o=>o.hit)?.id;
 const title=o=>'#'+o.id+' · '+(o.name??'Unnamed');
 function show(){
   const i=+slider.value,{image,frame:f}=data[i], old=select.value;
   el('prev').disabled=i===0;el('next').disabled=i===data.length-1;
-  el('counter').textContent=(i+1)+' / '+data.length+' · '+f.time+' s'+(f.time!==f.evaluated?' (evaluated at '+f.evaluated+' s)':'');
+  el('counter').textContent=(f.backend||'')+' · '+(i+1)+' / '+data.length+' · '+f.time+' s'+(f.time!==f.evaluated?' (evaluated at '+f.evaluated+' s)':'');
   el('picture').src='data:image/png;base64,'+image;
   select.replaceChildren();
   for(const o of f.objects) select.add(new Option(title(o),o.id));
   if(f.objects.some(o=>String(o.id)===old)) select.value=old;
-  else select.value=String((f.objects.find(o=>o.hit)||f.objects.find(o=>o.name)||f.objects[0])?.id);
+  else select.value=String((f.objects.find(o=>o.id===firstHit)||f.objects.find(o=>o.hit)||f.objects.find(o=>o.name)||f.objects[0])?.id);
   el('match').textContent=f.repeat===undefined?'':f.repeat?'Repeated time · identical PNG':'Repeated time · PNG changed';
   el('warn').textContent=(f.warnings||[]).join(' · ');
   track();
@@ -86,7 +91,8 @@ function track(){
   if(o?.box){const b=o.box;Object.assign(mark.style,{left:x(b.x),top:y(b.y),width:x(b.width),height:y(b.height)})}
   if(o?.hit){const h=o.hit;dot.style.left=x(h.x+.5);dot.style.top=y(h.y+.5);
   const front=f.objects.find(a=>a.id===h.frontId);info+='Foreground at the orange point · '+(front?title(front):'#'+h.frontId)}
-  el('info').textContent=info;
+  el('info').textContent=info+(o?.mean===undefined?'':' Mean luminance '+o.mean.toFixed(4));
+  el('advice').textContent=(f.checks||[]).filter(c=>!c.objectId||c.objectId===o?.id).map(c=>c.advice).join(' ');
 }
 slider.oninput=show;select.onchange=track;
 el('prev').onclick=()=>{slider.stepDown();show()};el('next').onclick=()=>{slider.stepUp();show()};show();

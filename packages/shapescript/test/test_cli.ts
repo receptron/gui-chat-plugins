@@ -1479,8 +1479,7 @@ it("selects WebGPU for render, movie and benchmark", () => {
     () => parseArgs([...render, "--backend", "auto"]),
     /--backend takes/,
   );
-  assert.throws(
-    () => parseArgs(["inspect", "a.shape", "--backend", "webgpu"]),
-    /takes no --backend/,
-  );
+  const inspection = parseArgs(["inspect", "a.shape", "--backend", "webgpu"]);
+  assert.ok(inspection !== "help");
+  assert.equal(inspection.backend, "webgpu");
 });

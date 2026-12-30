@@ -40,3 +40,43 @@ from the package directory. Choose a fresh directory. The test generates
 two density frames, checks three distinct samples and compares the PNG
 after rewinding to a fractional frame on each backend. It also opens the
 offline page and checks the same rewind in Chromium.
+
+## Obstacles, heat and water
+
+These examples run the solvers locally on WebGPU. Only the camera and
+visible props live in ShapeScript. Keep the JSON settings with your scene
+to reproduce the simulation. The caches contain samples at 30 Hz.
+
+```sh
+demo=scripts/experimental/fluid/jade
+node dist/mulmo3d.mjs fluid-bake "$demo/forge.json" -o forge.plm
+node dist/mulmo3d.mjs render "$demo/Forge.shape" --volume-cache forge.plm --backend webgpu --time 1 -o forge.png
+node dist/mulmo3d.mjs fluid-bake "$demo/basin.json" -o basin.json.gz
+node dist/mulmo3d.mjs render "$demo/Basin.shape" --vertex-cache basin.json.gz --backend webgpu --time 1 -o basin.png
+```
+
+- Use `medium` equal to `smoke` (default), `fire` or `water`. All use a
+  fixed 60 Hz step. Set `grid` to 32, 48 or 64 and `frames` to 2–300.
+- `obstacles` accepts up to eight static spheres `[x,y,z,radius]` or boxes
+  `[x,y,z,width,height,depth]` in a unit cube centred at the origin. Each
+  radius and half extent must be at least 0.02. Keep the entire obstacle
+  inside the cube. The solver samples grid centres, so allow several cells
+  per wall. Supply `[]` for an empty domain. Without `obstacles`, plumes
+  retain the original single `sphere` setting. Water defaults to open water
+  within a closed basin. Model the visible obstacles separately.
+- Smoke and fire use 3D advection and projection. Even `iterations` from
+  2 to 40 set pressure solve cost (default 20). Obstacles block normal
+  velocities. Avoid covering the source near (0, −0.405, 0).
+  Fire uses a pulsing heat source, faster buoyancy and nonlinear cooling.
+  PLM1 stores its heat proxy as density. Use lights and warm scattering
+  for the glow. This approximates flames without combustion chemistry.
+- Water uses a damped linear shallow-water wave equation with reflecting
+  walls. `drops` lists 1–32 impulses `[seconds,x,z,height]` rounded to
+  simulation ticks. Apply before the last sample and outside solids. The
+  absolute height limit is 0.08. A zero-time impulse starts after the
+  initial still sample. The 1×1 surface lies in XZ at Y=0. The outline
+  follows the grid intersection of each obstacle with this plane.
+  The solver models ripples without overturning or spray. Use a
+  `.json.gz` output without `--style` and stay within 800,000 vertex
+  samples and 20 MiB uncompressed. Water accepts no wind or pressure
+  iteration settings.

@@ -9,7 +9,7 @@ export function exposureAdvice(
   duration: number,
   statistic: "mean" | "trimmedMean" = "mean",
 ) {
-  if (track.exposureKeys || !duration) return;
+  if (track.autoexposure || track.exposureKeys || !duration) return;
   const samples = rows.slice(1);
   if (samples.length < 2) return;
   const keys: string[] = [];

@@ -22,6 +22,7 @@
 //   once when no view is alive, and otherwise looks up from each view to
 //   the root, never down through the root's tree.
 
+import { LOCAL_SWARM_COUNT, MAX_MEMBER_SECONDS } from "./swarmScene";
 import { withSteering, type Steering, type Track } from "./swarmSteering";
 import * as THREE from "three";
 import {
@@ -105,6 +106,7 @@ interface Part {
 }
 
 interface View {
+  compute?: (step: number, blend: number, time: number) => void;
   spec: SwarmViewSpec;
   swarm: Swarm;
   sample: SwarmSample;
@@ -123,6 +125,9 @@ interface View {
 // The views alive. Weakly, both ways: a view that is dropped takes its
 // simulation and its steps with it.
 const VIEWS = new WeakMap<THREE.Object3D, View>();
+export function swarmDraftOf(node: THREE.Object3D) {
+  return VIEWS.get(node);
+}
 const ALIVE = new Set<WeakRef<THREE.Group>>();
 
 const refuse = (name: string, what: string): never => {
@@ -163,11 +168,14 @@ export function boids(spec: SwarmViewSpec): SwarmBehavior {
 
 // ── The spec ────────────────────────────────────────────────────────────
 
-function checkSpec(spec: SwarmViewSpec): string {
+function checkSpec(spec: SwarmViewSpec, localCrowd: boolean): string {
   const name = typeof spec.name === "string" ? spec.name : "";
   const no = (what: string): never => refuse(name, what);
   if (name === "") no("a swarm needs a name");
-  const { maxCount, maxDuration } = SWARM_VIEW_LIMITS;
+  const maxCount = localCrowd ? LOCAL_SWARM_COUNT : SWARM_VIEW_LIMITS.maxCount;
+  const maxDuration = localCrowd
+    ? Math.min(SWARM_VIEW_LIMITS.maxDuration, MAX_MEMBER_SECONDS / spec.count)
+    : SWARM_VIEW_LIMITS.maxDuration;
   if (!Number.isInteger(spec.count) || spec.count < 1)
     no("count must be a whole number of 1 or more");
   if (spec.count > maxCount)
@@ -440,6 +448,11 @@ function stand(view: View, time: number): void {
   const step = Math.min(Math.floor(at + STEP_SNAP), view.lastStep - 1);
   const blend = Math.min(Math.max(at - step, 0), 1);
   keepTo(view, step + 1);
+  if (view.compute) {
+    view.compute(step, blend, time);
+    view.time = time;
+    return;
+  }
   const a = step * count * ROW;
   const b = a + count * ROW;
   const p = (index: number): number => poses[index] as number;
@@ -546,8 +559,9 @@ export function buildSwarmView(
   prototype: THREE.Group,
   spec: SwarmViewSpec,
   earlier: readonly THREE.Object3D[] = [],
+  localCrowd = false,
 ): THREE.Group {
-  const name = checkSpec(spec);
+  const name = checkSpec(spec, localCrowd);
   const { found, pivot } = meshesOf(name, prototype, spec.tail);
   checkModel(name, spec.count, found, pivot);
 
@@ -573,7 +587,7 @@ export function buildSwarmView(
     ...(spec.colliders ? { colliders: spec.colliders } : {}),
     behavior: withSteering(boids(spec), spec.steer, targets),
     limits: {
-      maxCount: SWARM_VIEW_LIMITS.maxCount,
+      maxCount: localCrowd ? LOCAL_SWARM_COUNT : SWARM_VIEW_LIMITS.maxCount,
       maxSteps: lastStep + 1,
     },
   });

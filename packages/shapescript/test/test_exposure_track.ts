@@ -67,3 +67,28 @@ it("offers separate trimmed keys without changing the full-frame suggestion", ()
     undefined,
   );
 });
+
+it("bounds automatic metering and indirect passes without changing exposure keys", () => {
+  const fx = scene("autoExposure .65\nbounce .8\nbounces 2\nexposureKey 1 2")
+    .info.postprocess;
+  assert.equal(fx?.autoexposure, 0.65);
+  assert.equal(fx?.bounces, 2);
+  assert.equal(fx && exposureAt(fx, 1), 2);
+  for (const invalid of [
+    "autoExposure -1",
+    "autoExposure 1.1",
+    "bounces 2",
+    "bounce 1\nbounces 0",
+    "bounce 1\nbounces 1.5",
+    "bounce 1\nbounces 4",
+  ])
+    assert.throws(() => scene(invalid), /postprocess/);
+  const frames = [0, 1, 2].map((requestedTime) => ({
+    requestedTime,
+    light: { mean: 0.07 },
+  })) as FrameProfile[];
+  assert.equal(
+    exposureAdvice(frames, { exposure: 1, autoexposure: 0.65 }, 2),
+    undefined,
+  );
+});

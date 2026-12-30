@@ -21,6 +21,7 @@ import {
 } from "three";
 import {
   screenCoordinate,
+  sampler,
   wgslFn,
   int,
   ivec2,
@@ -58,6 +59,7 @@ export function portBloom(
   if (
     !options ||
     !(
+      options.autoexposure ||
       temporalWeight ||
       indirect ||
       options.aperture ||
@@ -105,8 +107,10 @@ export function portBloom(
     hdr.depthTexture = new DepthTexture(width, height, UnsignedIntType);
   }
   if (indirect) {
+    const scratch = [target(width, height), target(width, height)];
+    let index = 0;
     imageSource = indirectPasses(hdr, inverse, options, (fragment) =>
-      pass(target(width, height), fragment, null),
+      pass(scratch[index++ % 2], fragment, null),
     );
   }
   const plane = uniform(new Vector4());
@@ -213,6 +217,31 @@ fn waterExtinction(pixel:vec2f, depth:${depthType}, src:texture_2d<f32>, inv:mat
   }
   const source = texture(imageSource.texture, uv());
 
+  // Keep all metering on the device. As in WebGL, meter before history
+  // filtering and bloom. A seek to the same time produces the same gain.
+  let meter;
+  if (options.autoexposure) {
+    const gain = wgslFn(`
+fn sceneGain(src:texture_2d<f32>, linearSampler:sampler, amount:f32)->vec3f{
+ var sum=0.;
+ var weight=0.;
+ for(var y=0;y<16;y++){
+  for(var x=0;x<16;x++){
+   let c=textureSampleLevel(src,linearSampler,(vec2f(f32(x),f32(y))+.5)/16.,0.);
+   let w=clamp(c.a,0.,1.);
+   let lum=dot(c.rgb,vec3f(.2126,.7152,.0722))/max(w,.001);
+   sum+=w*log2(clamp(lum,.0078125,8.));
+   weight+=w;
+  }
+ }
+ let ev=select(0.,clamp(log2(.18)-sum/max(weight,1e-8),-2.,2.),weight>0.);
+ return vec3f(exp2(ev*amount));
+}`);
+    meter = pass(
+      target(1, 1),
+      gain(source, sampler(source), float(options.autoexposure)),
+    );
+  }
   const temporal = temporalWeight
     ? temporalPass(
         imageSource,
@@ -317,6 +346,7 @@ fn waterExtinction(pixel:vec2f, depth:${depthType}, src:texture_2d<f32>, inv:mat
   // Preserve additive light even where the underlying surface is transparent.
   // Premultiplying it by the scene alpha would erase the halo over empty space.
   const peak = (c) => max(c.r, max(c.g, c.b));
+  if (meter) light = light.mul(texture(meter.texture, vec2(0.5)).r);
   const mapped = renderOutput(
     vec4(light.clamp(0, 65504), 1),
     renderer.toneMapping,

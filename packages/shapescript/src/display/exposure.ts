@@ -1,5 +1,6 @@
 export interface ExposureTrack {
   exposure: number;
+  autoexposure?: number;
   exposureKeys?: [number, number][];
 }
 

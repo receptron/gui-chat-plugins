@@ -64,6 +64,10 @@ it("refuses bad plume or style settings before simulation", async (t) => {
   const cwd = await mkdtemp(join(tmpdir(), "fluid-error-"));
   t.after(() => rm(cwd, { recursive: true, force: true }));
   for (const [file, data, expected] of [
+    ["settings.json", { medium: "water", grid: 64, frames: 300 }, /800000/],
+    ["settings.json", { medium: "water", drops: [[0, 0, 0, 2]] }, /drop/],
+    ["settings.json", { medium: "fire", iterations: 41 }, /iterations/],
+    ["settings.json", { obstacles: [[0, 0, 0, 0, 0, 0]] }, /Obstacle/],
     ["settings.json", { frames: 301 }, /frames/],
     ["settings.json", { sphere: [0, -0.5, 0, 0.2] }, /sphere/],
     ["settings.json", { wind: [2, 1] }, /wind/],

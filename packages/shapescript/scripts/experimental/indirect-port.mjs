@@ -61,25 +61,31 @@ fn applyIndirect(pixel:vec2f, depth:${depthType}, base:texture_2d<f32>, src:text
 
   const depth = texture(hdr.depthTexture);
   const source = texture(hdr.texture);
-  const illumination = render(
-    gather(
-      screenCoordinate,
-      depth,
-      source,
-      sampler(source),
-      inverse,
-      float(options.reach ?? 0.4),
-      float(options.ao ?? 0),
-      float(options.bounce ?? 0),
-    ),
-  );
-  return render(
-    combine(
-      screenCoordinate,
-      depth,
-      source,
-      texture(illumination.texture),
-      inverse,
-    ),
-  );
+  let input = source;
+  let output;
+  for (let i = 0; i < (options.bounces ?? 1); i++) {
+    const illumination = render(
+      gather(
+        screenCoordinate,
+        depth,
+        input,
+        sampler(input),
+        inverse,
+        float(options.reach ?? 0.4),
+        float(options.ao ?? 0),
+        float(options.bounce ?? 0),
+      ),
+    );
+    output = render(
+      combine(
+        screenCoordinate,
+        depth,
+        source,
+        texture(illumination.texture),
+        inverse,
+      ),
+    );
+    input = texture(output.texture);
+  }
+  return output;
 }

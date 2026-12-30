@@ -1,5 +1,6 @@
 import { prepareInk } from "./ink-port.mjs";
 import { prepareToon } from "./toon-port.mjs";
+import { computePopulation } from "./population-port.mjs";
 import { pinLodCamera } from "./lod-port.mjs";
 import { portSmoke } from "./smoke-port.mjs";
 import { prepareThin } from "./thin-port.mjs";
@@ -81,6 +82,7 @@ export async function openStage({
   canvas,
   windShelter = false,
   particleCompute = false,
+  populationCompute = true,
   profile = false,
   streamRoot,
   updateTitles,
@@ -206,6 +208,8 @@ export async function openStage({
       "exposureKeys",
       "ao",
       "bounce",
+      "bounces",
+      "autoexposure",
       "reach",
       "bloom",
       "threshold",
@@ -278,6 +282,9 @@ export async function openStage({
   // PARTICLE_PORT=1: each glow and trail block as an instanced quad with a
   // node material (`particle-port.mjs`), in the engine's Points' place before
   // the first sift. A block it cannot draw as written stays, and is said.
+  const population = populationCompute
+    ? computePopulation(model, display, renderer, device.limits)
+    : null;
   const particles =
     process.env.PARTICLE_PORT === "1"
       ? portParticles(scene, {
@@ -421,6 +428,7 @@ export async function openStage({
       camera.updateMatrixWorld();
     }
     sky?.();
+    population?.update();
     particles?.();
     detail(camera.position);
     sift(scene);
@@ -432,6 +440,8 @@ export async function openStage({
   }
 
   return {
+    // CLI visibility pass borrows the current pose. Keep readback code out of View.
+    evidenceContext: () => ({ renderer, camera, model, width, height }),
     // The browser View opts into timing only around selected live frames.
     // The CLI collects timings only on explicit request.
     timing:
@@ -473,6 +483,7 @@ export async function openStage({
     toneMapping: () => renderer.toneMapping,
     samples: renderer.samples,
     /** What PARTICLE_PORT=1 took over: null without it. */
+    population: population?.stats,
     particles: particles
       ? {
           blocks: particles.blocks,
@@ -577,6 +588,7 @@ export async function openStage({
       const read = performance.now();
       return {
         pixels,
+        time,
         pose: posed - began,
         draw: drawn - posed,
         read: read - drawn,
@@ -590,6 +602,7 @@ export async function openStage({
       // Its own material off, the engine's back, before the model is disposed.
       for (const restore of restoreSmoke) restore();
       sky?.dispose();
+      population?.dispose();
       particles?.dispose();
       volumes.dispose();
       sea?.dispose();

@@ -4,6 +4,26 @@ const linear = Array.from({ length: 256 }, (_, i) => {
   const x = i / 255;
   return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
 });
+export function luminanceById(
+  pixels: Uint8Array,
+  ids: Uint32Array,
+  count: number,
+) {
+  if (pixels.length !== 4 * ids.length)
+    throw Error("Mismatched colour and ID dimensions");
+  const totals = new Float64Array(count + 1);
+  for (let i = 0; i < ids.length; i++) {
+    const id = ids[i];
+    if (!id) continue;
+    const k = i * 4;
+    totals[id] =
+      (totals[id] ?? 0) +
+      0.2126 * (linear[pixels[k] ?? 0] ?? 0) +
+      0.7152 * (linear[pixels[k + 1] ?? 0] ?? 0) +
+      0.0722 * (linear[pixels[k + 2] ?? 0] ?? 0);
+  }
+  return totals;
+}
 export interface LightReading {
   thumbnail?: string;
   pixelDeltaY?: number; // Mean absolute linear luminance change on the sample grid.

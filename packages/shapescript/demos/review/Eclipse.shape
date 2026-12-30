@@ -1,0 +1,42 @@
+// Inspect the amber sphere at 0, 1 and 2 s, then rewind to 0.
+background .014 .025 .052
+camera {
+ position 0 1.7 8
+ target 0 1.25 0
+ fov .185
+}
+light { color .55 .64 .92 .52 }
+light {
+ position -3 7 3
+ color 1 .87 .69 3
+ shadow { size 1024 }
+}
+light {
+ position 3 3 -3
+ color .15 .67 1 2
+}
+cube {
+ position 0 -.1 0
+ size 24 .2 24
+ color .09 .14 .2
+ roughness .4
+}
+cylinder {
+ name "Pillar"
+ size 1.8 3 1.8
+ position 0 1.5 .8
+ color .029 .34 .41
+ roughness .32
+}
+animate {
+ name "Amber"
+ key 0 position -2.3 1.4 -1
+ key 1 position 0 1.4 -1
+ key 2 position 12 1.4 -1
+ sphere {
+  size 1.1
+  color 1 .36 .025
+  roughness .25
+  glow .4 .036 .002
+ }
+}

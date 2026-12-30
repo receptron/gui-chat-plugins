@@ -1,5 +1,16 @@
 # Changelog
 
+## 8.108.0
+
+- [WebGPU Compute](docs/population-compute.md) handles dense vegetation wind and swarm poses. The CLI can opt
+  into short local runs with up to 10,000 members.
+- [Dynamic diffuse light and automatic exposure](docs/dynamic-light.md)
+  support up to three screen-space bounces on WebGPU and WebGL.
+- [Local WebGPU fluid baking](scripts/experimental/fluid/Replay.md) adds
+  static obstacles, heat plumes and reflecting shallow-water waves.
+- [WebGPU inspection](docs/webgpu-review.md) pairs object visibility with
+  measured luminance and suggests checks in JSON and offline HTML.
+
 ## 8.107.0
 
 Replay a [local plume](scripts/experimental/fluid/Replay.md) as a volume with

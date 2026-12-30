@@ -1,0 +1,26 @@
+background .013 .036 .07
+camera {
+ position 0 10 48
+ target 0 0 0
+ fov .32
+}
+define Dart {
+ cube {
+  size .53 .18 .11
+  color .12 .68 .86
+ }
+ cube {
+  name "tail"
+  position -.32 0 0
+  size .14 .21 .02
+  color 1 .42 .05
+ }
+}
+swarm School {
+ model Dart
+ tail "tail"
+ count 10000
+ spawn box(72 28 20)
+ duration 1
+ seed 17
+}

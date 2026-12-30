@@ -79,7 +79,15 @@ export function createFluid(device, height = 144) {
 }
 
 // Same storage, checkpoint and fixed-step rules in 2D and 3D.
-function solver(device, width, height, depth, code, api = globalThis) {
+function solver(
+  device,
+  width,
+  height,
+  depth,
+  code,
+  api = globalThis,
+  iterations = 20,
+) {
   const U = api.GPUBufferUsage;
   const bytes = width * height * depth * 16;
   const buffers = [];
@@ -133,7 +141,7 @@ function solver(device, width, height, depth, code, api = globalThis) {
     const pass = cmd.beginComputePass();
     advect(pass);
     measure(pass);
-    for (let j = 0; j < 10; j++) {
+    for (let j = 0; j < iterations / 2; j++) {
       relax(pass);
       back(pass);
     }
@@ -189,14 +197,43 @@ function solver(device, width, height, depth, code, api = globalThis) {
   };
 }
 
+// Obstacles use centre coordinates and a radius or three full lengths.
+// Bounds also limit the work done in each pressure iteration.
+export function obstaclesOf(obstacles) {
+  if (!Array.isArray(obstacles) || obstacles.length > 8)
+    throw RangeError("Expected at most 8 obstacles");
+  for (const a of obstacles) {
+    if (
+      !Array.isArray(a) ||
+      ![4, 6].includes(a.length) ||
+      !Array.from(a).every(Number.isFinite)
+    )
+      throw RangeError(
+        "Expected obstacle [x,y,z,r] or [x,y,z,width,height,depth]",
+      );
+    for (let i = 0; i < 3; i++) {
+      const half = a.length === 4 ? a[3] : a[3 + i] / 2;
+      if (half < 0.02 || Math.abs(a[i]) + half > 0.5)
+        throw RangeError(
+          "Obstacle must fit inside the unit cube with radius or half lengths >= .02",
+        );
+    }
+  }
+  return obstacles;
+}
 export function plumeOptions(options = {}) {
   if (
     !options ||
     typeof options !== "object" ||
     Array.isArray(options) ||
-    Object.keys(options).some((k) => k !== "wind" && k !== "sphere")
+    Object.keys(options).some(
+      (k) =>
+        !["wind", "sphere", "obstacles", "medium", "iterations"].includes(k),
+    )
   )
-    throw RangeError("Expected plume options wind and/or sphere");
+    throw RangeError(
+      "Expected wind, sphere or obstacles, medium and iterations",
+    );
   const { wind = [0, 0], sphere = [0, 0, 0, 0.13] } = options;
   const vector = (a, n) =>
     Array.isArray(a) && a.length === n && Array.from(a).every(Number.isFinite);
@@ -212,16 +249,43 @@ export function plumeOptions(options = {}) {
     throw RangeError(
       "sphere needs [x,y,z,r] inside the unit cube, radius .04 to .25 and bottom at or above -.30",
     );
-  return { wind, sphere };
+  const { medium = "smoke", iterations = 20, obstacles } = options;
+  if (medium !== "smoke" && medium !== "fire")
+    throw RangeError("Expected medium smoke, fire or water");
+  if (
+    !Number.isInteger(iterations) ||
+    iterations < 2 ||
+    iterations > 40 ||
+    iterations % 2
+  )
+    throw RangeError("Expected even pressure iterations 2..40");
+  if (obstacles !== undefined) {
+    if (options.sphere !== undefined)
+      throw RangeError("Use sphere or obstacles, not both");
+    return { wind, medium, iterations, obstacles: obstaclesOf(obstacles) };
+  }
+  return { wind, sphere, medium, iterations };
 }
 
 // In 3D xyz store outgoing face velocities and w holds smoke density.
 export function createPlume(device, size = 48, options, api) {
   const {
     wind: [wx, wz],
-    sphere: [x, y, z, r],
+    sphere,
+    obstacles,
+    iterations,
+    medium,
   } = plumeOptions(options);
-  const center = x || y || z ? ` - vec3f(${x},${y},${z})` : "";
+  const tests = (obstacles ?? [sphere]).map((a) => {
+    const center = `(d - vec3f(${a.slice(0, 3).join(",")}))`;
+    return a.length === 4
+      ? `dot(${center},${center})<${a[3] * a[3]}`
+      : `all(abs(${center})<vec3f(${a
+          .slice(3)
+          .map((v) => v / 2)
+          .join(",")}))`;
+  });
+  const fire = medium === "fire";
   const drift = wx || wz ? ` + vec3f(${wx},0.,${wz})*.025` : "";
   if (![32, 48, 64].includes(size))
     throw RangeError("grid side must be 32, 48 or 64");
@@ -248,8 +312,8 @@ fn index(p:vec3i)->u32 {
 }
 fn local(p:vec3i)->vec3f{return (vec3f(p)+.5)/f32(side)-.5;}
 fn solid(p:vec3i)->bool {
- let d=local(p)${center};
- return any(p<vec3i(0)) || any(p>=vec3i(side)) || dot(d,d)<${r * r};
+ let d=local(p);
+ return any(p<vec3i(0)) || any(p>=vec3i(side)) || ${tests.join(" || ") || "false"};
 }
 fn walls(p:vec3i,v:vec3f)->vec3f {
  return select(v,vec3f(0),vec3<bool>(solid(p+X),solid(p+Y),solid(p+Z)));
@@ -269,8 +333,14 @@ fn slab(p:vec3i,t:vec2f)->vec4f{
  let d=local(p);
  let r=d-vec3f(.072*sin(sec*3.),-.405,.062*cos(sec*3.));
  let jet=exp(-dot(r,r)*410.);
- let density=min(3.,old.w*.989+jet*.7);
- let force=(vec3f(.019*sin(22.*d.y+sec*3.),.025,.018*cos(18.*d.x-sec*2.))${drift})*density;
+ // Fire uses w as heat with a pulsed source, radiative cooling and stronger buoyancy.
+ ${
+   fire
+     ? `let burn=jet*(.79+.20*sin(17.*sec)+.14*cos(33.*sec+24.*d.z));
+ let density=min(3.,old.w/(1.032+.012*old.w)+burn);`
+     : `let density=min(3.,old.w*.989+jet*.7);`
+ }
+ let force=(vec3f(.019*sin(22.*d.y+sec*3.),${fire ? ".072" : ".025"},.018*cos(18.*d.x-sec*2.))${drift})*density;
  let scale=f32(side)/48.;
  let v=mix(old.xyz*.994+force*scale,vec3f(.16*cos(sec*4.),.91,.23*sin(sec*3.))*scale,jet);
  moved[i]=vec4f(walls(p,v),density);
@@ -293,5 +363,6 @@ fn n(p:vec3i,c:f32)->f32{return select(pressure[index(p)],c,solid(p));}
 }
 `,
     api,
+    iterations,
   );
 }

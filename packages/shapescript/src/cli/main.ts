@@ -27,7 +27,7 @@ import { runWorld } from "./world";
 //
 // Built by scripts/build-cli.mjs into the one file dist/mulmo3d.mjs.
 
-import { frameEvidence } from "./frameEvidence";
+import { frameEvidence, suggestChecks } from "./frameEvidence";
 import { runField } from "./field";
 import { reframe } from "./reframe";
 import { production } from "./production";
@@ -721,12 +721,14 @@ async function render(
     if (inspection) {
       const image = path.basename(label);
       const pngSha256 = createHash("sha256").update(png).digest("hex");
+      const changes = compareEvidence(inspection, time, image, pngSha256);
       const record = {
         version: 1,
         image,
         requestedTime: time,
         pngSha256,
-        ...compareEvidence(inspection, time, image, pngSha256),
+        ...changes,
+        checks: suggestChecks(inspection, changes?.repeat),
         ...inspection,
       };
       preview?.add(record, png);
@@ -823,7 +825,7 @@ async function inspect(
   if (!seen) throw new CliError("the browser inspected no frame");
   deps.stdout(
     options.json
-      ? `${JSON.stringify({ file: options.file, ...seen }, null, 2)}\n`
+      ? `${JSON.stringify({ file: options.file, ...seen, checks: suggestChecks(seen) }, null, 2)}\n`
       : `${describeInspection(options.file, seen)}\n`,
   );
   return 0;

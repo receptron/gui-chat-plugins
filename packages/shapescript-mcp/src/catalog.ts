@@ -328,8 +328,8 @@ cube {}`,
     [
       "postprocess",
       "Exposure, tone mapping and film grade (look, vignette, grain, motionBlur)",
-      "露出 後処理 ポストプロセス ポストエフェクト tone exposure exposureKey 露出補正 contrast saturation コントラスト 彩度",
-      "postprocess {\ntone aces\nexposure .9\nexposureKey 2 .55\ncontrast 1.1\nsaturation .9\n}\nsphere",
+      "露出 後処理 ポストプロセス ポストエフェクト tone exposure exposureKey autoExposure 自動露出 bounces GI 間接光 露出補正 contrast saturation コントラスト 彩度",
+      "postprocess {\ntone aces\nexposure .9\nexposureKey 2 .55\nautoExposure .5\nbounce .8\nbounces 2\ncontrast 1.1\nsaturation .9\n}\nsphere",
     ],
     [
       "look",

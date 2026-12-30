@@ -2,6 +2,7 @@ import {
   decodePhysicsBake,
   decodePhysicsWindow,
 } from "../../src/shapescript/physicsBake";
+import { inspectGPU } from "./webgpu-evidence.mjs";
 import { bindPlume } from "../../src/display/plumeReplay";
 import { attachVertexCache } from "../../src/cli/vertexReplay";
 import { conversionOptions, halfSize } from "./webgpu-assets.mjs";
@@ -36,6 +37,7 @@ export async function withWebGPU(job, use, warn) {
         input,
         job.physicsBake,
       );
+  options.localCrowd = process.env.MULMO3D_LOCAL_CROWD === "1";
   const built = buildModel(script, options);
   if (job.volumeCache) bindPlume(built.info.volumes, job.volumeCache);
   built.animatedBounds = attachVertexCache(built.model, job.vertexCache);
@@ -66,9 +68,14 @@ export async function withWebGPU(job, use, warn) {
       height,
       device,
       particleCompute,
+      populationCompute: process.env.MULMO3D_POPULATION_COMPUTE !== "0",
       profile,
     });
 
+    if (stage.population)
+      warn(
+        `WebGPU population compute: ${stage.population.vertices} vertices, ${stage.population.members} members\n`,
+      );
     if (profile) stage.timing?.track(true);
     if (particleCompute && stage.particles?.blocks)
       warn(
@@ -82,50 +89,72 @@ export async function withWebGPU(job, use, warn) {
       warn(
         "WebGPU preview: check water reflections against --backend webgl when running software Vulkan under CPU emulation.\n",
       );
-    await use(async (time) => {
-      const frame = await stage.frame(time);
-      const { pixels } = frame;
-      if (failure) throw failure;
-      for (const gap of stage.gaps())
-        if (!reported.has(gap)) {
-          warn("WebGPU preview limitation: " + gap + "\n");
-          reported.add(gap);
+    let last;
+    await use(
+      async (time) => {
+        const frame = await stage.frame(time);
+        if (job.evidence)
+          last = { asked: time, time: frame.time, pixels: frame.pixels };
+        const { pixels } = frame;
+        if (failure) throw failure;
+        for (const gap of stage.gaps())
+          if (!reported.has(gap)) {
+            warn("WebGPU preview limitation: " + gap + "\n");
+            reported.add(gap);
+          }
+        if (supersample) {
+          const half = halfSize(pixels, width, height);
+          return supersample === 4
+            ? encodeRgbaPng(
+                halfSize(half, width / 2, height / 2),
+                width / 4,
+                height / 4,
+              )
+            : encodeRgbaPng(half, width / 2, height / 2);
         }
-      if (supersample) {
-        const half = halfSize(pixels, width, height);
-        return supersample === 4
-          ? encodeRgbaPng(
-              halfSize(half, width / 2, height / 2),
-              width / 4,
-              height / 4,
-            )
-          : encodeRgbaPng(half, width / 2, height / 2);
-      }
-      const start = profile ? performance.now() : 0;
-      const png = encodeRgbaPng(pixels, width, height);
-      if (profile) {
-        const encoded = performance.now();
-        const gpu = await stage.timing?.passes().catch(() => undefined);
-        const measured = (ms) => (Number.isFinite(ms) && ms > 0 ? ms : null);
-        job.onWebGPUProfile({
-          time,
-          cpuMs: {
-            pose: frame.pose,
-            submit: frame.draw,
-            readback: frame.readback,
-            composite: frame.composite,
-            png: encoded - start,
-            query: performance.now() - encoded,
-          },
-          gpuMs: {
-            render: measured(gpu?.render),
-            compute: measured(gpu?.compute),
-          },
-          computeBlocks: stage.particles?.computeBlocks ?? 0,
-        });
-      }
-      return png;
-    });
+        const start = profile ? performance.now() : 0;
+        const png = encodeRgbaPng(pixels, width, height);
+        if (profile) {
+          const encoded = performance.now();
+          const gpu = await stage.timing?.passes().catch(() => undefined);
+          const measured = (ms) => (Number.isFinite(ms) && ms > 0 ? ms : null);
+          job.onWebGPUProfile({
+            time,
+            cpuMs: {
+              pose: frame.pose,
+              submit: frame.draw,
+              readback: frame.readback,
+              composite: frame.composite,
+              png: encoded - start,
+              query: performance.now() - encoded,
+            },
+            gpuMs: {
+              render: measured(gpu?.render),
+              compute: measured(gpu?.compute),
+            },
+            computeBlocks: stage.particles?.computeBlocks ?? 0,
+          });
+        }
+        return png;
+      },
+      {
+        async inspect(time) {
+          if (last?.asked !== time) {
+            const { time: evaluated, pixels } = await stage.frame(time);
+            last = { asked: time, time: evaluated, pixels };
+          }
+          const result = await inspectGPU(
+            stage.evidenceContext(),
+            last.time,
+            last.pixels,
+          );
+          last = undefined;
+          if (failure) throw failure;
+          result.warnings.push(...built.warnings, ...stage.gaps());
+          return result;
+        },
+      },
+    );
   } finally {
     try {
       stage?.dispose();
