@@ -205,6 +205,33 @@ function facialDepth(x, y, z) {
     (1.35 * bell(x / 21, (y + 83) / 9) - 0.55 * bell(x / 22, (y + 60) / 10));
   return 10 * orbital + lower;
 }
+// Both the exposed cap and the surrounding socket use the same sphere.
+// These dimensions are in portrait units, fitted to the stylized aperture.
+const eyeRadius = 22,
+  eyePeak = 76,
+  irisShift = 2.5;
+const eyeX = (side) => side * (29.81 - irisShift) - (side < 0 ? 1.82 : 1.69);
+const eyeY = (side) => 1.74 + side * 0.86;
+function sphereDepth(dx, dy) {
+  return eyePeak - eyeRadius + sqrt(max(0, eyeRadius ** 2 - dx ** 2 - dy ** 2));
+}
+function socketDepth(x, y, z) {
+  const side = Math.sign(x);
+  const dz = facialDepth(x, y, z);
+  if (z <= 48 || abs(y) > 20 || abs(x) <= 11 || abs(x) >= 49) return dz;
+  const dx = x - eyeX(side),
+    dy = y - eyeY(side);
+  const { smoothstep } = T.MathUtils;
+  const w =
+    smoothstep(abs(x), 11, 21) *
+    smoothstep(z, 48, 64) *
+    (1 - smoothstep(abs(dx), 11, 19)) *
+    (1 - smoothstep(abs(dy), 7, 17));
+  // Preserve the raised lash line and fade into the brow and cheek.
+  return w > 0
+    ? T.MathUtils.lerp(dz, sphereDepth(dx, dy) - 1 - front(x, y), 0.78 * w)
+    : dz;
+}
 function grid(
   parent,
   nu,
@@ -215,6 +242,7 @@ function grid(
   omit,
   deform,
   smoothJaw = false,
+  { globe = false, margin } = {},
 ) {
   const geo = new T.BufferGeometry(),
     idx = [];
@@ -242,6 +270,8 @@ function grid(
       ...material,
     }),
   );
+  if (globe) mesh.name = "YuiGlobe";
+  if (margin) mesh.name = "YuiLidMargin";
   mesh.userData.diffuseSkin = !material.userData?.eye;
   parent.add(mesh);
   const uv = material.map
@@ -258,6 +288,11 @@ function grid(
     for (let j = 0, k = 0; j <= nv; j++)
       for (let i = 0; i <= nu; i++, k++) {
         const [x, y, z, c] = fn(i / nu, j / nv);
+        if (globe) {
+          pos.setXYZ(k, x, y, z);
+          tint.setXYZ(k, c.r, c.g, c.b);
+          continue;
+        }
         // The jaw sits slightly to the right below the cheekbones.
         const jaw =
           T.MathUtils.smoothstep(-y, 22, 73) *
@@ -290,16 +325,35 @@ function grid(
     calibrated = true;
     pos.needsUpdate = tint.needsUpdate = true;
     if (uv) uv.needsUpdate = true;
-    geo.computeVertexNormals();
+    if (!margin) geo.computeVertexNormals();
     if (smoothJaw) softenJaw(geo, nu + 1);
-    // Retain the portrait's sculpted shading normals. Moving the orbital
-    // rim before computing normals introduces a bright band at the temples.
-    for (let k = 0; k < pos.count; k++) {
-      const x = pos.getX(k),
-        z = pos.getZ(k);
-      const dz = facialDepth(x, pos.getY(k), z);
-      pos.setX(k, x - dz * portraitSlope);
-      pos.setZ(k, z + dz);
+    if (!globe) {
+      // Retain the portrait's sculpted shading normals. Moving the orbital
+      // rim before computing normals introduces a bright band at the temples.
+      for (let k = 0; k < pos.count; k++) {
+        const x = pos.getX(k),
+          z = pos.getZ(k);
+        const dz = socketDepth(x, pos.getY(k), z);
+        pos.setX(k, x - dz * portraitSlope);
+        pos.setZ(k, z + dz);
+      }
+    }
+    // Bridge the final lid rim to exactly the same samples as the cap.
+    if (margin) {
+      for (let i = 0; i <= nu; i++) {
+        const [x, y, z] = margin(i / nu);
+        for (let j = 1; j <= nv; j++) {
+          const k = j * (nu + 1) + i;
+          const mix = (a, b) => T.MathUtils.lerp(a, b, j / nv);
+          pos.setXYZ(
+            k,
+            mix(pos.getX(i), x),
+            mix(pos.getY(i), y),
+            mix(pos.getZ(i), z),
+          );
+        }
+      }
+      geo.computeVertexNormals();
     }
     geo.computeBoundingSphere();
   }
@@ -555,8 +609,9 @@ export function addFace(head, eyes = null) {
           u = (lo + t) / (rim.length - 1);
         z -=
           open *
-          9 *
-          T.MathUtils.smoothstep(h + 3 - abs(y - cy), 0, 6) *
+          (9 * T.MathUtils.smoothstep(h + 3 - abs(y - cy), 0, 6) +
+            (16 - 10 * (1 - smile) * T.MathUtils.smoothstep(y - cy, -2, 2)) *
+              T.MathUtils.smoothstep(h + 2 - abs(y - cy), 0, 4)) *
           sin(PI * u);
       }
     }
@@ -643,9 +698,11 @@ export function addFace(head, eyes = null) {
 
   const rotation = new T.Matrix4();
   const halfVector = new T.Vector3();
-  const eyeRadius = 13;
-  const moving = (nu, nv, fn, mat = {}) =>
-    updates.push(patch(head, nu, nv, mat, fn, true));
+
+  const moving = (nu, nv, fn, mat = {}, rig) =>
+    updates.push(
+      grid(head, nu, nv, mat, fn, true, undefined, deform, false, rig),
+    );
   for (const s of [-1, 1]) {
     // Cartilage winds around the concha, blending into one soft attached lobe.
     const earY = -26.5 + 2.15 * s;
@@ -769,37 +826,32 @@ export function addFace(head, eyes = null) {
           : lash,
       ];
     }
-    const irisOffset = s < 0 ? 1.82 : 1.69;
-    // Recess the limbus behind the lash line. The cornea bows forward
-    // and faces the viewer at the iris instead of following the temple.
+    const centerX = eyeX(s),
+      centerY = eyeY(s);
+    const axisSin = (s * irisShift) / eyeRadius,
+      axisCos = sqrt(1 - axisSin ** 2);
+    // Sample only the visible spherical cap. The aperture clips the sphere
+    // without changing its radius or moving the center during a blink.
     function globe(u, v) {
-      const [x, y, z] = edge(u, v);
-      const span = sin(PI * u) * (1 - max(blink, s === 1 ? wink : 0));
-      const dome = 4 * v * (1 - v) * span;
-      const axis = abs(x) - 29.81 + s * irisOffset;
-      return [
-        x,
-        y,
-        z -
-          2.2 * span +
-          dome *
-            (3.66 + 0.35 * axis * bell(axis / 11) + 0.49 * bell(axis / 6.3)),
-      ];
+      const [x, y] = edge(u, v);
+      const z = sphereDepth(x - centerX, y - centerY);
+      return [x, y, z];
     }
     moving(
       116,
-      52,
+      42,
       (u, v) => {
         const [x, y, z] = globe(u, v),
-          localX = x - s * 29.81 + irisOffset,
-          localY = y - 1.74 - s * 0.86,
-          // Project into the rotating iris frame on a spherical eyeball.
-          localZ = sqrt(max(0, eyeRadius ** 2 - localX ** 2 - localY ** 2)),
+          // Rotate the actual surface vector into the resting iris frame
+          // before applying the inverse gaze. Circular rings stay circular.
+          rx = x - centerX,
+          rz = z - eyePeak + eyeRadius,
+          localX = axisCos * rx - axisSin * rz,
+          localY = y - centerY,
+          localZ = axisSin * rx + axisCos * rz,
           e = rotation.elements,
-          dx = eyes
-            ? s * (localX * e[0] + localY * e[4] + localZ * e[8])
-            : s * (localX - gaze * 5.85),
-          dy = eyes ? localX * e[1] + localY * e[5] + localZ * e[9] : localY;
+          dx = s * (localX * e[0] + localY * e[4] + localZ * e[8]),
+          dy = localX * e[1] + localY * e[5] + localZ * e[9];
         const r = Math.hypot(dx, dy);
         const c = color(s < 0 ? 0xffdecd : 0xf4dee0).lerp(
           color(0x64392e),
@@ -931,20 +983,27 @@ export function addFace(head, eyes = null) {
         return [x, y, z, c];
       },
       { roughness: 0.92, userData: { eye: true } },
+      { globe: true },
     );
     for (const top of [0, 1]) {
-      moving(72, 4, (u, v) => {
-        const [x, y, z] = edge(u, top);
-        const back = globe(u, top)[2];
-        return [
-          x,
-          y,
-          z + (back - z) * v,
-          top
-            ? ink.clone().lerp(color(0xc16d4a), 0.48 * bell(u / 0.16))
-            : color(0xb9775e).lerp(shadow, v),
-        ];
-      });
+      moving(
+        116,
+        1,
+        (u, v) => {
+          const [x, y, z] = edge(u, top);
+
+          return [
+            x,
+            y,
+            z,
+            top
+              ? ink.clone().lerp(color(0xf2a693), 0.82 * bell(u / 0.29))
+              : color(0xb9775e).lerp(shadow, v),
+          ];
+        },
+        {},
+        { margin: (u) => globe(u, top) },
+      );
       // Fan from both moving lids into the static brow and cheek.
       moving(
         48,
@@ -1204,7 +1263,7 @@ export function addFace(head, eyes = null) {
         (1 - 0.49 * open),
     ];
   }
-  moving(48, 8, (u, v) => {
+  moving(48, 16, (u, v) => {
     const [x, y, h] = mouth(u),
       b = y + (2 * v - 1) * h;
     const cavity = color(0x17080a).lerp(
@@ -1218,7 +1277,12 @@ export function addFace(head, eyes = null) {
     return [
       x,
       b,
-      front(x, b) + 1.35 - open * 5.5 * sin(PI * u) * sin(PI * v),
+      front(x, b) +
+        1.35 -
+        open *
+          (18 - 5 * (1 - smile) * T.MathUtils.smoothstep(v, 0.36, 0.68)) *
+          sin(PI * u) ** 0.89 *
+          sin(PI * v) ** 0.46,
       color(0x602f22)
         .multiplyScalar(
           0.52 +
@@ -1230,47 +1294,75 @@ export function addFace(head, eyes = null) {
         .lerp(cavity, T.MathUtils.smoothstep(open, 0, 0.48)),
     ];
   });
-  // Individual curved crowns follow the upper dental arch. Collapse
-  // them behind the seam on closure and round the two incisal corners.
-  for (const side of [-1, 1]) {
-    const edges = [0, 0.132, 0.247, 0.346, 0.431];
-    for (let tooth = 0; tooth < 4; tooth++) {
-      moving(
-        9,
-        5,
-        (u, v) => {
-          const t =
-            0.5 + side * T.MathUtils.lerp(edges[tooth], edges[tooth + 1], u);
-          const [x, y, h] = mouth(t);
-          const reveal = T.MathUtils.smoothstep(open, 0.04, 0.45);
-          const arch = 1 - (2 * t - 1) ** 2;
-          const corner = (2 * u - 1) ** 4;
-          const length =
-            reveal *
-            min(1.5 * h, (3.12 + 5.25 * smile) * arch ** 0.79) *
-            (1 - (tooth === 2 ? 0.21 : 0.135) * corner) *
-            (tooth === 1 ? 0.95 : tooth === 2 ? 1.01 : 1);
-          const b = y + h - (1 - v) * length;
-          const depth =
-            0.65 +
-            reveal * 0.64 +
-            reveal *
-              (0.25 + 0.62 * sin(PI * u) ** 0.55 * sin(PI * (0.13 + 0.82 * v)));
-          const shade =
-            (1 - (0.07 + 0.11 * smile) * corner) *
-            (1 - (0.67 - 0.14 * smile) * v ** 3) *
-            (1 - 0.87 * (2 * t - 1) ** 2);
-          return [
-            x,
-            b,
-            front(x, b) +
-              depth -
-              open * (1.1 + 1.7 * (1 - v) + 1.4 * (1 - arch)) * sin(PI * t),
-            color(0xffefe1).multiplyScalar(shade),
-          ];
-        },
-        { userData: { eye: true }, roughness: 0.45 },
+  // Fixed maxilla, narrower mandibular arch behind the upper incisors.
+  // Sample in head space so lip stretch never stretches the crowns.
+  for (const upper of [true, false]) {
+    const edges = upper
+      ? [0, 7.6, 13.5, 18.2, 21.5, 23.7]
+      : [0, 5.4, 10.6, 15.1, 18.7, 21.2];
+    const direction = upper ? 1 : -1;
+    const arch = (x) =>
+      (upper ? 79.25 : 76.4) -
+      (upper ? 0.022 : 0.026) * x * x -
+      0.000015 * x ** 4;
+    for (const gum of [false, true]) {
+      // Gum strips interpolate linearly from the shared neck to the lip.
+      const rows = gum ? 1 : 8;
+      const geometry = new T.PlaneGeometry(1, 1, 120, rows);
+      geometry.deleteAttribute("uv");
+      const pos = geometry.attributes.position;
+      const colors = pos.clone();
+      for (let k = 0; k < pos.count; k++) {
+        const col = k % 121;
+        const side = col < 60 ? -1 : 1;
+        const i = min(4, Math.floor(abs(col - 60) / 12));
+        const u = abs(col - 60) / 12 - i;
+        const v = Math.floor(k / 121) / rows;
+        const x = T.MathUtils.lerp(edges[i], edges[i + 1], u);
+        const seam = (2 * u - 1) ** 6;
+        const cusp = i === 2 ? 1.4 * (2 * u - 1) ** 2 : 0.77 * seam;
+        const tip =
+          (upper ? -62.8 : -61.8) +
+          0.009 * x * x +
+          direction * (cusp + (i === 1 ? 0.8 : 0));
+        const neck =
+          (upper ? -54.95 : -69.7) +
+          0.004 * x * x -
+          direction * (2.45 * seam + (i === 1 ? 0.85 : 0));
+        const y = gum
+          ? neck + direction * 3.8 * v
+          : T.MathUtils.lerp(tip, neck, v);
+        const z =
+          arch(x) -
+          (gum
+            ? 0.75 * v + 0.52 * seam * (1 - v)
+            : 0.5 * (1 - v) ** 4 + 0.52 * seam - 0.49 * sin(PI * v));
+        const shade = (upper ? 1 : 0.26) * (1 - 0.85 * (x / 24) ** 2);
+        const c = gum
+          ? color(0xc75f59).multiplyScalar(0.55 * shade)
+          : color(0xfff2e5).multiplyScalar(
+              shade * (1 - 0.17 * seam - 0.4 * v ** 3),
+            );
+        pos.setXYZ(k, side * x + 0.65, y + 24, z);
+        colors.setXYZ(k, c.r, c.g, c.b);
+      }
+      geometry.setAttribute("color", colors);
+      geometry.computeVertexNormals();
+      const mesh = new T.Mesh(
+        geometry,
+        new T.MeshStandardMaterial({
+          vertexColors: true,
+          roughness: gum ? 0.67 : 0.41,
+          side: T.DoubleSide,
+        }),
       );
+      mesh.name = (upper ? "Upper" : "Lower") + (gum ? "Gums" : "Teeth");
+      mesh.position.y = -24;
+      head.add(mesh);
+      if (!upper)
+        updates.push(() => {
+          mesh.rotation.x = 0.122 * open;
+        });
     }
   }
   for (const s of [-1, 1])
@@ -1319,24 +1411,25 @@ export function addFace(head, eyes = null) {
       gaze = 0,
       elevation = 0,
     } = state);
+    if (!eyes) elevation = 0;
+    rotation
+      .makeRotationFromEuler(
+        new T.Euler(
+          -Math.asin((elevation * 3.7) / eyeRadius),
+          Math.asin((gaze * 5.85) / eyeRadius),
+          0,
+          "YXZ",
+        ),
+      )
+      .transpose();
     if (eyes) {
-      rotation
-        .makeRotationFromEuler(
-          new T.Euler(
-            -Math.asin((elevation * 3.7) / eyeRadius),
-            Math.asin((gaze * 5.85) / eyeRadius),
-            0,
-            "YXZ",
-          ),
-        )
-        .transpose();
       const yaw = state.view ?? 0;
       halfVector
         .set(sin(yaw), 0, cos(yaw))
         .add(new T.Vector3(0.83, 0.62, 1).normalize())
         .normalize()
         .applyQuaternion(head.quaternion.clone().invert());
-    } else elevation = 0;
+    }
     const shape = [smile, open, wink, blink].join("/");
     if (lastShape !== shape) {
       balance = T.MathUtils.smoothstep(max(open, smile), 0, 0.78);
