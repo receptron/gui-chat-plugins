@@ -2389,12 +2389,12 @@ export function addHair(head) {
     c[i + 1] *= 1 + 0.88 * sheen;
     c[i + 2] *= 1 + 0.76 * sheen;
 
-    // Make room for the helix and carry the side locks back to the nape.
+    // Keep the volume at the nape and bring the side locks up behind the ear.
     const depth = z - 14 * T.MathUtils.smoothstep(-z, -22, 69);
     const tuck =
       T.MathUtils.smoothstep(Math.abs(p[i]), 54, 76) *
       falloff((y + 27) / 29, (depth + 20) / 44);
-    p[i + 2] = depth - 13 * tuck;
+    p[i + 2] = depth + 5 * tuck;
     const lift =
       T.MathUtils.smoothstep(p[i], 57, 78) *
       falloff((y + 13) / 33, (p[i + 2] - 16) / 39);

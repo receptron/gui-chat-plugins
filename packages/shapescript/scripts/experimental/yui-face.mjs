@@ -499,6 +499,7 @@ export function addFace(head, eyes = null) {
   let lastShape = "";
   let leftCorner = mouth(0),
     rightCorner = mouth(1);
+  const earDepth = 1;
   const skinMaterial = { roughness: 0.52, map: pigment() };
   // Store the neutral grid once. Reuse it across poses and only recompute
   // complexion in regions affected by the lids or moving mouth corners.
@@ -541,7 +542,7 @@ export function addFace(head, eyes = null) {
       const id = Math.round(v * 145) * 201 + Math.round(u * 200);
       const cached = rest[id];
       if (cached) {
-        const [x] = cached,
+        const x = cached[4],
           y = 201.9 * v - 97.9;
         if (y < 6 && y > -78 && abs(u - 0.5) < 0.25)
           cached[3] = complexion(x, y).lerp(
@@ -562,18 +563,34 @@ export function addFace(head, eyes = null) {
           T.MathUtils.smoothstep(79 - z, 0, 20) *
           T.MathUtils.smoothstep(-y, 36, 98) -
         0.64 * T.MathUtils.smoothstep(-y, 77, 98);
+      // Round the rear jaw into the neck below the ear. The falloff ends
+      // behind the chin and before the mouth and orbital patches.
+      const angleWeight =
+        T.MathUtils.smoothstep(-y, 32, 78) *
+        (1 - T.MathUtils.smoothstep(z, -6, 52)) *
+        T.MathUtils.smoothstep(z, -62, -10);
+      // Recess the skin under the concha so the cheek does not show through.
+      const socket =
+        5.4 *
+        T.MathUtils.smoothstep(abs(x), 35, 51) *
+        bell((z - earDepth - 4) / 12, (y + 31) / 14);
+      const jawX = (x - Math.sign(x) * socket) * (1 - 0.04 * angleWeight);
+      const jawY = y + lift + 2 * angleWeight;
+      const jawZ = z + 11 * angleWeight;
       rest[id] =
         cos(t) <= 0
-          ? [x, y + lift, z, skin]
+          ? [jawX, jawY, jawZ, skin]
           : [
-              x,
-              y + lift,
-              z + relief(x, y) * T.MathUtils.smoothstep(cos(t), 0, 0.49),
+              jawX,
+              jawY,
+              jawZ + relief(x, y) * T.MathUtils.smoothstep(cos(t), 0, 0.49),
               complexion(x, y).lerp(
                 skin,
                 1 - T.MathUtils.smoothstep(cos(t), 0, 0.55),
               ),
             ];
+      // Keep the original pigment coordinate for expression updates.
+      rest[id].push(x);
       return rest[id];
     },
     true,
@@ -601,7 +618,6 @@ export function addFace(head, eyes = null) {
     updates.push(patch(head, nu, nv, mat, fn, true));
   for (const s of [-1, 1]) {
     // Cartilage winds around the concha, blending into one soft attached lobe.
-    const earDepth = -14;
     const earY = -26.5 + 2.15 * s;
     const earX = s < 0 ? 62.8 : 65.1;
     patch(head, 52, 30, {}, (u, v) => {
