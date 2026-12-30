@@ -320,7 +320,10 @@ export function addFace(head, eyes = null) {
   }
 
   const updates = [];
-  let blink, smile, open, wink, gaze, view, pitch;
+  let blink, smile, open, wink, gaze, elevation;
+  const rotation = new T.Matrix4();
+  const halfVector = new T.Vector3();
+  const eyeRadius = 13;
   const moving = (nu, nv, fn, mat = {}) =>
     updates.push(patch(head, nu, nv, mat, fn, true));
   for (const s of [-1, 1]) {
@@ -373,6 +376,7 @@ export function addFace(head, eyes = null) {
         arc * (smile * 8.4 - 1.84);
       const y =
         low +
+        elevation * arc * (0.65 + 1.28 * v * (1 - shut)) +
         smile * 2.8 +
         (high - low + ((s < 0 ? 0.41 : 0.48) + open * 2) * arc) *
           v *
@@ -405,14 +409,14 @@ export function addFace(head, eyes = null) {
       (u, v) => {
         const [x, y, z] = globe(u, v),
           localX = x - s * 29.81 + 1.77,
-          // Rotate the iris around a spherical center behind the lid opening.
-          angle = Math.asin((gaze * 5) / 13),
+          localY = y - 1.74 - s * 0.86,
+          // Project into the rotating iris frame on a spherical eyeball.
+          localZ = sqrt(max(0, eyeRadius ** 2 - localX ** 2 - localY ** 2)),
+          e = rotation.elements,
           dx = eyes
-            ? s *
-              (localX * cos(angle) -
-                sqrt(max(0, 169 - localX * localX)) * sin(angle))
+            ? s * (localX * e[0] + localY * e[4] + localZ * e[8])
             : s * (localX - gaze * 5),
-          dy = y - 1.74 - s * 0.86;
+          dy = eyes ? localX * e[1] + localY * e[5] + localZ * e[9] : localY;
         const r = Math.hypot(dx, dy);
         const c = color(0xffe5dc).lerp(
           color(0x64392e),
@@ -465,28 +469,53 @@ export function addFace(head, eyes = null) {
         // on the corneal surface, independent of the iris pigment.
         const lid = bell((v - 1) / 0.26) + 0.33 * bell(v / 0.16);
         c.multiplyScalar(1 - 0.42 * lid);
-        const shift = eyes ? 6.6 * sin(view * 0.5) - gaze * 1.7 : 0;
-        const keyX = (s < 0 ? 3.25 : 1.81) + shift;
-        const keyY =
-          (s < 0 ? 1.89 : 1.87) + (eyes ? 6.6 * sin(pitch * 0.5) : 0);
-        const glint = bell((lateral - keyX) / 0.64, (dy - keyY) / 0.56);
+        // The studio reflection lies on a convex cap. The reflected ray
+        // points at the source when its normal bisects light and view.
+        // Evaluate it in head coordinates, independently of iris rotation.
+        const shineX = eyes ? localX : lateral,
+          shineY = eyes ? localY : dy;
+        const shift = eyes ? 8.2 * halfVector.x + gaze * 2.9 : 0;
+        const keyX = eyes
+          ? shift + (s < 0 ? 0.99 : -0.45)
+          : s < 0
+            ? 3.25
+            : 1.81;
+        const keyY = eyes
+          ? 8.2 * halfVector.y + elevation * 1.64
+          : s < 0
+            ? 1.89
+            : 1.87;
+        const glint = bell((shineX - keyX) / 0.64, (shineY - keyY) / 0.56);
         const reflectedStrip = bell(
-          (lateral - keyX + 1.18) / 1.85,
-          (dy - keyY - 0.1) / 0.29,
+          (shineX - keyX + 1.18) / 1.85,
+          (shineY - keyY - 0.1) / 0.29,
         );
         const windowEdge = bell(
-          (lateral - shift - 4.6) / 0.36,
-          (dy - keyY + 0.19 + 0.44 * (lateral - shift - 4.6)) / 1.29,
+          (shineX - keyX - (s < 0 ? 1.35 : 2.79)) / 0.36,
+          (shineY -
+            keyY +
+            0.19 +
+            0.44 * (shineX - keyX - (s < 0 ? 1.35 : 2.79))) /
+            1.29,
         );
         const rim = bell((r - 6.38) / 0.38, (dy + 5) / 2.65);
+        const visibility = eyes
+          ? T.MathUtils.smoothstep(1 - v, 0, 0.18) *
+            T.MathUtils.smoothstep(v, 0, 0.12) *
+            T.MathUtils.smoothstep(halfVector.z, 0, 0.5)
+          : 1;
         c.add(
           color(0xfff9ec).multiplyScalar(
-            (eyes ? 2.95 : 2.4) * glint +
-              0.19 * reflectedStrip +
-              (s < 0 ? 0.07 : 0.69) * windowEdge +
-              0.013 * rim +
-              0.11 *
-                bell((lateral - keyX - 1.35) / 0.44, (dy - keyY - 0.16) / 0.48),
+            visibility *
+              ((eyes ? 2.95 : 2.4) * glint +
+                0.19 * reflectedStrip +
+                (s < 0 ? 0.07 : 0.69) * windowEdge +
+                0.013 * rim +
+                0.11 *
+                  bell(
+                    (shineX - keyX - 1.35) / 0.44,
+                    (shineY - keyY - 0.16) / 0.48,
+                  )),
           ),
         );
         return [x, y, z, c];
@@ -777,9 +806,26 @@ export function addFace(head, eyes = null) {
       open = 0,
       wink = 0,
       gaze = 0,
-      view = 0,
-      pitch = 0,
+      elevation = 0,
     } = state);
+    if (eyes) {
+      rotation
+        .makeRotationFromEuler(
+          new T.Euler(
+            -Math.asin((elevation * 2.9) / eyeRadius),
+            Math.asin((gaze * 5) / eyeRadius),
+            0,
+            "YXZ",
+          ),
+        )
+        .transpose();
+      const yaw = state.view ?? 0;
+      halfVector
+        .set(sin(yaw), 0, cos(yaw))
+        .add(new T.Vector3(0.83, 0.62, 1).normalize())
+        .normalize()
+        .applyQuaternion(head.quaternion.clone().invert());
+    } else elevation = 0;
     for (const update of updates) update();
   };
 }

@@ -59,9 +59,8 @@ async function start() {
     const pitch = T.MathUtils.clamp(Number(query.get("pitch")) || 0, -45, 45);
     head.rotation.set(T.MathUtils.degToRad(pitch), 0.05, 0);
     pose({
-      view:
-        T.MathUtils.degToRad(Number(query.get("still")) || 0) - head.rotation.y,
-      pitch: head.rotation.x,
+      view: T.MathUtils.degToRad(Number(query.get("still")) || 0),
+      elevation: T.MathUtils.clamp(Number(query.get("elevation")) || 0, -1, 1),
       gaze: T.MathUtils.clamp(Number(query.get("gaze")) || 0, -1, 1),
       ...(query.has("closed")
         ? { blink: 1 }
@@ -100,8 +99,7 @@ async function start() {
     if (eyes || expression !== lastPose)
       pose({
         ...expression,
-        view: a - head.rotation.y,
-        pitch: head.rotation.x,
+        view: a,
       });
     lastPose = expression;
     Object.assign(camera, {
@@ -132,6 +130,9 @@ async function start() {
     自然: {},
     左を見る: { gaze: -1 },
     右を見る: { gaze: 1 },
+    ...(eyes
+      ? { 上を見る: { elevation: 1 }, 下を見る: { elevation: -1 } }
+      : {}),
     半目: { blink: 0.5 },
     微笑み: { smile: 0.8, gaze: -0.6 },
     驚き: { open: 1 },
@@ -172,6 +173,42 @@ async function start() {
     draw();
   });
 
+  const follow =
+    eyes &&
+    button("moods", "目で追う", () => {
+      const enabled = follow.classList.contains("active");
+      $("moods").firstChild.click();
+      if (!enabled) {
+        $("moods").firstChild.classList.remove("active");
+        follow.classList.add("active");
+      }
+    });
+  const tracking = () => follow && follow.classList.contains("active");
+  let pending = false;
+  function track(e) {
+    const rect = main.getBoundingClientRect();
+    expression = {
+      gaze: T.MathUtils.clamp(
+        (2 * (e.clientX - rect.left)) / rect.width - 1,
+        -1,
+        1,
+      ),
+      elevation: T.MathUtils.clamp(
+        1 - (2 * (e.clientY - rect.top)) / rect.height,
+        -1,
+        1,
+      ),
+    };
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => {
+      pending = false;
+      if (tracking()) draw();
+    });
+  }
+  main.addEventListener("pointermove", (e) => {
+    if (tracking()) track(e);
+  });
   const play = button("moods", "演技 ▶", () => {
     if (playing) {
       playing = false;
@@ -194,6 +231,7 @@ async function start() {
         0.12 * smile,
       );
       expression = {
+        elevation: 0.72 * beat(1.2, 0.45) - 0.84 * beat(2.52, 0.41),
         gaze: beat(0.9, 0.42) - 0.5 * smile,
         smile,
         open: 0.65 * beat(3.25, 0.37),
@@ -211,6 +249,10 @@ async function start() {
   const save = button("angles", "GLB 保存", async () => {
     playing = false;
     play.classList.remove("active");
+    if (tracking()) {
+      follow.classList.remove("active");
+      draw();
+    }
     save.disabled = true;
     try {
       const root = new T.Group();
@@ -234,6 +276,7 @@ async function start() {
   yaw.oninput = draw;
   main.onpointerdown = (e) => {
     main.setPointerCapture(e.pointerId);
+    if (tracking()) return track(e);
     const x = e.clientX,
       angle = +yaw.value;
     main.onpointermove = (m) => {

@@ -84,8 +84,14 @@ yui-match で画面左右それぞれ35 × 27画素の領域のRGB平均絶対�
 
 ### 分離生成した眼球、まつ毛、まぶたの利用
 
-`node scripts/experimental/yui.mjs YuiOptics.html EyeLayers` で実験版を生成する。入力は原画から別々に生成した3枚の透過PNG（globe.png、lashes.png、lids.png）。この3枚の配置に合わせて参照位置を指定している。素材はローカルの試作に同梱し、リポジトリへの追加は省いた。引数を省くと従来の手続き生成を使う。HTML の ?eyes で目元を拡大、?classic で素材適用前に戻る。`node scripts/experimental/yui-review.mjs YuiOptics.html 48 eyes` で8枚の比較を Optics.html に出力できる。
+`node scripts/experimental/yui.mjs YuiOptics.html EyeLayers` で実験版を生成する。入力は原画から別々に生成した3枚の透過PNG（globe.png、lashes.png、lids.png）。この3枚の配置に合わせて参照位置を指定している。素材はローカルの試作に同梱し、リポジトリへの追加は省いた。引数を省くと従来の手続き生成を使う。HTML の ?eyes で目元を拡大、?classic で素材適用前に戻る。`node scripts/experimental/yui-review.mjs YuiOptics.html 48 eyes` で10枚の比較を Optics.html に出力できる。
 
 眼球の色を頂点にサンプリングし、球面の回転に合わせて虹彩の座標を変える。上まぶたの生え際に片側34本の毛を追加し、生成素材のアルファ分布で長さと太さを決定。まぶたは元の曲面に肌色を少量混ぜる。閉眼時は上下のまぶたを同じ曲線に収束させる。角膜の反射は視線と視点に応じた近似。GLB は書き出した時点の姿勢と色に固定される。
 
 正面96サンプルの照合で83点の行一致を維持。左のRGB平均絶対差は13.60から13.51、右は13.86から13.75。目元の色の改善は小さい。WebGPU と WebGL で静止GLBを描画し、ブラウザで左右の視線、半目、閉眼、ウインクを確認した。
+
+### 上下の視線と造形手順の再利用
+
+生成素材を使った場合は「目で追う」でポインターに視線が追従する。上下の回転に合わせてまぶたの開口を変え、カメラと主光の中間方向を頭部座標に変換して角膜の輝点を求める。屈折は近似に含まない。正面96サンプルで83点の行一致を維持し、目のRGB平均絶対差は画像左13.47、右13.66。視線を往復したときの同一位置のスクリーンショットは一致した。静止GLBは両描画方式で再読込した。
+
+[portrait-from-normals](skills/portrait-from-normals/SKILL.md) に、原画との位置合わせ、法線からの形状補正、眼球・まつ毛・まぶたの分離生成、別角度での検査をまとめた。汎用スクリプトの確認は `node skills/portrait-from-normals/scripts/fit-depth.mjs --self-test`。Yuiの勾配を法線に戻し、平らな基準面から65反復で復元すると、専用版との中央6966点の平均絶対差は格子間隔の0.00385倍。これは数値計算の比較であり、人物の奥行きの実測精度は未確認。
