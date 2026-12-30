@@ -167,7 +167,7 @@ export async function openStage({
         built.animatedBounds,
       )
     : (motion?.room ?? null);
-  const display = createModelDisplay(model);
+  const display = createModelDisplay(model, { webgpu: true });
   const detail = surveyLOD(model);
   // Borrow the live tile list, without reparenting or owning its resources.
   // The host handles LOD, eviction, and requests for both renderers.
