@@ -24,6 +24,16 @@ async function start() {
     scene.add(l);
   }
 
+  // Rotate about the upper neck, keeping its attachment fixed in world space.
+  const hinge = new T.Vector3(0, -45, 0);
+  function placeHead() {
+    head.position
+      .copy(hinge)
+      .applyQuaternion(head.quaternion)
+      .negate()
+      .add(hinge);
+  }
+
   const query = new URLSearchParams(location.search);
   const eyes = query.has("classic")
     ? null
@@ -83,8 +93,9 @@ async function start() {
     const study = Object.hasOwn(studies, query.get("study"))
       ? studies[query.get("study")]
       : null;
-    if (study) head.rotation.set(...study.rotation);
+    if (study && !query.has("locked")) head.rotation.set(...study.rotation);
     else head.rotation.set(T.MathUtils.degToRad(pitch), 0.05, 0);
+    placeHead();
     pose({
       view: T.MathUtils.degToRad(Number(query.get("still")) || 0),
       elevation: T.MathUtils.clamp(Number(query.get("elevation")) || 0, -1, 1),
@@ -108,13 +119,24 @@ async function start() {
   const main = document.querySelector("main"),
     yaw = $("yaw");
   main.append(renderer.domElement);
+  const lens = new T.PerspectiveCamera(24, 1, 1, 20000);
+  let portrait = false,
+    locked = query.has("locked");
+  let selected = {};
+  function selectPose() {
+    if (!locked && selected.rotation) head.rotation.set(...selected.rotation);
+    else head.rotation.set(0, 0.05, 0);
+  }
   let full = false,
     playing = false,
     frame = 0;
   let close = false,
     expression = {},
     lastPose;
-  function draw() {
+  let settle;
+  function draw(refine = false) {
+    clearTimeout(settle);
+    placeHead();
     const w = main.clientWidth,
       h = main.clientHeight,
       a = (yaw.value * Math.PI) / 180,
@@ -124,6 +146,12 @@ async function start() {
           ? Math.max(930, (345 * h) / w)
           : Math.max(158, (137 * h) / w),
       y = close ? 3 : full ? -738 : -19;
+    // Refine fine hair after interaction ends, within a bounded pixel budget.
+    const native = Math.min(devicePixelRatio, 2);
+    const target = Math.min(2, Math.sqrt(4000000 / Math.max(1, w * h)));
+    const ratio = refine === true ? Math.max(native, target) : native;
+    if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
+    if (!playing && ratio < target) settle = setTimeout(() => draw(true), 220);
     if (eyes || expression !== lastPose)
       pose({
         ...expression,
@@ -140,7 +168,19 @@ async function start() {
     camera.position.set(3200 * Math.sin(a), y, targetZ + 3200 * Math.cos(a));
     camera.lookAt(0, y, targetZ);
     camera.updateProjectionMatrix();
-    renderer.render(scene, camera);
+    if (portrait) {
+      // Keep the face plane framed at a consistent scale when changing lens.
+      lens.aspect = w / h;
+      const distance = Math.max(620, r / Math.tan(T.MathUtils.degToRad(12)));
+      lens.fov = T.MathUtils.radToDeg(2 * Math.atan(r / distance));
+      const axis = new T.Vector3(Math.sin(a), 0, Math.cos(a));
+      const center = new T.Vector3(0, y, targetZ);
+      const depth = full ? 0 : axis.z * (83 - targetZ);
+      lens.position.copy(center).addScaledVector(axis, distance + depth);
+      lens.lookAt(center);
+      lens.updateProjectionMatrix();
+      renderer.render(scene, lens);
+    } else renderer.render(scene, camera);
   }
   function resize() {
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -171,13 +211,10 @@ async function start() {
   })) {
     const b = button("moods", label, () => {
       playing = false;
-      head.rotation.set(0, 0, 0);
+      selected = values;
+      selectPose();
       for (const el of $("moods").children) el.classList.remove("active");
       b.classList.add("active");
-      if (values.rotation) {
-        head.rotation.set(...values.rotation);
-        yaw.value = 0;
-      }
       expression = values.expression ?? values;
       draw();
     });
@@ -192,6 +229,18 @@ async function start() {
       yaw.value = a;
       draw();
     });
+  const lockButton = button("angles", "頭の向きを固定", () => {
+    locked = !locked;
+    lockButton.classList.toggle("active", locked);
+    if (!playing) selectPose();
+    draw();
+  });
+  lockButton.classList.toggle("active", locked);
+  const projection = button("angles", "透視投影", () => {
+    portrait = !portrait;
+    projection.classList.toggle("active", portrait);
+    draw();
+  });
   button("angles", "目元", () => {
     close = !close;
     full = false;
@@ -258,11 +307,13 @@ async function start() {
       const t = (Math.max(0, now - start) / 1000) % 6;
       const beat = (center, width) => Math.exp(-(((t - center) / width) ** 2));
       const smile = beat(3.3, 1);
-      head.rotation.set(
-        0.11 * beat(1.5, 0.48) - 0.08 * smile,
-        0.32 * beat(1.3, 0.66) - 0.17 * smile,
-        0.12 * smile,
-      );
+      if (locked) head.rotation.set(0, 0.05, 0);
+      else
+        head.rotation.set(
+          0.11 * beat(1.5, 0.48) - 0.08 * smile,
+          0.32 * beat(1.3, 0.66) - 0.17 * smile,
+          0.12 * smile,
+        );
       expression = {
         elevation: 0.72 * beat(1.2, 0.45) - 0.84 * beat(2.52, 0.41),
         gaze: beat(0.9, 0.42) - 0.5 * smile,
