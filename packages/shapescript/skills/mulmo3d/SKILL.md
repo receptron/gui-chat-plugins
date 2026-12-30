@@ -42,7 +42,7 @@ Fix missing browser or WebGL 2 as indicated. Never disable sandboxing or use uns
 
 ## Reuse published parts
 
-Published shapes and effects are parts, each pinned to an exact version (`author/slug@1.0`). With CLI 8.22.0 or later, find and read one from the terminal:
+Pin each part. For effects use `--kind sound` (8.106+) or design one locally via `get_feature("sound parts")`. Trigger with `sound Tap { time .2 }`.
 
 ```sh
 npx --no-install mulmo3d search "ocean waves" --kind shader --json   # or --kind shape, --category nature

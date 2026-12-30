@@ -107,14 +107,24 @@ export function simulateRigid(
     (world.gravity.length() * 3) / PHYSICS_RATE,
   );
   let time = 0;
-  const contacts = new Map<number, number>();
+  const contacts = new Map<
+    number,
+    { speed: number; position: [number, number, number] }
+  >();
   function collide({ contact }: { contact: ContactEquation }) {
     const a = Math.min(contact.bi.index, contact.bj.index);
     const b = Math.max(contact.bi.index, contact.bj.index);
     const speed = contact.getImpactVelocityAlongNormal();
     const key = a * entries.length + b;
-    if (speed > threshold && speed > (contacts.get(key) ?? 0))
-      contacts.set(key, speed);
+    if (speed > threshold && speed > (contacts.get(key)?.speed ?? 0)) {
+      // Capture the two contact anchors before the solver moves either body.
+      const i = contact.bi.position.vadd(contact.ri);
+      const j = contact.bj.position.vadd(contact.rj);
+      contacts.set(key, {
+        speed,
+        position: [(i.x + j.x) / 2, (i.y + j.y) / 2, (i.z + j.z) / 2],
+      });
+    }
   }
   for (const { data } of entries) {
     const ball = "radius" in data;
@@ -194,11 +204,12 @@ export function simulateRigid(
     for (const spring of springs) spring.applyForce();
     beforeStep?.(world.bodies, time, next - time);
     world.step(next - time);
-    for (const [key, speed] of contacts) {
+    for (const [key, { speed, position }] of contacts) {
       if (run.impacts.length < MAX_PHYSICS_IMPACTS)
         run.impacts.push({
           time,
           speed,
+          position,
           ball: Math.floor(key / entries.length),
           other: at(entries, key % entries.length).ref,
         });

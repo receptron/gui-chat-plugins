@@ -4506,7 +4506,7 @@ See [the swinging bar](examples/effects/impacts.shape). After the physics block,
 `physics.start`. Use `burst hit` in a particle block, `key hit intensity 1`
 in a light, or `key (hit + 0.1) size 1` in an animation. Give both bodies
 distinct unique names. Either order works. A third argument selects the hit
-(starting at 1). `impactSpeed` uses the same arguments. A missing occurrence
+(starting at 1). `impactSpeed` uses the same arguments. Use `position impactPosition("ball" "bar")` for the contact point in physics-local coordinates. The continuous solver takes the point on the sphere. The fixed-step solver uses the midpoint of the two contact anchors for the strongest recorded contact of that pair in that step. A missing occurrence
 is an error. `impactCount("ball" "bar")` counts the recorded hits, possibly zero.
 The queries use the same capped impact list as sound, so seeking never fires
 a callback twice.
@@ -4932,6 +4932,46 @@ particles glow {
   emission and 0 for bursts). `vortex` rotates offsets about Y in radians per
   second. `attraction` contracts offsets exponentially per second, with negative
   values expanding them. These are visual effects without particle collisions.
+- Glow bursts accept `bakedShadow -1 1 .4 1.2`. Give the direction toward
+  the light and strength from 0 (disabled) to 64. Each burst projects its
+  initial samples onto a grid of up to 128 × 128 cells and attenuates tint
+  behind nearer particles. Equal-depth particles do not shade each other.
+  This works best for dense sphere, area and surface emitters. Shadows
+  follow individual particles through subsequent motion. They do not update
+  after deformation, follow scene lights or affect nearby geometry.
+  Continuous rate emitters and trails are unsupported. See
+  [ShadowPearl](examples/vfx/ShadowPearl.shape).
+- In 8.102+, [ShapeDrift](examples/vfx/ShapeDrift.shape) uses `surface "pearl"` and
+  `morphSurface "orbit" (.5-.5*cos(time*pi/3))` on separate lines in `particles glow`.
+  The weight clamps to 0–1. Samples are paired by spatial rank in the initial poses.
+  Both meshes stay in the scene. The match is approximate and does not track later
+  deformation. Choose either `morphSurface` or `morph`.
+- [AmberOrbit](examples/vfx/AmberOrbit.shape) adds `morphShadow -1 1 .45 .52` to glow bursts with `morphSurface` (8.104+). Use the direction and strength ranges of `bakedShadow`. Choose one shadow mode. By default this stores four gains per particle at weights 0, ⅓, ⅔ and 1, then interpolates linearly. In 8.105+, append an integer 2–8 to change the number of evenly spaced projections. The extra attributes use 16 bytes per particle for 2–4 samples and 32 for 5–8. More samples increase build time. The estimate assumes synchronized morph weights and ignores additional motion, forces and scene lights.
+- [ContactFlare](examples/vfx/ContactFlare.shape) uses `onImpact "gold0" "blue0"` inside an effect instance (8.104+). This sets both position and start from recorded physics. Supply `duration` on another line and omit explicit position and start. Either body order works. Append a positive occurrence number to select a later hit (default 1).
+- In a compound effect definition, wrap emitters, local lights, volumes or
+  primitives in `phase OFFSET DURATION { … }` to give them a local clock in
+  seconds (8.102+). Use numeric literals. Phases may overlap, must fit inside
+  any specified instance duration and cannot nest. Each phase includes its
+  start and excludes its end. See [Afterglow](examples/vfx/Afterglow.shape).
+- For glow or trail, `morph (.5+.5*cos(time)) sin(i) cos(i) 0` blends
+  from the sampled offset plus `motion position` to an emitter-local XYZ
+  target. Weight is clamped to 0..1. The four expressions share a budget
+  of 512 nodes and the same scalar operations as motion. Velocity, gravity
+  and fields still act on the blended result. See [OrbitMorph](examples/vfx/OrbitMorph.shape).
+- `curlFlow .89 5.5 1.8` adds a seeded, divergence-free field evaluated at
+  the moving point before noise. Supply amplitude (0..100), spatial frequency
+  (positive, up to 1000) and phase speed (−100..100). The displacement ramps
+  with age/(1+age). It uses no previous frame or numerical integration.
+  See [CurlStream](examples/vfx/CurlStream.shape).
+- `forceField3D X Y Z radius pull spin` attracts particles toward a fixed point along all three axes. Use positive pull to draw inward and negative to push outward. Spin is in radians per second about Y. Like `forceField`, the warp is analytic, strongest at the centre, fades to zero at the radius and follows compound instance offsets. Use one of the two fields per block. Either overrides the other in a particle preset. Confetti limits its vertical offset near the floor and preserves the original landing time. This is a visual warp with deterministic seeking, not a simulation of collisions.
+- `forceField 1 0 0 4 .7 2` adds a localized horizontal whirl to any particle
+  kind after other motion. Supply a fixed world centre X Y Z (each ±10000),
+  sphere radius (.001 to 10000), pull (±100 per second, negative repels)
+  and spin (±1000 rad/s about Y, positive turns +X toward +Z). At distance
+  d inside radius R, weight w = (1 − d²/R²)². At particle age t rotate by
+  spin × t × w and multiply horizontal offsets by 1 − w × q/(1 + |q|),
+  where q = pull × t. Outside the sphere nothing changes. This visual warp
+  needs no history, preserves height and stops at landing. Use one per block.
 - For glow and trail, `scale 0.01 0.06` varies the diameter between the two
   bounds (0.001 to 100). `brightness 0.1 2` varies the multiplier on the linear
   colour (0 to 64). One number fixes either field. The seed makes the ranges
@@ -5015,6 +5055,12 @@ postprocess {
 }
 ```
 
+- `waterFog .145 0` (8.102+) applies [underwater fog](examples/vfx/BlueDepth.shape)
+  along the portion of the camera ray below a horizontal plane. Give density
+  (0–100) and the world Y of the waterline. Set `fogColor` to change its tint.
+  Transparent objects use the depth buffer approximation. This attenuation
+  stacks with surface absorption and does not follow waves.
+- `painterly .85` (0 to 1, default 0, 8.101+) mixes in [canvas strokes](examples/vfx/BrushHarbor.shape). The pattern stays fixed in screen space while the camera moves. Both renderers take five extra samples per pixel when enabled.
 - `vignette 0.4` (0 to 1, default 0) darkens the scene light toward the corners,
   before tone mapping.
 - `contrast 1.2` (0 to 2, default 1) steepens or flattens the tone-mapped picture
@@ -5342,6 +5388,15 @@ Use `position x y z`, `size width height` (depth for water), `color r g b`,
 These are procedural viewer effects. They do not collide with bodies or
 export as animated vertex caches.
 
+On a root `cloth` in 8.101+, `tear 1 3.6 .81` opens a seeded seam from the
+free right edge towards the pinned left edge. Supply start and end in scene
+seconds within duration, then the fraction of width in (0, 1]. Change `seed`
+to vary the seam. Wind speed changes flutter independently of tear timing.
+[EmberBanner](examples/vfx/EmberBanner.shape) adds `burn .39` alongside `tear` in 8.104+. The width on each side is a fraction of cloth height greater than zero and at most .5. Triangles char and disappear along the advancing seam. This is a seeded visual approximation with no heat simulation.
+See [TornBanner](examples/vfx/TornBanner.shape). The split is authored and
+has no tension solver. For a material that burns holes on a sheet facing
++Z, see [AshSilk](examples/vfx/AshSilk.shape).
+
 **Trailing cloth.** A `cloth { … }` inside an `attach "bone" { … }` of a `rig` or a `skeleton`
 is another thing: a strip pinned at that bone by one end (a scarf, a ribbon, a pennant) that
 trails behind how the bone moves, with `size width length`, `direction`, `segments`, `lag`,
@@ -5354,7 +5409,7 @@ Inside water, use an integer `seed` from −10000 to 10000 (default 37) to vary 
 reflection at grazing angles. Try amplitude 0.04 and speed 0.6 for sheltered
 water, or amplitude 0 for a still surface. Give the sky a colour and place
 a bright object above the horizon to see its reflection. The mirror uses a
-512 × 512 render target per sheet. It does not simulate underwater refraction.
+512 × 512 render target per sheet. For the view from below see [UnderGlass](examples/vfx/UnderGlass.shape).
 
 **Optical planes (8.52.0+).** Use a root `surface` to combine waves, planar reflection,
 screen-space refraction and absorption. Existing `water` scenes retain their original
@@ -6443,11 +6498,47 @@ size. This increases shaded pixel count by 4× or 16× respectively. The
 internal frame may contain at most 16 MiPixels with no axis over 8192.
 At 1280 × 720 both modes fit. At 1920 × 1080 use 2×. Defaults are unchanged.
 
+From 8.99, [colored vertex caches](scripts/experimental/fluid/README.md) animate per-vertex color and motion together.
+
+**Slab fracture (8.102+).** Run `node scripts/experimental/fracture.mjs > shards.shape`
+from `packages/shapescript` to bake a plate in the XY plane. An optional JSON file
+as the first argument sets `count` (2–64), `size` (width, height, thickness),
+`seed`, `impulse`, `seconds`, `fps` and `mode`. Each Voronoi cell becomes a convex
+prism for both collisions and drawing. See [ShatterGlass](examples/vfx/ShatterGlass.shape).
+
+**Convex fracture (8.103+).** See the JSON at the top of [PrismFall](examples/vfx/PrismFall.shape). Supply an optional `outline` of 3–32 strictly convex XY vertices in either winding. Coordinates range from 0 to 1 relative to the lower left of the slab, with at least 1% area coverage. The optional impulse `origin` uses the same coordinates and must lie inside or on the polygon. It defaults to the mean of its vertices.
+
+**Local debris experiment (8.101+).** From `packages/shapescript`, run
+`node scripts/experimental/debris.mjs > blocks.shape` to generate animation
+tracks. [ReverseRuin](examples/vfx/ReverseRuin.shape) adds lighting and a
+stage to the default tracks. Pass a JSON settings path as the first argument
+to adjust the simulation, for example
+
+```json
+{
+  "mode": "reverse",
+  "rows": 4,
+  "columns": 6,
+  "size": [0.79, 0.59, 0.42],
+  "seed": 712,
+  "impulse": 4,
+  "fps": 20,
+  "seconds": 3
+}
+```
+
+Choose `forward`, `reverse`, or `mirror` (default, twice the duration).
+The local solver handles up to 128 boxes, 12 seconds at up to 60 fps,
+and 12,000 sampled intervals including mirrored playback. The output uses
+standard keys. No physics service or external simulation file is needed.
+
 Replay a sampled cloth mesh with [vertex caches](docs/physika.md#vertex-replay-878).
 Use `render scene.shape --vertex-cache fabric.json -o replay.html` to save a
 self-contained interactive WebGL preview. A full `--physics` take can also
 be replayed this way. Run `vertex-pack fabric.json -o fabric.json.gz`
 and pass the compressed file to `--vertex-cache` to reduce replay size.
+
+In 8.105+, run `mulmo3d fluid-bake wind.json -o plume.plm` to simulate a rising plume on a local WebGPU adapter. Run `mulmo3d fluid-bake plume.plm --style jade.json -o jade.json.gz` to convert its density into a coloured vertex animation. See [Jade](scripts/experimental/fluid/EmberCells.md) for the input files, limits and single-command shortcut.
 
 Compare two [tile snapshots](docs/tiles.md) with `tile-diff before.json after.json --json`
 to track visibility, LOD changes and budget reductions by tile ID.
@@ -6754,7 +6845,7 @@ import "alice/ocean-wave@2.0" as OceanWave
 OceanWave { position 0 0 2 }
 ```
 
-- **`search "ocean waves" [--kind shape|shader] [--category nature] [--json]`** lists the parts
+- **`search "ocean waves" [--kind shape|shader|material|generator|scatter|motion|behavior|sound] [--category nature] [--json]`** lists the parts
   that match: `ref`, `name`, `kind`, `shader`, `category`, `tags`, `author`, `license`, `workId`,
   `usage` and `textured`. An empty query lists the newest.
 - **`fetch "author/slug@1.0" [--json] [--offline]`** gets one part and keeps it in the cache: the
@@ -7467,6 +7558,8 @@ cube {
 ```
 
 - Use one field per line. Repeat `stamp seconds x z radius strength` in local space. Strength is 0–1, with negative values down to −1 also accepted for reverse water impulses. `interact "name"` samples a unique object's origin against the resting surface at 30 Hz. Put a named proxy at a foot or wheel for contact away from a model origin. A contact is a sphere with local `contactRadius` (default .22). `pressure` defaults to .6. This visual interaction leaves the object's path unchanged. Use explicit stamps for fast impacts between samples.
+- For directional swell, set `breakers 4.6 .17 .63` on a [surface](examples/vfx/RollingSurf.shape) with positive amplitude. The three values are wavelength in scene units (at least .01 and eight grid cells), heading in half turns (0 toward +Z, .5 toward +X), and strength from 0 (original swell) to 1 (directional train). Crests sharpen without overturning.
+- To [look up through water](examples/vfx/UnderGlass.shape), set `underwater 1` on a surface with positive refraction and wetness. Absorption applies along the submerged path. Beyond the refraction window the surface uses the water color as an approximation. Use [underwater 2](examples/vfx/MirrorLagoon.shape) (8.103+) to capture submerged objects in a planar reflection outside the window. This costs an additional scene pass and approximates a flat interface. Neither setting adds fog to submerged objects.
 - Waves use `realistic`, `ink`, `lava`, `neon` or `ice`. Set `resolution` 32–512 (longest grid axis), `propagation` .01–20 units/s, `damping` 0–1 (velocity retained each 1/60 s, default .985), `caustics`, `foam` and `spray` 0–1. Leave speed at 1. Use a visible bed and refraction for projected caustics. Caustics approximate overhead light focusing from wave curvature plus procedural detail. Wave impulses fade over a bounded 3–6 second history. Small or fast pools use a coarser stable grid. Interactive displacement needs floating-point WebGL 2 render targets.
 - For ground replace the whole definition with e.g. `export define Trail surface` containing `simulation tracks`, `style sand`, `size 6 5`, `depth .18`, `recovery 3` and `duration 4` on separate lines. Styles are `snow`, `sand`, `mud`, `grass`, `rice`. Recovery is seconds, 0 keeps tracks for this playback. Ground uses snowfield dimensions, seed and detail. Grass and rice here are built-in blade patches. Water settings do not apply. Add `powder .7` (0–1) for loose snow, sand or mud thrown up on contact.
 - For a putting green, add separate lines `simulation tracks`, `interact "putt"`, `contactRadius .034`, `pressure .95` and `recovery 2.4` inside a sized `grass` block with a putt. This uses the computed ball path. On surveyed `terrain` use stamps or keyed targets. Pressure darkens turf and bends generated blades without changing collision heights. Up to 16 regions share one 512² pressure atlas. Distant groups of marks get separate tiles automatically. On very long continuous tracks, split the ground into patches if fine marks disappear. On mapped grass the uppermost clipped triangle supplies the contact height.
@@ -7487,3 +7580,27 @@ objects, or [runoff](docs/weathering.md) below named sources. Test for
 - [Verify generator bounds](docs/fields.md) and [walk a grid world](docs/world.md).
 - [Estimate lighting](MATERIAL-CLI.md) from aligned maps or [weather steel](docs/solids.md).
 - [Steer a swarm](docs/swarm-steering.md) relative to a point or an earlier group.
+
+## Sound effects (8.106+)
+
+For a scene that needs sound, search the shared library with `search_parts({kind:"sound",query:"launch"})` or `mulmo3d search "launch" --kind sound --json`. Inspect the actual version with `get_part` or `mulmo3d fetch`. Use the returned reference in `import "author/slug@1.0" as Tap` in place of the definition below. Never invent a published ID.
+
+If no part fits, design a short self-contained JingleScript score locally. This example makes a noise burst, then repeats it at a lower pitch. Use `JSON.stringify(JSON.stringify(score))` in JavaScript to produce the quoted ShapeScript literal.
+
+```shapescript
+define Tap sound {
+  score "{\"format\":\"jinglescript/1\",\"tempo\":60,\"length\":{\"seconds\":0.25},\"master\":{\"reverb\":\"none\"},\"instruments\":{\"tap\":{\"kind\":\"sfx\",\"blocks\":[{\"noise\":\"pink\",\"decay\":0.1}]}},\"tracks\":[{\"instrument\":\"tap\",\"notes\":[{\"at\":0}]}]}"
+}
+cube {}
+sound Tap { time .2 }
+sound Tap {
+  time .7
+  gain .6
+  pitch .75
+  seed 42
+}
+```
+
+For a physics ball or box, place `sound Tap .8` inside the body to trigger on collisions with gain proportional to impact speed. Top-level triggers use scene seconds. Gain is 0–1 and pitch is playback speed (0.25–4). A static scene lasts through the final effect. In a movie, allow time for tails before the animation ends.
+
+Use local instrument blocks (noise, oscillators or modes), no external samples, and master reverb "none". Each score is 0.01–6 seconds with up to 16 instruments and 16 tracks. A scene allows up to 256 events in 300 seconds, subject to the synthesis budget. Run `check` and `audio` locally and invite listening before publication. The View starts muted. To share an approved effect, use `export define Tap sound`, include a short audition scene and publish with `part.kind` set to `sound` following the usual permission and licence requirements.

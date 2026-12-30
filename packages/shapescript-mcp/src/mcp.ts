@@ -253,11 +253,11 @@ export type McpEnv = Env & {
 
 // An address is a host cache key and can live in a conversation indefinitely.
 // Generation 2 reads import plans as well as the original inline results.
-export const VIEW_URI = "ui://shapescript/view-0.18.0-r69.html";
+export const VIEW_URI = "ui://shapescript/view-0.18.0-r71.html";
 export const EARLIER_VIEW_URIS: readonly string[] = [
   ...Array.from(
-    { length: 67 },
-    (_, i) => `ui://shapescript/view-0.18.0-r${68 - i}.html`,
+    { length: 69 },
+    (_, i) => `ui://shapescript/view-0.18.0-r${70 - i}.html`,
   ),
   "ui://shapescript/view-0.18.0.html",
   "ui://shapescript/view-0.17.0.html",

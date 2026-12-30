@@ -187,3 +187,190 @@ it("budgets 512 motion nodes per block across all three coordinates", () => {
   assert.equal(particlesOf(model(script))?.info.length, 2);
   assert.throws(() => model(block("sin(age)")), /512 expression nodes/);
 });
+
+it("applies a bounded force field after emission in world space, independent of seek history", () => {
+  const at = (x: number, pull: number, spin = 0) => {
+    const root = model(`particles stars {
+      position ${x} 2 0
+      area 0 0 0
+      count 1
+      gravity 0
+      velocity 0 0 0
+      speed 0
+      forceField 1 2 0 2 ${pull} ${spin}
+    }`);
+    const stars = particlesOf(root)?.object.children[0];
+    assert.ok(stars instanceof THREE.InstancedMesh);
+    const sample = (time: number) => {
+      seekPose(root, time);
+      const matrix = new THREE.Matrix4();
+      stars.getMatrixAt(0, matrix);
+      return new THREE.Vector3().setFromMatrixPosition(matrix);
+    };
+    const first = sample(1);
+    sample(0.3);
+    assert.deepEqual(sample(1), first);
+    return first;
+  };
+  assert.deepEqual(at(1, -3, 2).toArray(), [1, 2, 0]);
+  assert.deepEqual(at(3, 3, 2).toArray(), [3, 2, 0]);
+  assert.deepEqual(at(4, -3, 2).toArray(), [4, 2, 0]);
+  assert.equal(at(2, 1).x, 2 - 9 / 32);
+  assert.equal(at(2, -1).x, 2 + 9 / 32);
+  assert.ok(
+    at(2, 0, (8 * Math.PI) / 9).distanceTo(new THREE.Vector3(1, 2, 1)) < 1e-6,
+  );
+});
+
+it("shares field defaults and per-instance overrides without touching ordinary glow", () => {
+  const root = model(`export define Flare particles glow {
+    count 5
+    forceField 1 2 3 4 -5 6
+  }
+  particles Flare {}
+  particles Flare { forceField 0 0 0 2 0 0 }`);
+  const one = points(root),
+    two = particlesOf(root)?.object.children[1];
+  assert.ok(two instanceof THREE.Points);
+  assert.deepEqual(
+    one.material.uniforms.fieldCentre.value.toArray(),
+    [1, 2, 3],
+  );
+  assert.deepEqual(
+    one.material.uniforms.fieldRates.value.toArray(),
+    [4, -5, 6],
+  );
+  assert.match(one.material.vertexShader, /world\.xz/);
+  assert.equal(two.material.uniforms.fieldRates, undefined);
+  assert.doesNotMatch(two.material.vertexShader, /fieldCentre/);
+  for (const field of [
+    "0 0 0 1 2",
+    "0 0 0 0 1 1",
+    "0 0 0 1 101 0",
+    "0 0 0 1 1 1001",
+    "0 0 0 1 1 1 1",
+  ])
+    assert.throws(
+      () => model(`particles glow { forceField ${field} }`),
+      /forcefield/i,
+    );
+});
+
+it("pulls through all three axes with forceField3D, including particle overrides", () => {
+  const root = model(`export define Fall particles stars {
+ position 0 1 0
+ area 0 0 0
+ count 1
+ gravity 0
+ velocity 0 0 0
+ speed 0
+ forceField 0 0 0 2 1 0
+ }
+ particles Fall { forceField3D 0 0 0 2 1 0 }
+ particles Fall { forceField3D 0 0 0 2 -1 0 }
+ particles Fall {}
+ `);
+  for (const t of [1, 0.25, 1]) {
+    seekPose(root, t);
+    const ys = particlesOf(root)?.object.children.map((stars) => {
+      assert.ok(stars instanceof THREE.InstancedMesh);
+      const matrix = new THREE.Matrix4();
+      stars.getMatrixAt(0, matrix);
+      return new THREE.Vector3().setFromMatrixPosition(matrix).y;
+    });
+    const shift = ((9 / 16) * t) / (1 + t);
+    assert.deepEqual(ys, [Math.fround(1 - shift), Math.fround(1 + shift), 1]);
+  }
+  const glow = points(model("particles glow { forceField3D 0 0 0 3 1 0 }"));
+  assert.match(glow.material.vertexShader, /world\.y\+=/);
+  assert.throws(
+    () =>
+      model(`particles glow {
+ forceField3D 0 0 0 2 1 0
+ forceField 0 0 0 2 1 0
+ }`),
+    /either forceField/,
+  );
+});
+it("morphs from motion offsets toward emitter-local targets and permits preset overrides", () => {
+  const source = `define Swirl particles glow {
+ motion position cos(i) 0 0
+ morph 0 0 0 0
+}
+particles Swirl {
+ morph (.5+.5*cos(time)) sin(i) age 1
+}`;
+  const p = points(model(source));
+  const shader = p.material.vertexShader;
+  assert.match(shader, /targetPoint=vec4\(.*cos\(time\).*sin\(i\),age,1e\+0\)/);
+  assert.match(shader, /mix\(p,targetPoint.yzw,clamp\(targetPoint.x,0.,1.\)\)/);
+  assert.ok(
+    shader.indexOf("position+vec3(cos(i)") < shader.indexOf("targetPoint="),
+  );
+  assert.doesNotMatch(
+    points(model("particles glow {}")).material.vertexShader,
+    /targetPoint/,
+  );
+  for (const bad of ["0 1 2", "0 1 2 3 4", "rnd 1 2 3", "1 0 0 unknown(i)"])
+    assert.throws(
+      () => model("particles glow { morph " + bad + " }"),
+      /morph|particle motion/,
+    );
+});
+
+const morphPair = `cube {
+ name "from"
+ size 2
+}
+cube {
+ name "to"
+ size 2
+ position 4 1 0
+}
+particles glow {
+ surface "from"
+ count 4096
+ seed 78
+ life 6
+ morphSurface "to" (.5-.5*cos(time*pi/3))
+}`;
+
+it("matches seeded surfaces by spatial rank without changing the source draws", () => {
+  const root = model(morphPair);
+  const { geometry, material } = points(root);
+  const { position: p, morphEnd: t } = geometry.attributes;
+  const plain = points(model(morphPair.replace(/ morphSurface.*/, "")));
+  assert.deepEqual(p.array, plain.geometry.attributes.position.array);
+  assert.equal(plain.geometry.attributes.morphEnd, undefined);
+  assert.match(material.vertexShader, /float morphAmount=clamp\(.*0\.,1\.\);/);
+  assert.match(material.vertexShader, /mix\(p,morphEnd,morphAmount\)/);
+  let error = 0;
+  for (let i = 0; i < t.count; i++) {
+    const x = t.getX(i) - 4,
+      y = t.getY(i) - 1,
+      z = t.getZ(i);
+    assert.equal(Math.max(Math.abs(x), Math.abs(y), Math.abs(z)), 1);
+    error += (x - p.getX(i)) ** 2 + (y - p.getY(i)) ** 2 + (z - p.getZ(i)) ** 2;
+  }
+  // Randomly paired points on unit cubes have mean squared distance ~3.33.
+  assert.ok(error / t.count < 0.6);
+  seekPose(root, 5);
+  seekPose(root, 0.2);
+  assert.deepEqual(
+    t.array,
+    points(model(morphPair)).geometry.attributes.morphEnd.array,
+  );
+});
+it("requires both mesh endpoints and exactly one valid blend expression", () => {
+  for (const script of [
+    morphPair.replace('surface "from"', ""),
+    morphPair.replace('morphSurface "to"', 'morphSurface "missing"'),
+    morphPair.replace('morphSurface "to"', 'morphSurface "to" 2'),
+    morphPair.replace('morphSurface "to"', 'morphSurface "to" bad'),
+    morphPair.replace('morphSurface "to"', 'morph 0 1 2 3\n morphSurface "to"'),
+  ])
+    assert.throws(
+      () => model(script),
+      /morphSurface|morphsurface|particle motion|cannot find/,
+    );
+});

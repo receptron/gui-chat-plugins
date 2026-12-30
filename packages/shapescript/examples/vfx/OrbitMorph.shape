@@ -1,0 +1,25 @@
+// A double helix folds into an inclined ring. Four-second cycle.
+export define OrbitMorph particles glow {
+ count 12000
+ life 4
+ seed 718
+ scale .008 .034
+ brightness .3 1.3
+ color .016 .48 1
+ color .95 .18 .04
+ motion position (i/3000-2) (.67*cos(i*.0018+pi*(i%2)+time*pi)) (.67*sin(i*.0018+pi*(i%2)+time*pi))
+ morph (.5-.5*cos(time*pi*.5)) ((1.28+.22*cos(i*2.4))*cos(i*.003)) ((1.28+.22*cos(i*2.4))*sin(i*.003)*.65+.19*sin(i*2.4)) (sin(i*.003)*.95-.12*sin(i*2.4))
+}
+background .001 .003 .014
+camera {
+ position 0 .43 7
+ target 0 0 0
+ fov .15
+}
+postprocess {
+ tone aces
+ bloom .47
+ threshold .8
+ radius .48
+}
+particles OrbitMorph {}

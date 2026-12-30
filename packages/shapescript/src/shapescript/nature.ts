@@ -1,3 +1,4 @@
+import { clothBurn, clothSeam } from "./clothSeam";
 import { contactField, type ContactJob } from "./contactField";
 import { turf } from "./turf";
 import { vegetation } from "./vegetation";
@@ -31,6 +32,7 @@ const surfaceControls = {
   wetness: [1, 0, 1],
   puddlescale: [1, 0.001, 10000],
   refraction: [0, 0, 1],
+  underwater: [0, 0, 2],
   ior: [1.333, 1, 2.5],
   depth: [10, 0, 10000],
   roughness: [0.22, 0, 1],
@@ -88,11 +90,14 @@ export function nature(
     const count =
       name === "position" ||
       name === "color" ||
+      (kind === "cloth" && name === "tear") ||
+      (water && name === "breakers") ||
       (optical && (name === "orientation" || name === "absorption"))
         ? 3
         : name === "size"
           ? 2
-          : (water && ["seed", "rain", "foam"].includes(name)) ||
+          : (kind === "cloth" && (name === "seed" || name === "burn")) ||
+              (water && ["seed", "rain", "foam"].includes(name)) ||
               (optical && Object.hasOwn(surfaceControls, name)) ||
               ["duration", "speed", "opacity", "amplitude"].includes(name)
             ? 1
@@ -126,6 +131,15 @@ export function nature(
     rain = scalar("rain", 0);
   if (Math.min(foam, rain) < 0 || Math.max(foam, rain) > 1)
     throw Error(kind + " foam and rain range from 0 to 1");
+  const breakers = values.get("breakers") as Triple | undefined;
+  if (
+    breakers &&
+    (!(breakers[0] >= 0.01) || !(breakers[2] >= 0 && breakers[2] <= 1))
+  )
+    throw Error(
+      kind +
+        " breakers needs wavelength >= .01, heading in half-turns and strength 0..1",
+    );
   const amplitude = scalar("amplitude", plume ? 0.3 : optical ? 0 : 0.08);
   if (
     width <= 0 ||
@@ -155,6 +169,7 @@ export function nature(
         wetness: control("wetness"),
         puddleScale: control("puddlescale"),
         refraction: control("refraction"),
+        underwater: control("underwater"),
         ior: control("ior"),
         absorption: (values.get("absorption") ?? [0, 0, 0]) as Triple,
         depth: control("depth"),
@@ -166,12 +181,36 @@ export function nature(
       }
     : undefined;
   if (optics) {
+    if (
+      !Number.isInteger(optics.underwater) ||
+      (optics.underwater && (!optics.refraction || !optics.wetness))
+    )
+      throw Error(
+        "surface underwater needs 0, 1 or 2, with positive refraction and wetness when enabled",
+      );
     if (optics.absorption.some((n) => n < 0 || n > 100))
       throw Error("surface absorption ranges from 0 to 100");
     if (optics.depth <= 0) throw Error("surface depth must be positive");
     if (optics.drops * optics.radius ** 2 * optics.lifetime > 1)
       throw Error("surface drops × radius² × lifetime must be at most 1");
   }
+  const tear = values.get("tear") as Triple | undefined;
+  if (
+    tear &&
+    !(
+      tear[0] >= 0 &&
+      tear[0] < tear[1] &&
+      tear[1] <= end &&
+      tear[2] > 0 &&
+      tear[2] <= 1
+    )
+  )
+    throw Error(
+      "cloth tear needs 0 <= start < finish <= duration and a depth fraction in (0, 1]",
+    );
+  const burn = scalar("burn", 0);
+  if (values.has("burn") && (!tear || !(burn > 0 && burn <= 0.5)))
+    throw Error("cloth burn requires tear and a width fraction in (0, 0.5]");
   const tint = new THREE.Color(...color);
   const { object, update } = plume
     ? smoke(width, height, tint, opacity, amplitude)
@@ -188,8 +227,9 @@ export function nature(
           optics,
           simulation?.field.waves,
           speed,
+          breakers,
         )
-      : sheet(width, height, tint, opacity, amplitude);
+      : sheet(width, height, tint, opacity, amplitude, tear, seed, burn);
   if (simulation)
     jobs.push({ ...simulation.field, object, width, depth: height });
   object.position.set(...position);
@@ -208,7 +248,7 @@ export function nature(
   const effect: PoseEffect = {
     end,
     seek(time) {
-      update(simulation ? Math.min(time, end) : time * speed);
+      update(simulation ? Math.min(time, end) : time * speed, time);
     },
   };
   effect.seek(0, end);
@@ -221,15 +261,22 @@ function sheet(
   color: THREE.Color,
   opacity: number,
   a: number,
+  tear: Triple | undefined,
+  seed: number,
+  burn: number,
 ) {
   const geometry = new THREE.PlaneGeometry(w, h, 64, 48);
+  const seam = tear ? clothSeam(geometry, seed) : undefined;
+  const char =
+    tear && burn ? clothBurn(geometry, burn, tear[2], seed, color) : undefined;
 
   const p = geometry.getAttribute("position");
   const base = p.clone();
   const object = new THREE.Mesh(
     geometry,
     new THREE.MeshStandardMaterial({
-      color,
+      color: char ? 0xffffff : color,
+      vertexColors: !!char,
       opacity,
       transparent: opacity < 1,
       side: THREE.DoubleSide,
@@ -237,7 +284,12 @@ function sheet(
     }),
   );
   const tau = Math.PI * 2;
-  function update(t: number) {
+  function update(t: number, seconds = t) {
+    const progress = tear
+      ? THREE.MathUtils.smoothstep(seconds, tear[0], tear[1])
+      : 0;
+    char?.(progress);
+    const front = tear ? 1 - tear[2] * progress : 1;
     for (let i = 0; i < p.count; i++) {
       const x = base.getX(i),
         u = x / w + 0.5;
@@ -248,9 +300,25 @@ function sheet(
         i,
         base.getY(i) + a * u * (0.22 * Math.sin(phase + 0.7) - 0.35 * u),
       );
+      if (seam) {
+        const loosen = Math.max(
+          0,
+          (i % (geometry.parameters.widthSegments + 1)) /
+            geometry.parameters.widthSegments -
+            front,
+        );
+        const side = seam.side(i);
+        const flap = phase * 1.6 + side * 1.3;
+        p.setY(
+          i,
+          p.getY(i) + side * h * loosen * (0.18 + 0.06 * Math.sin(flap)),
+        );
+        p.setZ(i, p.getZ(i) + loosen * a * 0.86 * Math.cos(flap));
+      }
     }
     p.needsUpdate = true;
     geometry.computeVertexNormals();
+    seam?.smooth(front);
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
   }

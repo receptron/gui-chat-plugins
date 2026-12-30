@@ -737,6 +737,7 @@ const builtInFunctions: Record<string, (...args: Value[]) => Value> = {
 export const BUILT_IN_FUNCTION_NAMES: readonly string[] = [
   ...Object.keys(builtInFunctions),
   "inset",
+  "impactPosition",
   "impactTime",
   "impactSpeed",
   "impactCount",
@@ -884,7 +885,7 @@ export class Evaluator {
    *  one nested in it, reset when a new outermost one starts. */
   private forExpressionWork = 0;
 
-  impact?: (query: string, args: Value[]) => number;
+  impact?: (query: string, args: Value[]) => number | number[];
   constructor(symbols?: SymbolTable, seed?: number) {
     this.symbols = symbols || new SymbolTable(seed);
     if (seed !== undefined) this.symbols.reseed(seed);
@@ -1060,7 +1061,12 @@ export class Evaluator {
         // served from the shared function table.
         if (
           this.impact &&
-          ["impacttime", "impactspeed", "impactcount"].includes(name)
+          [
+            "impactposition",
+            "impacttime",
+            "impactspeed",
+            "impactcount",
+          ].includes(name)
         )
           return this.impact(
             name,

@@ -36,6 +36,7 @@ type V3 = [number, number, number];
 
 /** A `particles` block, its numbers read. Times are seconds. */
 export interface ParticlesDraft extends GlowOptions {
+  window?: import("./types").EffectWindow;
   kind: ParticleKind;
   line?: number;
   seed: number;
@@ -70,6 +71,7 @@ export interface ParticlesDraft extends GlowOptions {
 
 /** What a block came to, for the report and the tools. */
 export interface ScriptParticles {
+  window?: import("./types").EffectWindow;
   kind: ParticleKind;
   line?: number;
   count: number;
@@ -383,6 +385,32 @@ function standBlock(drawn: Drawn, time: number, duration: number): void {
       }
       if (landed) POSITION.y = floor + 0.002 + 0.0004 * (n % 5);
     }
+    // Analytic pull and twist, as in glow.ts and particle-port.mjs.
+    const field = draft.forceField;
+    if (field) {
+      const x = POSITION.x - field.x,
+        y = POSITION.y - field.y,
+        z = POSITION.z - field.z;
+      const w = 1 - (x * x + y * y + z * z) / (field.radius * field.radius);
+      if (w > 0) {
+        const t = Math.min(age, lands);
+        const a = field.spin * t * w * w;
+        const q = field.pull * t;
+        const gain = 1 - (w * w * q) / (1 + Math.abs(q));
+        if (field.spatial && !landed) {
+          // Preserve the precomputed landing. Limit vertical displacement
+          // smoothly to the clearance above the floor for confetti.
+          const dy = (gain - 1) * y;
+          const clearance = Math.max(0, POSITION.y - floor);
+          POSITION.y +=
+            draft.floor === undefined || dy === 0
+              ? dy
+              : (dy * clearance) / (clearance + Math.abs(dy));
+        }
+        POSITION.x += gain * (Math.cos(a) * x - Math.sin(a) * z) - x;
+        POSITION.z += gain * (Math.sin(a) * x + Math.cos(a) * z) - z;
+      }
+    }
     // In over a moment, and out over the last part of its life.
     const fade = stars ? 0.3 : 0.15;
     size *= Math.min(1, age / 0.08) * Math.min(1, (life - age) / (fade * life));
@@ -429,20 +457,32 @@ export function setParticles(
     object,
     end: Math.max(
       0,
-      ...drafts.map(({ bursts, life }) => (bursts.at(-1) ?? 0) + life),
+      ...drafts.map(
+        ({ bursts, life, window }) =>
+          window?.end ?? (bursts.at(-1) ?? 0) + life,
+      ),
     ),
     info: drafts.map((draft, index) => ({
       kind: draft.kind,
       ...(draft.line === undefined ? {} : { line: draft.line }),
       count: draft.count,
-      bursts: draft.bursts,
+      bursts: draft.window
+        ? draft.bursts.map((t) => t + (draft.window?.start ?? 0))
+        : draft.bursts,
+      ...(draft.window ? { window: draft.window } : {}),
       seed: draft.seed,
       life: draft.life,
       instances: blocks[index]?.count ?? 0,
       ...(draft.rate ? { rate: draft.rate } : {}),
     })),
     seek(time, duration) {
-      for (const block of blocks) block.seek(time, duration);
+      blocks.forEach((block, index) => {
+        const window = drafts[index]?.window;
+        if (!window) return block.seek(time, duration);
+        block.mesh.visible = time >= window.start && time < window.end;
+        if (block.mesh.visible)
+          block.seek(time - window.start, window.end - window.start);
+      });
     },
   };
   FIELDS.set(model, field);

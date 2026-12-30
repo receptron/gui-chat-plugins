@@ -13,7 +13,7 @@
 // `portParticles` puts, in place of each such Points, one instanced quad with
 // a `NodeMaterial` of the same arithmetic in TSL:
 //
-// - The numbers are not copied. Each particle attribute here is over the very
+// - Except for packed static morph shading, the numbers are not copied. Each particle attribute here is over the very
 //   Float32Array the engine's attribute holds (start, push, tint, birth,
 //   origin, diameter), and each uniform reads the engine's uniform at every
 //   draw, so what a seek writes (time, period, a trail's births and origins)
@@ -67,6 +67,8 @@ import {
   DoubleSide,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
+  InstancedInterleavedBuffer,
+  InterleavedBufferAttribute,
   Mesh,
   NodeMaterial,
 } from "three/webgpu";
@@ -124,8 +126,10 @@ const FOLD = {
  * float (`1 / 0`, `sqrt(-1)`, `exp(1000)`): WGSL refuses such a shader where
  * GLSL draws an inf or a NaN, and neither is drawn here in its place.
  */
-export function motionNodes(values, names) {
-  if (!Array.isArray(values) || values.length !== 3)
+export function motionNodes(values, names, arity = 3) {
+  if (arity === 4 && (!Array.isArray(values) || values.length !== 4))
+    throw Error("morph needs weight and three target expressions on one line");
+  if (!Array.isArray(values) || values.length !== arity)
     throw Error("motion position needs three expressions on one line");
   let budget = MAX_MOTION_NODES;
   /** A node, and its value where it is of constants alone. */
@@ -260,14 +264,49 @@ function portBlock(points, draft, renderer) {
   geometry.setIndex(FACES);
   geometry.instanceCount = count;
   /** [ours, the engine's, the engine's version last seen]. */
-  const shared = SHARED.map(([theirs, ours, size]) => {
-    const source = points.geometry.getAttribute(theirs);
-    if (!source || source.itemSize !== size || source.count !== count)
-      throw Error(`its ${theirs} attribute is not as glow.ts makes it`);
-    const copy = new InstancedBufferAttribute(source.array, size);
-    geometry.setAttribute(ours, copy);
-    return { copy, source, version: source.version };
-  });
+  const attributes = draft.morphSurface
+    ? [...SHARED, ["morphEnd", "morphEnd", 3]]
+    : SHARED;
+  const intervals = (draft.morphShadowSamples ?? 4) - 1;
+  // WebGPU guarantees eight vertex buffers. The quad and six potentially
+  // dynamic inputs leave one slot for all immutable shading attributes.
+  if (draft.morphShadow) {
+    const fields = [
+      ["tint", 3],
+      ["pointDiameter", 1],
+      ["shadowKeys", 4],
+    ];
+    if (intervals >= 4) fields.push(["shadowTail", 4]);
+    const stride = intervals >= 4 ? 12 : 8;
+    const packed = new InstancedInterleavedBuffer(
+      new Float32Array(count * stride),
+      stride,
+    );
+    let offset = 0;
+    for (const [name, size] of fields) {
+      const source = points.geometry.getAttribute(name);
+      if (source?.itemSize !== size || source.count !== count)
+        throw Error("Invalid morph shading attribute " + name);
+      for (let j = 0; j < count; j++)
+        for (let k = 0; k < size; k++)
+          packed.array[j * stride + offset + k] = source.array[j * size + k];
+      geometry.setAttribute(
+        name,
+        new InterleavedBufferAttribute(packed, size, offset),
+      );
+      offset += size;
+    }
+  }
+  const shared = attributes
+    .filter(([, name]) => !geometry.hasAttribute(name))
+    .map(([theirs, ours, size]) => {
+      const source = points.geometry.getAttribute(theirs);
+      if (!source || source.itemSize !== size || source.count !== count)
+        throw Error(`its ${theirs} attribute is not as glow.ts makes it`);
+      const copy = new InstancedBufferAttribute(source.array, size);
+      geometry.setAttribute(ours, copy);
+      return { copy, source, version: source.version };
+    });
 
   // The engine's uniforms, read at each draw: a seek writes `time` and
   // `period`; the rest stand as built.
@@ -319,7 +358,13 @@ function portBlock(points, draft, renderer) {
     return fourth ? item : item.xyz;
   }
   const start = input("start");
-  const push = input("push");
+  // Glow emits zero pushes when only a motion formula drives the block.
+  // Skip packing a storage buffer and evaluating drag for these emitters.
+  const drifts =
+    draft.speed !== 0 ||
+    draft.velocity?.some((v) => v !== 0) ||
+    from.terminal.value.lengthSq() !== 0;
+  const push = drifts ? input("push") : null;
   const emitter = input("origin", "birth");
   const origin = renderer ? emitter.xyz : emitter;
   const birth = renderer ? emitter.w : attribute("birth", "float");
@@ -338,12 +383,37 @@ function portBlock(points, draft, renderer) {
     const [x, y, z] = motionNodes(draft.formula, { i, time, age });
     p = p.add(vec3(x, y, z));
   }
-  // p+=terminal*age+(push-terminal)*((1.-exp(-drag*age))/drag);
-  p = p
-    .add(terminal.mul(age))
-    .add(
-      push.sub(terminal).mul(exp(drag.negate().mul(age)).oneMinus().div(drag)),
+  if (draft.morph) {
+    const [weight, x, y, z] = motionNodes(draft.morph, { i, time, age }, 4);
+    p = mix(p, vec3(x, y, z), clamp(weight, 0, 1));
+  }
+  if (draft.morphSurface) {
+    const [weight] = motionNodes(
+      [draft.morphSurface.weight],
+      { i, time, age },
+      1,
     );
+    p = mix(p, input("morphEnd"), clamp(weight, 0, 1));
+  }
+  // p+=terminal*age+(push-terminal)*((1.-exp(-drag*age))/drag);
+  if (push)
+    p = p
+      .add(terminal.mul(age))
+      .add(
+        push
+          .sub(terminal)
+          .mul(exp(drag.negate().mul(age)).oneMinus().div(drag)),
+      );
+  if (draft.curlFlow) {
+    const flow = read("curlFlow");
+    const coord = p
+      .add(origin)
+      .mul(flow.y)
+      .add(vec3(salt, time.mul(flow.z), 0))
+      .toVar("curlCoord");
+    const scale = flow.x.mul(0.5).mul(age).div(age.add(1));
+    p = p.add(sin(coord.zxy).add(cos(coord.yzx)).mul(scale));
+  }
   // p+=field.x*turbulence((p+origin)*field.y+vec3(salt,time*field.z,0.));
   if (draft.noise)
     p = p.add(
@@ -357,18 +427,36 @@ function portBlock(points, draft, renderer) {
       ),
     );
   // float angle=vortex*age; p.xz=mat2(cos,sin,-sin,cos)*p.xz;
-  const angle = vortex.mul(age);
-  const turned = p.toVar("turned");
-  p = vec3(
-    cos(angle).mul(turned.x).sub(sin(angle).mul(turned.z)),
-    turned.y,
-    sin(angle).mul(turned.x).add(cos(angle).mul(turned.z)),
-  );
+  if (draft.vortex) {
+    const angle = vortex.mul(age);
+    const turned = p.toVar("turned");
+    p = vec3(
+      cos(angle).mul(turned.x).sub(sin(angle).mul(turned.z)),
+      turned.y,
+      sin(angle).mul(turned.x).add(cos(angle).mul(turned.z)),
+    );
+  }
   // p*=exp(clamp(-attraction*age,-20.,20.));
-  p = p.mul(exp(clamp(attraction.negate().mul(age), -20, 20)));
+  if (draft.attraction)
+    p = p.mul(exp(clamp(attraction.negate().mul(age), -20, 20)));
   // Store world-independent centre and age once, then use a normal
   // instance attribute in every view. No CPU readback or vertex storage.
   let position = centre.add(origin).add(p);
+  if (draft.forceField) {
+    const rates = read("fieldRates");
+    const delta = position.sub(read("fieldCentre")).toVar("fieldDelta");
+    const w = max(0, dot(delta, delta).div(rates.x.mul(rates.x)).oneMinus());
+    const a = rates.z.mul(age).mul(w).mul(w);
+    const q = rates.y.mul(age);
+    const gain = w.mul(w).mul(q).div(abs(q).add(1)).oneMinus();
+    const radial = draft.forceField.spatial ? delta : vec3(delta.x, 0, delta.z);
+    const turn = vec3(
+      cos(a).mul(delta.x).sub(sin(a).mul(delta.z)),
+      radial.y,
+      sin(a).mul(delta.x).add(cos(a).mul(delta.z)),
+    );
+    position = position.add(turn.mul(gain).sub(radial));
+  }
   let elapsed = age;
   let kernel;
   if (renderer) {
@@ -409,7 +497,24 @@ function portBlock(points, draft, renderer) {
     min(1, life.sub(elapsed).div(fade.mul(life))),
     float(1),
   );
-  const shade = varying(vec4(tint, alpha.mul(min(1, size))));
+  let rgb = tint;
+  if (draft.morphShadow) {
+    const [weight] = motionNodes(
+      [draft.morphSurface.weight],
+      { i, time, age: elapsed },
+      1,
+    );
+    const keyIndex = clamp(weight, 0, 1).mul(intervals);
+    const sample = (name, indices) =>
+      dot(
+        attribute(name, "vec4"),
+        max(vec4(0), abs(indices.sub(keyIndex)).oneMinus()),
+      );
+    let gain = sample("shadowKeys", vec4(0, 1, 2, 3));
+    if (intervals >= 4) gain = gain.add(sample("shadowTail", vec4(4, 5, 6, 7)));
+    rgb = tint.mul(gain);
+  }
+  const shade = varying(vec4(rgb, alpha.mul(min(1, size))));
   // vec2 uv=gl_PointCoord*2.-1.: the corner, across the quad.
   const uv = varying(vec2(corner));
 
@@ -505,15 +610,38 @@ export function portParticles(scene, { draftOf, renderer }) {
     block.kernel ? [block.kernel] : [],
   );
   const update = () => {
-    for (const { shared } of ported)
+    // Compute results live in model space. Pauses, camera changes and
+    // additional views at the same time can reuse the last dispatch.
+    const pending = [];
+    for (const block of ported) {
+      const { points, mesh, shared, kernel, buffers } = block;
+      mesh.visible = points.visible;
+      if (!mesh.visible) continue;
+      let changed = false;
       for (const each of shared)
         if (each.source.version !== each.version) {
           each.version = each.source.version;
           each.copy.needsUpdate = true;
+          changed = true;
         }
-    if (kernels.length) {
-      for (const { buffers } of ported) for (const sync of buffers) sync();
-      renderer.compute(kernels);
+      if (!kernel) continue;
+      const { time, period } = points.material.uniforms;
+      if (
+        !changed &&
+        block.lastTime === time.value &&
+        block.lastPeriod === period.value
+      )
+        continue;
+      for (const sync of buffers) sync();
+      pending.push(block);
+    }
+    if (pending.length) {
+      renderer.compute(pending.map((block) => block.kernel));
+      for (const block of pending) {
+        const { time, period } = block.points.material.uniforms;
+        block.lastTime = time.value;
+        block.lastPeriod = period.value;
+      }
     }
   };
   return Object.assign(update, {

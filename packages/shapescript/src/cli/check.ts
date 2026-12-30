@@ -305,6 +305,7 @@ export function reportScene(model: THREE.Group, before: number): CheckPassed {
     memory: { estimatedBytes, measuredBuildBytes },
     sound:
       info.jingle !== undefined ||
+      !!info.sounds?.length ||
       (info.dialogue?.lines.some((line) => lineAudioOf(line) !== undefined) ??
         false),
     warnings: report.warnings,

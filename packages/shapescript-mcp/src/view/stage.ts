@@ -78,6 +78,7 @@ export interface Drawn {
   playback: ModelPlayback | null;
   /** The music to play it with, where the script has a `jingle`. */
   jingle: JingleScore | undefined;
+  sounds: ReturnType<typeof sceneInfoOf>["sounds"];
   /** What it says, where the script has a `dialogue` (and the model moves):
    *  its captions and its lines' sound. */
   dialogue: ScriptDialogue | undefined;
@@ -685,6 +686,7 @@ export function makeStage(holder: HTMLElement): Stage {
         motion: info.motionWarnings ?? [],
         playback,
         jingle: info.jingle,
+        sounds: info.sounds,
         dialogue: playback ? info.dialogue : undefined,
       };
     },

@@ -926,7 +926,7 @@ swarm Flight {
   it("is in the help", () => {
     assert.ok(
       HELP.includes(
-        '  mulmo3d search "ocean waves" [--kind shape|shader|material|generator|scatter|motion|behavior]',
+        '  mulmo3d search "ocean waves" [--kind shape|shader|material|generator|scatter|motion|behavior|sound]',
       ),
     );
     assert.ok(HELP.includes('  mulmo3d fetch "author/slug@1.0"'));
@@ -1055,6 +1055,11 @@ describe("independent rules", () => {
       "animate { motion LocalRule\n cube {} }",
     ],
     [
+      "sound",
+      String.raw`sound { score "{\"format\":\"jinglescript/1\",\"tempo\":60,\"length\":{\"seconds\":0.25},\"master\":{\"reverb\":\"none\"},\"instruments\":{\"tap\":{\"kind\":\"sfx\",\"blocks\":[{\"noise\":\"pink\",\"decay\":0.1}]}},\"tracks\":[{\"instrument\":\"tap\",\"notes\":[{\"at\":0}]}]}" }`,
+      "sound LocalRule { time 0 }\ncube {}",
+    ],
+    [
       "behavior",
       "behavior { cohesion .9 }",
       "define Dart { cube { size .05 } }\nswarm Flight { model Dart\n behavior LocalRule }",
@@ -1093,6 +1098,8 @@ describe("independent rules", () => {
       ["shape", "scatter { count 5 }"],
       ["behavior", "motion { key 0 position 0 0 0 }"],
       ["behavior", "behavior { cube {} }"],
+      ["sound", 'sound { score "invalid" }'],
+      ["sound", "behavior { cohesion .9 }"],
     ]) {
       const entry = part("demo/invalid@1.0", "BadRule", { kind, block });
       const result = await cli(["fetch", entry.ref], serving(entry));

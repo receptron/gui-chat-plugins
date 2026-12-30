@@ -1,12 +1,17 @@
 import { temporalPass } from "./temporal-port.mjs";
 import { indirectPasses } from "./indirect-port.mjs";
-import { focusAt, grainFrameAt } from "../../src/display/postprocess";
+import {
+  focusAt,
+  grainFrameAt,
+  waterPlaneAt,
+} from "../../src/display/postprocess";
 // The lens pass in src/display/postprocess.ts, in linear HDR. Three's
 // output pass applies tone mapping and sRGB once, after the last quad.
 import {
   DepthTexture,
   UnsignedIntType,
   Matrix4,
+  Vector4,
   NoToneMapping,
   LinearSRGBColorSpace,
   HalfFloatType,
@@ -57,6 +62,8 @@ export function portBloom(
       indirect ||
       options.aperture ||
       options.bloom > 0 ||
+      options.painterly > 0 ||
+      options.waterFog?.[0] ||
       options.vignette > 0 ||
       options.grain > 0 ||
       grade
@@ -93,13 +100,44 @@ export function portBloom(
   let imageSource = hdr;
   const focus = uniform(1);
   const inverse = uniform(new Matrix4());
-  if (options.aperture || indirect) {
+  if (options.aperture || indirect || options.waterFog?.[0]) {
     // Match viewportDepthTexture used by the volume pass (depth24plus).
     hdr.depthTexture = new DepthTexture(width, height, UnsignedIntType);
   }
   if (indirect) {
     imageSource = indirectPasses(hdr, inverse, options, (fragment) =>
       pass(target(width, height), fragment, null),
+    );
+  }
+  const plane = uniform(new Vector4());
+  if (options.waterFog?.[0]) {
+    const depthType =
+      hdr.samples > 1 ? "texture_depth_multisampled_2d" : "texture_depth_2d";
+    const water = wgslFn(`
+fn waterExtinction(pixel:vec2f, depth:${depthType}, src:texture_2d<f32>, inv:mat4x4f, plane:vec4f, density:f32, tint:vec3f)->vec4f {
+ let coord=pixel/vec2f(textureDimensions(depth));
+ let c=textureLoad(src,vec2i(pixel),0);
+ let v=inv*vec4f(coord*vec2f(2.,-2.)+vec2f(-1.,1.),textureLoad(depth,vec2i(pixel),0),1.);
+ let ray=v.xyz/max(v.w,1e-9);
+ let endY=plane.w+dot(ray,plane.xyz);
+ let lower=min(plane.w,endY);
+ let upper=max(plane.w,endY);
+ let wet=select(clamp(-lower/max(upper-lower,1e-9),0.,1.),1.,upper<0.);
+ let fade=exp(-density*length(ray)*wet);
+ return vec4f(mix(tint*c.a,c.rgb,fade),c.a);
+}`);
+    imageSource = pass(
+      target(width, height),
+      water(
+        screenCoordinate,
+        texture(hdr.depthTexture),
+        texture(imageSource.texture),
+        inverse,
+        plane,
+        float(options.waterFog[0]),
+        vec3(...(options.fogColor ?? [0.01, 0.19, 0.25])),
+      ),
+      null,
     );
   }
   if (options.aperture) {
@@ -179,6 +217,43 @@ export function portBloom(
     ? temporalPass(imageSource, source, temporalWeight, target, addPass)
     : null;
   let light = source.rgb;
+  if (options.painterly > 0) {
+    // Match paint() in display/postprocess.ts, with lower-left canvas origin.
+    const stroke = wgslFn(`fn stroke(q:vec2f)->vec4f {
+      let row=floor((q.y+3.*sin(.062*q.x+.03*q.y)+1.2*sin(.21*q.x))/4.);
+      let stagger=fract(row*.618034);
+      let col=floor(q.x/13.+stagger);
+      let x=(col+.5-stagger)*13.;
+      let y=(row+.5)*4.;
+      let phase=.062*x+.03*y;
+      let ink=fract((col+row*13.)*(stagger+.37));
+      return vec4f(x,y-3.*sin(phase)-1.2*sin(.21*x),-.186*cos(phase)-.252*cos(.21*x),ink);
+    }`);
+    const scale = Math.max(0.65, height / 540);
+    const dims = vec2(width / scale, height / scale);
+    const mark = stroke(uv().mul(dims));
+    let sum = source.rgb.mul(0.45);
+    let weights = float(0.45);
+    for (let i = -2; i <= 2; i++) {
+      const at = mark.xy.add(vec2(1, mark.z).mul(i * 2.4)).div(dims);
+      const dab = texture(imageSource.texture, at);
+      const d = source.rgb.sub(dab.rgb).div(source.rgb.add(0.22).add(dab.rgb));
+      const w = source.a
+        .sub(dab.a)
+        .abs()
+        .mul(8)
+        .oneMinus()
+        .max(0)
+        .div(dot(d, d).mul(3).add(1));
+      sum = sum.add(dab.rgb.mul(w));
+      weights = weights.add(w);
+    }
+    light = mix(
+      source.rgb,
+      sum.div(weights).mul(mark.w.mul(0.32).add(0.84)),
+      options.painterly,
+    );
+  }
   if (options.bloom > 0) {
     let w = Math.ceil(width / 2),
       h = Math.ceil(height / 2);
@@ -305,6 +380,8 @@ export function portBloom(
         if (options.aperture) {
           focus.value = focusAt(options, camera, time);
         }
+        if (options.waterFog?.[0])
+          waterPlaneAt(plane.value, camera, options.waterFog[1]);
         if (hdr.depthTexture)
           inverse.value.copy(camera.projectionMatrixInverse);
         renderer.toneMapping = NoToneMapping;

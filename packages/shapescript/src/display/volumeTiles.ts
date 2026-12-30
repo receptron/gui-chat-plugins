@@ -1,3 +1,4 @@
+import { volumeClock } from "./volumeTime";
 import * as T from "three";
 import type { VolumeSpec } from "../shapescript/types";
 
@@ -13,6 +14,7 @@ export function visibleVolumes(
   volumes: readonly VolumeSpec[],
   camera: T.Camera,
   clip: T.Matrix4,
+  time = 0,
 ) {
   const frustum = new T.Frustum().setFromProjectionMatrix(clip);
   const eye = new T.Vector3().setFromMatrixPosition(camera.matrixWorld);
@@ -23,6 +25,7 @@ export function visibleVolumes(
     depth = new T.Vector3();
   return volumes
     .flatMap((v, index) => {
+      if (volumeClock(v, time) < 0) return [];
       center.fromArray(v.position);
       size.fromArray(v.size);
       box.setFromCenterAndSize(center, size);

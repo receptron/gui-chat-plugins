@@ -1,3 +1,4 @@
+import { parseSoundScore } from "./soundPart";
 import { validateRule } from "./rule";
 import { decodeGeometry } from "./binaryGeometry";
 import {
@@ -949,7 +950,7 @@ const AURORA_FIELDS =
 /** The effect blocks a `define` may hold for later: `define Spray particles
  *  glow { … }`, `define Surf water { … }`, `define Mist clouds { … }`. */
 export type EffectKind =
-  "particles" | "water" | "surface" | "clouds" | "volume";
+  "particles" | "water" | "surface" | "clouds" | "volume" | "effect";
 /** The most lines one effect definition holds, and the most that all the
  *  uses of definitions in one script may come to. */
 export const MAX_EFFECT_LINES = 64;
@@ -961,9 +962,11 @@ const EFFECT_REPLACES = new Map<string, string[]>([
   ["count", ["rate"]],
   ["burst", ["rate"]],
   ["surface", ["follow", "emitter", "area", "radius"]],
-  ["follow", ["surface"]],
-  ["emitter", ["surface"]],
-  ["area", ["surface"]],
+  ["follow", ["surface", "morphsurface"]],
+  ["emitter", ["surface", "morphsurface"]],
+  ["area", ["surface", "morphsurface"]],
+  ["morph", ["morphsurface"]],
+  ["morphsurface", ["morph"]],
 ]);
 
 /** A definition's lines under a caller's: every line the caller names (a
@@ -987,6 +990,8 @@ function overrideLines<T extends { name: string }>(
  *  line goes: one the caller writes beside its emitter is still refused. */
 function emitterReplaces(own: ParticlesLine[]): string[] {
   return own.flatMap(({ name, values }) => {
+    if (name === "forcefield3d") return ["forcefield"];
+    if (name === "forcefield") return ["forcefield3d"];
     const shape = values[0];
     if (name !== "emitter" || values.length !== 1) return [];
     if (shape?.type !== "identifier") return [];
@@ -2845,6 +2850,42 @@ export class Parser {
     const word = this.current();
     const braced = this.peek().type === TokenType.LBRACE;
     if (
+      braced &&
+      this.isWord(word, "sound") &&
+      (part || !this.isTaken("sound"))
+    ) {
+      if (this.isTaken(name) || nameToken.type !== TokenType.IDENTIFIER)
+        throw new ParseError(
+          "A sound needs a unique name",
+          nameToken.line,
+          nameToken.column,
+        );
+      this.advance();
+      this.expect(TokenType.LBRACE);
+      this.skipNewlines();
+      if (this.current().value !== "score")
+        throw new ParseError("Expected sound score", word.line, word.column);
+      this.advance();
+      const json = this.expect(TokenType.STRING);
+      this.skipNewlines();
+      this.expect(TokenType.RBRACE);
+      try {
+        return {
+          type: "define",
+          name,
+          ...(part ? { part } : {}),
+          rule: "sound",
+          sound: parseSoundScore(String(json.value)),
+        };
+      } catch (e) {
+        throw new ParseError(
+          e instanceof Error ? e.message : String(e),
+          json.line,
+          json.column,
+        );
+      }
+    }
+    if (
       part &&
       braced &&
       word.type !== TokenType.STRING &&
@@ -3134,6 +3175,7 @@ export class Parser {
   private effectWord(word: Token): EffectKind | undefined {
     const next = this.peek();
     for (const effect of [
+      "effect",
       "particles",
       "water",
       "surface",
@@ -3191,6 +3233,146 @@ export class Parser {
           );
         node.kind = String(kind.value);
         node.lines = this.parseParticleLines();
+      } else if (effect === "effect") {
+        this.expect(TokenType.LBRACE);
+        this.skipNewlines();
+        node.emitters = [];
+        let cost = 0;
+        node.fixtures = [];
+        let phase: { start: number; end: number } | undefined;
+        let phaseCost = 0;
+        while (
+          !!phase ||
+          this.isWord(this.current(), "phase") ||
+          this.isParticlesBlock(this.current()) ||
+          /^(sphere|cube|cylinder|cone|torus|light|volume)$/.test(
+            String(this.current().value),
+          )
+        ) {
+          if (this.isWord(this.current(), "phase")) {
+            const at = this.advance();
+            if (phase) throw refuse("Effect phases cannot nest", at);
+            const start = Number(this.expect(TokenType.NUMBER).value);
+            const duration = Number(this.expect(TokenType.NUMBER).value);
+            const end = start + duration;
+            if (!(start >= 0 && end > start && end <= 100000))
+              throw refuse(
+                "Use phase OFFSET DURATION with a nonnegative offset and positive duration ending by 100000 seconds",
+                at,
+              );
+            this.expect(TokenType.LBRACE);
+            this.skipNewlines();
+            phase = { start, end };
+            phaseCost = ++cost;
+            continue;
+          }
+          if (phase && this.current().type === TokenType.RBRACE) {
+            if (cost === phaseCost)
+              throw refuse("Empty effect phase", this.current());
+            this.advance();
+            phase = undefined;
+            this.expectEndOfStatement();
+            this.skipNewlines();
+            continue;
+          }
+          if (!this.isParticlesBlock(this.current())) {
+            const at = this.current();
+            if (
+              !/^(sphere|cube|cylinder|cone|torus|light|volume)$/.test(
+                String(at.value),
+              )
+            )
+              throw refuse("Unsupported effect phase component", at);
+            if (this.peek().type !== TokenType.LBRACE)
+              throw refuse("Use a literal block inside an effect", at);
+            const child = this.parseStatementLine();
+            if (child?.type === "shape") {
+              const keys = Object.keys(child.properties);
+              if (
+                child.children?.length ||
+                child.points ||
+                keys.some(
+                  (k) =>
+                    ![
+                      "position",
+                      "orientation",
+                      "size",
+                      "color",
+                      "glow",
+                      "roughness",
+                      "metallicity",
+                      "opacity",
+                    ].includes(k),
+                )
+              )
+                throw refuse(
+                  "Use simple static primitives inside an effect",
+                  at,
+                );
+              cost += keys.length + 1;
+            } else if (
+              child?.type === "light" ||
+              (child?.type === "nature" && child.kind === "volume")
+            ) {
+              const names = child.fields.map((f) => f.name);
+              if (
+                !names.includes("position") ||
+                names.length !== new Set(names).size ||
+                child.fields.some((f) => f.key) ||
+                (child.type === "light" &&
+                  (child.unread ||
+                    !names.includes("falloff") ||
+                    names.some(
+                      (k) =>
+                        !["color", "colour", "position", "falloff"].includes(k),
+                    ))) ||
+                (child.type === "nature" && !names.includes("size"))
+              )
+                throw refuse(
+                  "An effect needs a positioned point light with finite falloff range or a positioned volume with size",
+                  at,
+                );
+              cost += names.length + 1;
+            } else throw refuse("Unsupported effect component", at);
+            if (cost > MAX_EFFECT_LINES)
+              throw refuse("Too many effect fields", at);
+            if (phase) child.effectPhase = phase;
+            node.fixtures.push(child);
+            this.skipNewlines();
+            continue;
+          }
+          const emitter = this.parseParticles();
+          if (
+            !["glow", "stars", "confetti"].includes(emitter.kind) ||
+            emitter.lines.some(
+              (l) =>
+                l.name === "surface" ||
+                l.name === "morphsurface" ||
+                l.name === "follow",
+            )
+          )
+            throw refuse(
+              "An effect needs self-contained glow, stars or confetti emitters",
+            );
+          cost += 1 + emitter.lines.length;
+          if (cost > MAX_EFFECT_LINES)
+            throw refuse(
+              "An effect holds up to " +
+                MAX_EFFECT_LINES +
+                " emitter headers and lines",
+            );
+          if (phase) emitter.effectPhase = phase;
+          node.emitters.push(emitter);
+          this.expectEndOfStatement();
+          this.skipNewlines();
+        }
+        node.effectCost = cost;
+        if (!node.emitters.length || this.current().type !== TokenType.RBRACE)
+          throw refuse(
+            "An effect requires particles and allows simple primitives, point lights and volumes",
+            this.current(),
+          );
+        this.advance();
       } else node.fields = this.parseSceneFields(effect);
     });
     const lines = node.lines ?? node.fields ?? [];
@@ -3227,6 +3409,7 @@ export class Parser {
       throw refuse(
         `\`${found.name}\` is a \`${found.shader}\` definition: write \`${found.shader} ${found.name} { … }\`, not \`${word} ${found.name}\``,
       );
+    this.expanded += found.effectCost ?? 0;
     this.expanded += (found.lines ?? found.fields ?? []).length + 1;
     if (this.expanded > MAX_EFFECT_EXPANSION)
       throw refuse(
@@ -3303,6 +3486,7 @@ export class Parser {
       this.namedBlock(token) !== undefined ||
       this.physicsBlock(token) !== undefined ||
       this.isSwarmBlock(token) ||
+      this.isSoundCall(token) ||
       this.isJingleBlock(token) ||
       this.isFormationBlock(token) ||
       this.isOwnBlock(token, "overlay") ||
@@ -4259,6 +4443,16 @@ export class Parser {
 
   /** `jingle {`, on the same terms as `bevel {`: not a keyword, so a script's
    *  own `jingle` value, function or block keeps its name. */
+  private isSoundCall(token: Token): boolean {
+    return (
+      token === this.current() &&
+      this.isWord(token, "sound") &&
+      !this.isTaken("sound") &&
+      this.peek().type === TokenType.IDENTIFIER &&
+      this.peek(2).type === TokenType.LBRACE
+    );
+  }
+
   private isJingleBlock(token: Token): boolean {
     return this.isOwnBlock(token, "jingle");
   }
@@ -4564,7 +4758,11 @@ export class Parser {
       this.current().type !== TokenType.EOF
     ) {
       const token = this.current();
-      const name = this.lineWord(token);
+      const name =
+        token.type === TokenType.IDENTIFIER &&
+        String(token.value).toLowerCase() === "forcefield3d"
+          ? "forcefield3d"
+          : this.lineWord(token);
       if (name === undefined)
         throw new ParseError(
           `A \`particles\` block has a word a line, then its values — \`count 200\`, \`burst bar 4\`, not \`${String(token.value)}\``,
@@ -4574,7 +4772,9 @@ export class Parser {
       this.advance();
       const unit = name === "burst" ? this.timeUnit(token) : undefined;
       const values = this.scoped(() => {
-        if (name === "motion") {
+        if (name === "morph" || name === "morphsurface") {
+          for (const variable of ["i", "time", "age"]) this.bindName(variable);
+        } else if (name === "motion") {
           if (
             this.current().line !== token.line ||
             this.lineWord(this.current()) !== "position"
@@ -8686,6 +8886,30 @@ export class Parser {
           if (physics === "physics") return this.parsePhysics();
           if (physics) return this.parsePhysicsBody(physics);
           if (this.isSwarmBlock(token)) return this.parseSwarm();
+          if (this.isSoundCall(token)) {
+            this.advance();
+            const name = String(this.advance().value);
+            this.expect(TokenType.LBRACE);
+            const fields: SceneField[] = [];
+            this.skipNewlines();
+            while (this.current().type !== TokenType.RBRACE) {
+              const field = this.advance();
+              const key = String(field.value);
+              if (
+                !["time", "gain", "pitch", "seed"].includes(key) ||
+                fields.some((f) => f.name === key)
+              )
+                throw new ParseError(
+                  "Unknown or repeated sound field " + key,
+                  field.line,
+                  field.column,
+                );
+              fields.push({ name: key, value: this.parseExpression() });
+              this.skipNewlines();
+            }
+            this.advance();
+            return { type: "sound", name, fields, line: token.line };
+          }
           if (this.isJingleBlock(token)) return this.parseJingle();
           if (this.isFormationBlock(token)) return this.parseFormation();
           for (const kind of [
@@ -8942,11 +9166,58 @@ export class Parser {
     const nodes: SceneNode[] = [];
 
     while (this.current().type !== TokenType.EOF) {
+      this.skipNewlines();
+      const token = this.current();
+      if (token.type === TokenType.EOF) break;
+      if (
+        this.isWord(token, "effect") &&
+        !this.isTaken("effect") &&
+        this.peek().type === TokenType.IDENTIFIER &&
+        this.peek(2).type === TokenType.LBRACE
+      ) {
+        this.advance();
+        const definition = this.useEffect("effect", this.advance());
+        const instance = this.parseParticleLines();
+        const seen = new Set<string>();
+        for (const line of instance) {
+          if (
+            !["position", "delay", "start", "duration", "onimpact"].includes(
+              line.name,
+            ) ||
+            seen.has(line.name)
+          )
+            throw new ParseError(
+              "Use position, delay, start, onImpact and duration at most once in an effect",
+              line.line,
+              1,
+            );
+          seen.add(line.name);
+        }
+        if (seen.has("onimpact") && (seen.has("position") || seen.has("start")))
+          throw new ParseError(
+            "onImpact supplies both position and start",
+            token.line,
+            token.column,
+          );
+        if (
+          (seen.has("start") || seen.has("onimpact")) &&
+          !seen.has("duration")
+        )
+          throw new ParseError(
+            "An effect start or onImpact needs a duration",
+            token.line,
+            token.column,
+          );
+        for (const emitter of definition.emitters ?? [])
+          nodes.push({ ...emitter, instance });
+        for (const child of definition.fixtures ?? [])
+          nodes.push({ ...child, effectInstance: instance });
+        this.expectEndOfStatement();
+        continue;
+      }
       const posBefore = this.pos;
       const node = this.parseStatementLine();
-      if (node) {
-        nodes.push(node);
-      }
+      if (node) nodes.push(node);
       this.skipNewlines();
       if (node === null) this.refuseStalledToken(posBefore);
     }
@@ -9246,7 +9517,7 @@ export function partDirectives(
       // `shader {`, `material {`, `aurora {`, `water {`, `clouds {` or
       // `particles KIND {`: the block has its keyword.
       const word =
-        /^(shader|material|aurora|particles|water|surface|clouds|volume|scatter|motion|behavior)$/.exec(
+        /^(shader|material|aurora|particles|water|surface|clouds|volume|effect|scatter|motion|behavior|sound)$/.exec(
           String(alias?.value),
         )?.[0];
       const kept = word === "particles" ? 5 : 4;
@@ -9276,7 +9547,10 @@ export function partDirectives(
             block: source.slice(at(opens), at(end) + 1),
             ...(generator ? { generator: true as const } : {}),
             ...(typed &&
-            (word === "scatter" || word === "motion" || word === "behavior")
+            (word === "scatter" ||
+              word === "motion" ||
+              word === "behavior" ||
+              word === "sound")
               ? { rule: word as RuleKind }
               : typed
                 ? {

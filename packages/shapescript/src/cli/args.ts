@@ -171,6 +171,8 @@ ${MATERIAL_HELP}
   mulmo3d boundary scene.shape -o evidence --axis z --step 0.00001 --threshold 0.001
   mulmo3d render scene.shape --vertex-cache fabric.json -o replay.html
   mulmo3d rigid-import take.json -o pieces.shape
+  mulmo3d fluid-bake settings.json -o plume.plm
+  mulmo3d fluid-bake settings.json|plume.plm [--style colors.json] -o cells.json.gz
   mulmo3d vertex-pack take.json -o take.json.gz [--json]
   mulmo3d tile-diff BEFORE.json AFTER.json [--json]
   mulmo3d physics-pack take.physics -o take.m3p [--seconds 2]
@@ -197,7 +199,7 @@ ${MATERIAL_HELP}
   mulmo3d refine pair fix.shape --from-key key.json --key next.json -o next
   mulmo3d verdict pair --pick A --reason "…"
   mulmo3d verdict pair --key key.json [--json]
-  mulmo3d search "ocean waves" [--kind shape|shader|material|generator|scatter|motion|behavior] [--category nature] [--json]
+  mulmo3d search "ocean waves" [--kind shape|shader|material|generator|scatter|motion|behavior|sound] [--category nature] [--json]
   mulmo3d fetch "author/slug@1.0" [--json] [--offline]
   mulmo3d doctor [--json] [--fonts dir]
   mulmo3d setup [--install]
@@ -223,7 +225,7 @@ Commands:
   movie   Draw every frame from --start to --end (the motion's length by
           default) and encode an MP4, with the model's sound. An export:
           only when a video file is explicitly asked for.
-  audio   Render the model's sound (its jingle and recorded lines) as a WAV.
+  audio   Render the model's sound (music, timed effects and recorded lines) as a WAV.
   inspect Say what is seen of each named object in the frame at --time: its
           id, the pixels it is the nearest surface in, their box, and its
           colour in the object-id pass. Objects not seen are listed too.

@@ -1,0 +1,32 @@
+// Same seed, pull and spin. Left preserves Y, right converges in XYZ.
+export define PointVortex particles glow {
+ count 6200
+ life 4
+ seed 872
+ area 2.6 2.6 2.6
+ scale .013 .054
+ brightness .55 1.65
+ color .03 .42 1
+ color .78 .18 1
+ forceField3D 0 0 0 3 1.25 4
+}
+background .002 .004 .015
+camera {
+ position 0 1.5 9
+ target 0 0 0
+ fov .15
+}
+postprocess {
+ tone aces
+ bloom .44
+ threshold .8
+ radius .5
+}
+particles PointVortex {
+ position -1.85 0 0
+ forceField -1.85 0 0 3 1.25 4
+}
+particles PointVortex {
+ position 1.85 0 0
+ forceField3D 1.85 0 0 3 1.25 4
+}

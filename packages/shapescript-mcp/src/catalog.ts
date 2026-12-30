@@ -61,6 +61,18 @@ const groups: Record<string, Entry[]> = {
       "camera {\n position 1 3 4\n target 0 0 0\n}\nexport define Basin surface {\n simulation waves\n style neon\n foam .5\n spray .6\n duration 4\n}\nsurface Basin {\n stamp .1 0 0 .25 1\n stamp 1 .5 .4 .2 .8\n}",
     ],
     [
+      "breakers",
+      "Mulmo3D 8.100.0+. Directional swell on a surface. Specify wavelength (at least .01 and eight grid cells), heading in half turns from +Z toward +X and strength 0 to 1.",
+      "波頭 うねり 波長 directional swell",
+      "sky {}\nsurface {\n size 26 24\n amplitude .53\n breakers 4.6 .17 .63\n foam .72\n duration 6\n}",
+    ],
+    [
+      "underwater",
+      "Mulmo3D 8.100.0+. Look up through a surface with positive refraction and wetness. Outside the refraction window underwater 1 uses water tint. Use underwater 2 (8.103+) for a planar reflection of submerged objects at the cost of another scene pass.",
+      "水中 屈折 underwater refraction",
+      "sky {}\ncamera {\n position 0 -2 1\n target 0 1 0\n}\nsurface {\n refraction .9\n wetness 1\n underwater 1\n}\nsphere { position 0 2 0 }",
+    ],
+    [
       "surface",
       "Mulmo3D 8.52.0+. Reflective or refractive plane with optional waves, absorption and expanding raindrop rings. Publish as a shader and import with surface Alias { }. For wet paving (8.55.0+) use wetness .58, puddleScale 1.12, reflectionBlur .31 and seed 42 on separate lines.",
       "鏡 鏡面 濡れた路面 水たまり 雨粒 屈折 減衰 mirror puddle reflection absorption drops ripples",
@@ -153,10 +165,58 @@ const groups: Record<string, Entry[]> = {
       "define Dart {\ncube { size .2 .045 .05 }\n}\nswarm Flight {\nmodel Dart\ncount 80\nseed 42\nspawn box(4 4 4)\nduration 8\nbehavior Boids\n}",
     ],
     [
+      "phase",
+      'Mulmo3D 8.102.0+. Group components in a compound effect with a local clock. Literal offset and duration in seconds. Phases can overlap within the instance but cannot nest. In 8.104+ an instance can use onImpact "a" "b" [occurrence] with duration instead of explicit start and position to follow a recorded contact.',
+      "花火 段階 時間差 fireworks sequence",
+      "define Flash effect {\n phase .5 1 {\n particles glow { count 90 }\n }\n}\neffect Flash {}",
+    ],
+    [
+      "effect",
+      '8.93+ group particle emitters into one reusable part. Use glow, stars or confetti. Each instance accepts position X Y Z and delay SECONDS on separate lines. From 8.94 add simple static primitives, a volume with position and size, or a point light with position and finite falloff range. Delay shifts particle bursts only. From 8.95 set duration in seconds for the entire effect. Optional start takes scene seconds or impactTime("orb" "wall") after physics. Share with part.kind shader, then search_parts with kind shader and query effect.',
+      "複合エフェクト 粒子 火花 パーティクル compound emitters vfx sparks 衝突 impactTime",
+      "export define Blast effect {\n particles glow {\n count 40\n life 1\n speed 2\n }\n particles glow {\n count 8\n life 2\n speed .5\n }\n}\neffect Blast { position 0 1 0 }",
+    ],
+    [
       "particles",
       "Bursts and emitters. Reusable as a part: export define Spray particles glow { ... }, then particles Spray { position 0 1 0 }",
       "粒子 火花 花火 パーティクル sparks fireworks 発光",
       "particles glow { count 80 }",
+    ],
+    [
+      "morphSurface",
+      "Mulmo3D 8.102.0+. On glow particles, pair surface samples from two named opening poses by spatial rank. Supply the target and a weight expression. Incompatible with morph. In 8.104+ glow bursts may add morphShadow -1 1 .45 .52 for four interpolated projections. In 8.105+ append a sample count from 2 to 8. Omit bakedShadow and rate.",
+      "粒子 変形 メッシュ correspondence morph surface",
+      'sphere { name "a"\n opacity 0 }\ntorus { name "b"\n opacity 0 }\nparticles glow {\n surface "a"\n morphSurface "b" (.5-.5*cos(time*pi/3))\n life 6\n count 4000\n}',
+    ],
+    [
+      "morph",
+      "8.97+ particles glow or trail. Blend initial offset plus motion position toward local XYZ before velocity and fields. Weight clamps to 0..1. Use i, time, age and scalar math.",
+      "モーフィング 粒子 変形 morph targets",
+      "particles glow {\n life 4\n area 2 2 2\n morph (.5-.5*cos(time*pi*.5)) sin(i) cos(i) 0\n}",
+    ],
+    [
+      "bakedShadow",
+      "8.98+ glow bursts only. Direction toward light and strength 0..64. Tint attenuation from initial sample positions travels with particles. No rate, trails or dynamic relighting.",
+      "自己遮蔽 粒子 陰影 light attenuation",
+      "particles glow {\n count 9000\n emitter sphere\n radius 1\n bakedShadow -1 1 .4 1.2\n}",
+    ],
+    [
+      "curlFlow",
+      "8.97+ seeded analytic curl for glow and trail. Amplitude 0..100, positive frequency up to 1000, speed -100..100.",
+      "渦 粒子 煙 乱流 curl field",
+      "particles glow {\n area 2 .1 .1\n curlFlow .9 5 2\n}",
+    ],
+    [
+      "forceField3D",
+      "8.96+ pull or repel along XYZ and spin around Y. Same arguments as forceField. Choose one per particle block.",
+      "粒子 引力 渦 立体 attraction",
+      "particles glow {\n area 2 2 2\n forceField3D 0 1 0 4 2 2\n}",
+    ],
+    [
+      "forceField",
+      "8.93+ in a particles block. World centre X Y Z, radius, pull per second (negative repels), spin in rad/s. Warps XZ around Y with spherical falloff. An effect instance translates the centre too.",
+      "粒子 渦 引力 斥力 whirl vortex attraction repulsion",
+      "particles glow {\n count 2200\n area 4 .1 .1\n forceField .5 0 0 2 .4 7\n}",
     ],
     [
       "particles glow",
@@ -169,6 +229,12 @@ const groups: Record<string, Entry[]> = {
       "Follow a moving object",
       "trail 軌跡 残像",
       'animate {\nname "comet"\nkey 0 position -1 0 0\nkey 2 position 1 0 0\nsphere { size .1 }\n}\nparticles trail { follow "comet" }',
+    ],
+    [
+      "tear",
+      "Mulmo3D 8.101.0+. Root cloth only. Start and finish in scene seconds within duration, then fraction of width in (0,1]. Seed varies the split from the free right edge. In 8.104+ add burn .39 to char and remove triangles along a tear. Width per side in (0,.5] relative to cloth height.",
+      "布 裂け目 破れ tearing seam",
+      "cloth {\n size 3 2\n tear 1 3.6 .81\n duration 6\n seed 42\n}",
     ],
     [
       "cloth",
@@ -196,6 +262,12 @@ const groups: Record<string, Entry[]> = {
       "physics {\nduration 3\nball { position 0 2 0 }\nbox { size 4 .1 4 }\n}",
     ],
     [
+      "impactPosition",
+      "8.96+ contact XYZ in physics coordinates. Optional third argument selects the occurrence starting at 1.",
+      "衝突位置 接触点",
+      'physics {\n duration 2\n ball {\n name "orb"\n position 0 2 0\n }\n box { name "floor" }\n}\nparticles glow {\n position impactPosition("orb" "floor")\n burst impactTime("orb" "floor")\n}',
+    ],
+    [
       "impactTime",
       "First collision time",
       "衝突時刻",
@@ -203,9 +275,17 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "sound",
-      "Collision notes in physics (a recorded voice placed in the scene: dialogue)",
+      "Collision notes in physics. For reusable scores see sound parts, for recorded voices see dialogue.",
       "効果音 音 打音",
       'physics {\nduration 3\nball { position 0 2 0 }\nbox {\nsize 4 .1 4\nsound marimba "C5" .6\n}\n}',
+    ],
+    [
+      "sound parts",
+      '8.106+. Publish a self-contained JingleScript JSON score using instrument blocks as a quoted string with part.kind "sound". Search kind "sound", pin the returned version with import "author/tap@1.0" as Tap and place sound Tap { time 0 } at a time in seconds. The View plays it when sound is enabled.',
+      "効果音 音 部品 スコア 再利用 sound sfx JingleScript score audio",
+      String.raw`export define Tap sound { score "{\"format\":\"jinglescript/1\",\"tempo\":60,\"length\":{\"seconds\":0.25},\"master\":{\"reverb\":\"none\"},\"instruments\":{\"tap\":{\"kind\":\"sfx\",\"blocks\":[{\"noise\":\"pink\",\"decay\":0.1}]}},\"tracks\":[{\"instrument\":\"tap\",\"notes\":[{\"at\":0}]}]}" }
+sound Tap { time 0 }
+cube {}`,
     ],
     [
       "jingle",
@@ -232,6 +312,18 @@ const groups: Record<string, Entry[]> = {
       "Cast shadows from a light",
       "影 shadows 日陰",
       "light {\norientation 0 .2 .25\nshadow true\n}\nsphere\ncube {\nposition 0 -.55 0\nsize 4 .1 4\n}",
+    ],
+    [
+      "waterFog",
+      "Mulmo3D 8.102.0+. Set density 0 to 100 and world Y waterline on one line in postprocess. Uses fogColor below the plane.",
+      "水中 霞 water fog depth",
+      "postprocess { waterFog .14 0 }\ncamera { position 0 -1 3\n target 0 -1 0 }\nsphere { position 0 -1 0 }",
+    ],
+    [
+      "painterly",
+      "Mulmo3D 8.101.0+. Mix in stable screen-space brush strokes from 0 (off) to 1. Five extra samples per pixel when enabled.",
+      "絵画 油絵 筆致 painting brush stroke",
+      "postprocess { painterly .85 }\nsky {}\nsphere {}",
     ],
     [
       "postprocess",

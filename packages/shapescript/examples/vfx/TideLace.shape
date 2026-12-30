@@ -1,0 +1,48 @@
+// XZ beach, sand toward +Z. params: tide amplitude, foam width, cycle seconds, shore Z.
+export define TideLace material {
+ color .76 .47 .24
+ params .65 .46 6 0
+ glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+  float t = 6.2831853*time/max(.01,params.z);
+  vec3 q = vec3(p.x,p.z,p.x+p.z);
+  vec3 a = sin(q*3.4+sin(q.zxy*2.2+t)+t);
+  vec3 b = sin(q*14.0+1.2*sin(q.yzx*21.0-t)+a);
+  vec3 c = sin(q*49.0+1.5*sin(q.zxy*76.0+t)+b);
+  float depth = params.w-p.z+params.x*sin(t)+.29*sin(1.5*p.x+t)+.16*a.x+.05*b.z+.024*c.x;
+  float d = depth/max(.001,params.y);
+  float lace = .43*b.x+.34*b.z+.2*c.y+.16*c.z;
+  float line = 1.0-smoothstep(.0,.19,abs(d));
+  float foam = max(line,step(.0,d)*(1.0-smoothstep(.09,.32,abs(lace)))*(1.0-smoothstep(.12,1.4,d+.52*b.y)));
+  vec3 sea = mix(vec3(.04,.79,.7),vec3(.003,.064,.23),smoothstep(.0,3.4,depth+.2*a.z))*(.91+.11*b.z+.07*c.x);
+  vec3 sand = base*(.64+.32*smoothstep(.0,.64,-depth)+.03*c.x);
+  vec3 dye = mix(sand,sea,smoothstep(-.04,.0,d));
+  return Surface(mix(dye,vec3(.94,1.0,.99),foam),.018*foam+.003*b.z,vec3(.13,.23,.28)*foam,.42+.37*foam,.0,1.0);
+ }"
+}
+background .009 .032 .061
+light { color .64 .8 1 .88 }
+light {
+ orientation 0 -.05 .32
+ color .82 .91 1 1.7
+}
+camera {
+ position 0 6 2.2
+ target 0 0 0
+ fov .17
+}
+postprocess {
+ tone aces
+ bloom .43
+ threshold .65
+ radius .53
+ samples 4
+}
+animate {
+ key 0 position 0 0 0
+ key 6 position 0 0 0
+ cube {
+  position 0 -.12 0
+  size 16 .24 20
+  material TideLace
+ }
+}

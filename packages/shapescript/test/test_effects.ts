@@ -582,3 +582,31 @@ it("matches the original spatial gust at arbitrary seek times", () => {
     assert.ok(maxError < 1e-6, `gust error ${maxError} at ${time}s`);
   }
 });
+for (const rigid of [false, true]) {
+  it("places a marker at the recorded off-axis contact, rigid=" + rigid, () => {
+    const scene = drop
+      .replace("-3 0 0", "-3 .18 -.14")
+      .replace(
+        'box { name "bell" }',
+        'box {\n name "bell"\n' + (rigid ? " mass 1\n" : "") + "}",
+      );
+    const root = build(
+      scene +
+        'cube {\n name "marker"\n position impactPosition("bell" "pea" 1)\n}',
+    );
+    const info = sceneInfoOf(root);
+    const hit = info.physics?.impacts[0];
+    assert.ok(hit);
+    assert.ok(Math.abs(hit.position[0] + 0.5) < 0.01);
+    assert.ok(Math.abs(hit.position[1] - 0.18) < 0.001);
+    assert.ok(Math.abs(hit.position[2] + 0.14) < 0.001);
+    assert.deepEqual(
+      root.getObjectByName("marker")?.position.toArray(),
+      hit.position,
+    );
+    assert.throws(
+      () => build(scene + 'define p impactPosition("pea" "bell" 2)'),
+      /No recorded/,
+    );
+  });
+}

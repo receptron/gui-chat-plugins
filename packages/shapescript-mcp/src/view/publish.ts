@@ -6,7 +6,7 @@ import type { FileBridge } from "./mapFile";
 export type Publication = {
   parts?: string[];
   shaderParts?: string[];
-  /** What each of `shaderParts` is ("material", "aurora", "particles",
+  /** What each of `shaderParts` is ("material", "aurora", "particles", "effect",
    *  "water", "surface", "clouds", "volume"). Absent from a server from before. */
   shaderTypes?: Record<string, string>;
   ruleTypes?: Record<string, string>;
@@ -271,12 +271,13 @@ export function publishDialog(
   const shaders = info.shaderParts ?? [];
   const rules = new Map(
     Object.entries(info.ruleTypes ?? {}).filter(([, type]) =>
-      ["scatter", "motion", "behavior"].includes(type),
+      ["scatter", "motion", "behavior", "sound"].includes(type),
     ),
   );
   const types = new Map([...Object.entries(info.shaderTypes ?? {}), ...rules]);
   const effects = new Map([
     ["material", tr("material", "マテリアル")],
+    ["effect", tr("compound effect", "複合エフェクト")],
     ["particles", tr("particles", "パーティクル")],
     ["surface", tr("optical surface", "光学面")],
     ["water", tr("water", "水面")],
@@ -285,6 +286,7 @@ export function publishDialog(
     ["scatter", tr("scatter pattern", "配置パターン")],
     ["motion", tr("motion", "モーション")],
     ["behavior", tr("swarm behavior", "群れの行動規則")],
+    ["sound", tr("sound", "効果音")],
   ]);
   const effect = (key: string) => effects.get(String(types.get(key)));
   const kind = () => {

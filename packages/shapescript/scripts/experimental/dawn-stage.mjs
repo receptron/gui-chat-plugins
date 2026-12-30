@@ -199,6 +199,7 @@ export async function openStage({
     const supported = [
       "fog",
       "fogColor",
+      "waterFog",
       "samples",
       "tone",
       "exposure",
@@ -209,6 +210,7 @@ export async function openStage({
       "bloom",
       "threshold",
       "radius",
+      "painterly",
       "vignette",
       "grain",
       "contrast",

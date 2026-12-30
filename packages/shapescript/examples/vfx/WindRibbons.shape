@@ -1,0 +1,84 @@
+// Twelve flowing filaments along +X. Use on a dark backdrop. Six seconds.
+export define WindRibbons particles glow {
+ count 19200
+ life 6
+ seed 731
+ scale .024 .044
+ brightness .28 .66
+ color .22 .86 1
+ color .36 .98 .94
+ color .66 .9 1
+ motion position ((i%1600)*.0075-6+.73*sin((i%1600)*.0062831853*1.25-time*pi+floor(i/1600)*.042)) (.26*sin((i%1600)*.00589-time*pi/3*2+floor(i/1600)*.08)+.48*cos((i%1600)*.00982-time*pi+floor(i/1600)*.056)+.04*(floor(i/1600)-5.5)+.18*sin(floor(i/1600)*.55+(i%1600)*.00785-time*pi*2/3)) (.7*cos((i%1600)*.004-time*pi/3+floor(i/1600)*.09)+.095*(floor(i/1600)-5.5))
+}
+particles WindRibbons { position 0 1.15 0 }
+camera {
+ position 0 .85 8
+ target 0 1.6 -2
+ fov .164
+}
+sky {
+ sun -.46 -.19 -1
+ horizon .29 .073 .11
+ mid .022 .036 .145
+ midHeight .16
+ zenith .012 .035 .14
+}
+light { color .31 .49 .76 .62 }
+light {
+ orientation 0 -.68 .09
+ color .35 .36 .57 .52
+}
+postprocess {
+ tone aces
+ bloom .58
+ threshold .7
+ radius .48
+ vignette .17
+}
+cube {
+ size 60 .09 50
+ position 0 -.055 0
+ color .013 .056 .052
+}
+tree {
+ type pine
+ height 5.8
+ count 30
+ size 44 6
+ position -1 0 -18
+ seed 43
+ wind .44
+ gust 1
+ period 6
+ duration 6
+}
+tree {
+ type oak
+ height 4.5
+ position -3.1 0 -2
+ seed 9
+ wind .73
+ gust 1
+ period 6
+ duration 6
+}
+tree {
+ type birch
+ height 3.7
+ position 4.2 0 -2
+ seed 6
+ wind .64
+ gust 1
+ period 6
+ duration 6
+}
+grass {
+ size 16 14
+ height .34
+ count 24000
+ wind .88
+ seed 22
+ gust 1
+ period 6
+ duration 6
+}

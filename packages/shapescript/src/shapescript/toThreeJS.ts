@@ -1,3 +1,4 @@
+import { SoundSchedule, type SoundEvent } from "./soundEvent";
 import { attachEmbeddedAtlas } from "./impostorBundle";
 import { ImpostorBudget } from "./impostor";
 import { CourseTracks } from "./courseTracks";
@@ -97,6 +98,7 @@ import {
   JingleNode,
   FormationNode,
   ParticlesNode,
+  ParticlesLine,
   DialogueNode,
   PathNode,
   PathCommand,
@@ -310,7 +312,7 @@ import {
   type JingleDraft,
   type JingleScore,
 } from "./jingle";
-import { withImpacts, type BodySound, type Strike } from "./impactMusic";
+import { heard, withImpacts, type BodySound, type Strike } from "./impactMusic";
 import {
   MotionWarningLog,
   WarningLog,
@@ -569,7 +571,7 @@ import {
   type YomiPlan,
 } from "./yomiPlan";
 import { Atmosphere } from "./sky";
-import type { VolumeSpec } from "./types";
+import type { VolumeSpec, EffectWindow } from "./types";
 import { volumeSpec } from "./volume";
 import { Survey, surveyMesh } from "./survey";
 import { terrainSurface } from "./terrain";
@@ -726,6 +728,7 @@ export interface ShapeScriptSceneInfo {
    *  `physics` with a `sound`. No part of the model. Absent for a script with
    *  neither, and for a model that does not move. */
   jingle?: JingleScore;
+  sounds?: SoundEvent[];
   /** What the script's `physics` worked out besides the motion: its bodies,
    *  and every impact with its time, its speed and what met. The same
    *  however the model is played. Absent for a script with none. */
@@ -838,6 +841,7 @@ export interface ScriptShadowMap {
  *  Lights that are not ambient take the place of a viewer's default lights;
  *  ambient ones are added to whichever lights there are. */
 export interface ScriptLight {
+  window?: EffectWindow;
   kind: "ambient" | "directional" | "point" | "spot" | "area";
   area?: [number, number];
   /** `color`, as written (red, green, blue: 0 to 1). White without one. */
@@ -910,6 +914,7 @@ const scriptCameras = new WeakMap<THREE.Object3D, ScriptCamera>();
  *  same reason. */
 const scriptLights = new WeakMap<THREE.Object3D, ScriptLight[]>();
 /** The music of each converted root: kept out of `userData` too. */
+const scriptSounds = new WeakMap<THREE.Object3D, SoundEvent[]>();
 const scriptJingles = new WeakMap<THREE.Object3D, JingleScore>();
 /** What each converted root's `physics` did: kept out of `userData` too. */
 const scriptPhysics = new WeakMap<THREE.Object3D, ScriptPhysics>();
@@ -1002,6 +1007,7 @@ export function sceneInfoOf(group: THREE.Object3D): ShapeScriptSceneInfo {
   const info = group.userData as Partial<ShapeScriptSceneInfo>;
   const camera = scriptCameras.get(group);
   const lights = scriptLights.get(group);
+  const sounds = scriptSounds.get(group);
   const jingle = scriptJingles.get(group);
   const physics = scriptPhysics.get(group);
   const skeletons = scriptSkeletons.get(group);
@@ -1015,6 +1021,7 @@ export function sceneInfoOf(group: THREE.Object3D): ShapeScriptSceneInfo {
     ...(formation ? { formation } : {}),
     ...(dialogue ? { dialogue } : {}),
     ...(particles ? { particles } : {}),
+    ...(sounds ? { sounds } : {}),
     ...(jingle ? { jingle } : {}),
     ...(physics ? { physics } : {}),
     ...(swarms ? { swarms } : {}),
@@ -2138,6 +2145,7 @@ export class Converter {
   }[] = [];
   /** The script's `jingle`, with where it is for an error: its score is made
    *  once the model's motion is known. */
+  private readonly soundSchedule = new SoundSchedule();
   private jingle: { draft: JingleDraft; where: string } | undefined;
   /** The rigs that danced before a `jingle` was read, at its default beat. */
   private unbeaten: string[] = [];
@@ -2188,6 +2196,7 @@ export class Converter {
    *  bursts are put in seconds once the jingle's beat is known. */
   private readonly particleDrafts: {
     where: string;
+    delay: number;
     draft: Omit<ParticlesDraft, "bursts">;
     bursts: { time: number; unit?: "beat" | "bar"; line: number }[];
   }[] = [];
@@ -2280,7 +2289,7 @@ export class Converter {
         args.length > (query === "impactcount" ? 2 : 3)
       )
         throw Error(
-          "Use two distinct body names and a positive occurrence number for impactTime or impactSpeed",
+          "Use two distinct body names and a positive occurrence number for impactTime, impactPosition or impactSpeed",
         );
       const bodies = [...result.balls, ...result.boxes];
       for (const id of [a, b])
@@ -2295,6 +2304,8 @@ export class Converter {
       const hit = hits[n - 1];
       if (!hit)
         throw Error("No recorded impact " + n + " between " + a + " and " + b);
+      if (query === "onimpact") return [hit.time, ...hit.position];
+      if (query === "impactposition") return [...hit.position];
       return query === "impacttime" ? hit.time : hit.speed;
     };
     // `detail` is readable as a symbol before any `detail` command runs.
@@ -2365,6 +2376,18 @@ export class Converter {
       if (this.glslReadsTime && !(animationOf(group)?.duration ?? 0))
         this.warn(TIME_STANDS_STILL);
       this.finishDialogue(group);
+      if (this.soundSchedule.events.length) {
+        const duration = animationOf(group)?.duration;
+        if (!duration) setAnimation(group, [], [], this.soundSchedule.end);
+        else if (
+          duration > 300 ||
+          this.soundSchedule.events.some((e) => e.time >= duration)
+        )
+          throw new Error(
+            "Start each sound within the motion (up to 300 seconds)",
+          );
+        scriptSounds.set(group, this.soundSchedule.events);
+      }
       this.finishJingle(group);
       this.finishStage(group);
       this.finishFocus(group);
@@ -2857,9 +2880,49 @@ export class Converter {
     // to keep, and a loop of nothing is the iteration and duration caps' job.
     if (GEOMETRY_NODE_TYPES.has(node.type)) this.chargeNode();
     this.checkDuration();
+    if (
+      (node.type === "light" || node.type === "nature") &&
+      node.effectInstance
+    ) {
+      const instance = node.effectInstance;
+      node = {
+        ...node,
+        fields: node.fields.map((f) =>
+          f.name === "position"
+            ? { ...f, value: this.effectPosition(instance, f.value) }
+            : f,
+        ),
+      };
+    }
     switch (node.type) {
-      case "shape":
-        return this.onSupport(node.properties, () => this.convertShape(node));
+      case "shape": {
+        const shape = node.effectInstance
+          ? {
+              ...node,
+              properties: {
+                ...node.properties,
+                position: this.effectPosition(
+                  node.effectInstance,
+                  node.properties.position,
+                ),
+              },
+            }
+          : node;
+        const object = this.onSupport(shape.properties, () =>
+          this.convertShape(shape),
+        );
+        const window =
+          node.effectInstance &&
+          this.effectWindow(node.effectInstance, node.effectPhase);
+        if (object && window)
+          this.naturalEffects.push({
+            end: window.end,
+            seek(time) {
+              object.visible = time >= window.start && time < window.end;
+            },
+          });
+        return object;
+      }
       case "csg":
         return this.convertCSG(node);
       case "block":
@@ -3069,8 +3132,47 @@ export class Converter {
         this.handleCamera(node);
         return null;
       case "light":
-        this.handleLight(node);
+        if (node.effectInstance) {
+          const before = this.lights.length;
+          this.handleLight(node);
+          const light = this.lights[before];
+          const window = this.effectWindow(
+            node.effectInstance,
+            node.effectPhase,
+          );
+          if (light && window) light.window = window;
+          if (!light?.range)
+            throw Error(
+              "Effect light needs a finite range and an available light slot",
+            );
+        } else this.handleLight(node);
         return null;
+      case "sound": {
+        if (this.nodeDepth > 1)
+          throw new Error("Place sound events at the scene root");
+        try {
+          this.soundSchedule.add(
+            node.name,
+            new Map(
+              node.fields.map(({ name, value }) => [
+                name,
+                this.fieldNumbers(name, value, 1)[0] ?? NaN,
+              ]),
+            ),
+          );
+        } catch (e) {
+          throw new Error(
+            "sound " +
+              node.name +
+              " (line " +
+              node.line +
+              "): " +
+              (e instanceof Error ? e.message : String(e)),
+            { cause: e },
+          );
+        }
+        return null;
+      }
       case "jingle":
         this.handleJingle(node);
         return null;
@@ -3119,6 +3221,10 @@ export class Converter {
               this.fieldNumbers(...args),
             );
             if (node.kind === "clouds") this.atmosphere ??= new Atmosphere();
+            const window =
+              node.effectInstance &&
+              this.effectWindow(node.effectInstance, node.effectPhase);
+            if (window) spec.window = window;
             this.volumes.push(spec);
           } catch (error) {
             throw Error(
@@ -3386,13 +3492,17 @@ export class Converter {
               );
             preset = found;
           } else if (
+            name === "painterly" ||
             name === "vignette" ||
             name === "grain" ||
             name === "contrast" ||
             name === "saturation"
           ) {
             const [n] = this.fieldNumbers(name, value, 1);
-            const hi = name === "vignette" || name === "grain" ? 1 : 2;
+            const hi =
+              name === "painterly" || name === "vignette" || name === "grain"
+                ? 1
+                : 2;
             if (n === undefined || !(n >= 0 && n <= hi))
               throw Error(where + ": " + name + " needs 0 to " + hi);
             fx[name] = n;
@@ -3432,6 +3542,20 @@ export class Converter {
                 where + " rackFocus needs start, end and final distance",
               );
             fx.rackFocus = [start, end, distance];
+          } else if (name === "waterfog") {
+            const pair = this.fieldNumbers(name, value, 2);
+            const [density, level] = pair;
+            if (
+              pair.length !== 2 ||
+              density === undefined ||
+              level === undefined ||
+              !(density >= 0 && density <= 100 && Math.abs(level) <= 1e6)
+            )
+              throw Error(
+                where +
+                  " waterFog needs density 0..100 and surface Y within ±1000000",
+              );
+            fx.waterFog = [density, level];
           } else if (name === "fogcolor" || name === "rayorigin") {
             const count = name === "fogcolor" ? 3 : 2;
             const values = this.fieldNumbers(name, value, count);
@@ -5824,6 +5948,108 @@ export class Converter {
     });
   }
 
+  private compoundEnd = 0;
+  private readonly compoundSettings = new WeakMap<
+    NonNullable<ParticlesNode["instance"]>,
+    { offset: number[]; delay: number; window?: EffectWindow }
+  >();
+
+  private effectSettings(instance: ParticlesLine[]) {
+    let settings = this.compoundSettings.get(instance);
+    if (!settings) {
+      settings = { offset: [0, 0, 0], delay: 0 };
+      let start = 0,
+        duration: number | undefined;
+      for (const line of instance) {
+        if (line.name === "onimpact") {
+          const hit = this.evaluator.impact?.(
+            "onimpact",
+            line.values.map((v) => this.evaluator.evaluate(v)),
+          );
+          if (
+            !Array.isArray(hit) ||
+            hit.length !== 4 ||
+            !hit.every(Number.isFinite) ||
+            hit.slice(1).some((v) => Math.abs(v) > 10000)
+          )
+            throw Error("Invalid effect onImpact at line " + line.line);
+          start = hit[0] ?? 0;
+          settings.offset = hit.slice(1);
+          continue;
+        }
+        const values = line.values.flatMap((v) =>
+          this.evaluator.evaluate(v),
+        ) as number[];
+        const shift = line.name === "position";
+        if (
+          values.length !== (shift ? 3 : 1) ||
+          values.some(
+            (v) =>
+              !Number.isFinite(v) ||
+              (shift ? Math.abs(v) > 10000 : v < 0 || v > 100000),
+          )
+        )
+          throw Error("invalid effect " + line.name + " at line " + line.line);
+        if (shift) settings.offset = values;
+        else if (line.name === "start") start = values[0] ?? 0;
+        else if (line.name === "duration") duration = values[0];
+        else settings.delay = values[0] ?? 0;
+      }
+      if (duration !== undefined) {
+        if (duration <= 0 || start + duration > 100000)
+          throw Error(
+            "Effect duration must be positive and end by 100000 seconds",
+          );
+        settings.window = { start, end: start + duration };
+        this.compoundEnd = Math.max(this.compoundEnd, settings.window.end);
+      }
+      this.compoundSettings.set(instance, settings);
+    }
+    const offset = settings.offset;
+    const translate = (v: number, i: number) => {
+      const result = v + (offset[i] ?? 0);
+      if (Math.abs(result) > 10000)
+        throw Error("translated position exceeds 10000");
+      return result;
+    };
+    return { delay: settings.delay, translate, window: settings.window };
+  }
+
+  // All components share one evaluated invocation (including random offsets).
+  // Only the local clock varies between phases.
+  private effectWindow(instance: ParticlesLine[], phase?: EffectWindow) {
+    const outer = this.effectSettings(instance).window;
+    if (!phase) return outer;
+    const origin = outer?.start ?? 0;
+    const start = origin + phase.start;
+    const end = origin + phase.end;
+    if (
+      end > 100000 ||
+      (outer && (end > outer.end + 1e-9 || start >= outer.end)) ||
+      !(end > start)
+    )
+      throw Error("Effect phase exceeds the instance duration or timeline");
+    return { start, end: Math.min(end, outer?.end ?? end) };
+  }
+
+  private effectPosition(
+    instance: ParticlesLine[],
+    position?: Expression | [number, number, number],
+  ): Expression {
+    const { translate } = this.effectSettings(instance);
+    const xyz = Array.isArray(position)
+      ? position
+      : position
+        ? this.fieldNumbers("position", position, 3)
+        : [0, 0, 0];
+    if (xyz.length !== 3)
+      throw Error("An effect component needs position X Y Z");
+    return {
+      type: "tuple",
+      elements: xyz.map((v, i) => ({ type: "number", value: translate(v, i) })),
+    };
+  }
+
   /** A `particles` block, its numbers read where it is written: what it
    *  does not say is its kind's (`PARTICLE_DEFAULTS`). Its bursts are put in
    *  seconds at the end (`finishParticles`). */
@@ -5907,6 +6133,59 @@ export class Converter {
             draft.scale = min;
             if (max !== undefined) draft.maxScale = max;
           } else draft.brightness = [min, max ?? min];
+        } else if (
+          kind === "glow" &&
+          (name === "bakedshadow" || name === "morphshadow")
+        ) {
+          const [x, y, z, strength, ...rest] = numbers();
+          if (name === "morphshadow") {
+            const samples = rest.shift() ?? 4;
+            if (
+              rest.length ||
+              !Number.isInteger(samples) ||
+              samples < 2 ||
+              samples > 8
+            )
+              throw said(
+                "takes an optional integer sample count from 2 to 8 after strength",
+              );
+            draft.morphShadowSamples = samples;
+          }
+          if (
+            x === undefined ||
+            y === undefined ||
+            z === undefined ||
+            strength === undefined ||
+            rest.length ||
+            !(strength >= 0 && strength <= 64) ||
+            !(Math.hypot(x, y, z) >= 1e-6 && Math.hypot(x, y, z) <= 10000)
+          )
+            throw said(
+              "needs a nonzero direction toward the light (length 0.000001..10000) and strength 0..64",
+            );
+          draft[name === "morphshadow" ? "morphShadow" : "bakedShadow"] = [
+            x,
+            y,
+            z,
+            strength,
+          ];
+        } else if (glow && name === "curlflow") {
+          const [strength, frequency, speed, ...extra] = numbers();
+          if (
+            strength === undefined ||
+            strength < 0 ||
+            strength > 100 ||
+            frequency === undefined ||
+            frequency <= 0 ||
+            frequency > 1000 ||
+            speed === undefined ||
+            Math.abs(speed) > 100 ||
+            extra.length
+          )
+            throw said(
+              "needs strength 0..100, frequency (0..1000] and drift -100..100",
+            );
+          draft.curlFlow = [strength, frequency, speed];
         } else if (glow && name === "noise") {
           const [amount, frequency = 1, speed = 0, ...extra] = numbers();
           if (
@@ -5922,6 +6201,20 @@ export class Converter {
               "needs amplitude 0..100, optional frequency (0..1000] and drift -100..100",
             );
           draft.noise = [amount, frequency, speed];
+        } else if (kind === "glow" && name === "morphsurface") {
+          const [target, weight, ...extra] = values;
+          if (
+            target?.type !== "string" ||
+            !target.value.trim() ||
+            !weight ||
+            extra.length
+          )
+            throw said("needs a quoted target name and a blend weight");
+          particleFormula([weight], 1);
+          draft.morphSurface = { target: target.value, weight };
+        } else if (glow && name === "morph") {
+          particleFormula(values, 4);
+          draft.morph = values;
         } else if (glow && name === "motion") {
           particleFormula(values);
           draft.formula = values;
@@ -5975,7 +6268,38 @@ export class Converter {
         else if (name === "count")
           draft.count = one(1, glow ? MAX_GLOW : MAX_PARTICLES, true);
         else if (name === "position") draft.position = three(10_000);
-        else if (name === "area") draft.area = three(10_000);
+        else if (name === "forcefield" || name === "forcefield3d") {
+          if (seen.has("forcefield") && seen.has("forcefield3d"))
+            throw said("use either forceField or forceField3D");
+          const [x, y, z, radius, pull, spin, ...rest] = numbers();
+          if (
+            x === undefined ||
+            y === undefined ||
+            z === undefined ||
+            Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) > 10000 ||
+            radius === undefined ||
+            radius < 0.001 ||
+            radius > 10000 ||
+            pull === undefined ||
+            Math.abs(pull) > 100 ||
+            spin === undefined ||
+            Math.abs(spin) > 1000 ||
+            rest.length
+          )
+            throw said(
+              "needs x y z (±10000), radius .001..10000, pull ±100 and spin ±1000",
+            );
+          if (pull || spin)
+            draft.forceField = {
+              x,
+              y,
+              z,
+              radius,
+              pull,
+              spin,
+              spatial: name === "forcefield3d",
+            };
+        } else if (name === "area") draft.area = three(10_000);
         else if (name === "velocity") draft.velocity = three(1_000);
         else if (name === "wind") draft.wind = three(1_000);
         else if (name === "speed") draft.speed = one(0, 1_000);
@@ -5988,8 +6312,8 @@ export class Converter {
         else
           throw said(
             glow
-              ? "is not a glow or trail option. Use rate or burst and count, seed, position, emitter, radius, area, surface, follow, motion position, velocity, speed, gravity, wind, drag, vortex, attraction, life, scale, brightness, noise, fade, blend or color"
-              : "is not a line of it: it takes burst, count, seed, position, area, velocity, speed, gravity, wind, drag, spin, life, scale, floor and color",
+              ? "is not a glow or trail option. Use rate or burst and count, seed, position, emitter, radius, area, surface, follow, motion position, morph, morphSurface (glow), velocity, speed, gravity, wind, drag, vortex, attraction, bakedShadow or morphShadow (glow bursts), curlFlow, forceField, forceField3D, life, scale, brightness, noise, fade, blend or color"
+              : "is not a line of it: it takes burst, count, seed, position, area, velocity, speed, gravity, wind, drag, spin, forceField, forceField3D, life, scale, floor and color",
           );
       }
     } catch (error) {
@@ -6003,6 +6327,7 @@ export class Converter {
       if (
         ![
           "motion",
+          "morph",
           "follow",
           "surface",
           "area",
@@ -6012,6 +6337,19 @@ export class Converter {
         ].some((key) => seen.has(key))
       )
         draft.speed = 1.2;
+      if (draft.morphSurface && (!draft.surface || draft.morph))
+        throw refuse(
+          "morphSurface requires surface and cannot combine with morph",
+        );
+      if (
+        draft.morphShadow &&
+        (!draft.morphSurface || draft.bakedShadow || draft.rate)
+      )
+        throw refuse(
+          "morphShadow needs morphSurface with bursts and cannot combine with bakedShadow or rate",
+        );
+      if (draft.bakedShadow && draft.rate)
+        throw refuse("bakedShadow needs bursts, remove rate");
       if (kind === "trail" && !draft.follow)
         throw refuse('trail needs follow "name"');
       if (draft.surface && (draft.follow || draft.emitter || seen.has("area")))
@@ -6029,7 +6367,26 @@ export class Converter {
     }
     if (colors.length > 0) draft.colors = colors;
     if (bursts.length === 0) bursts.push({ time: 0, line: node.line ?? 0 });
-    return { where, draft, bursts };
+    let delay = 0;
+    if (node.instance) {
+      const settings = this.effectSettings(node.instance);
+      const window = this.effectWindow(node.instance, node.effectPhase);
+      if (window) draft.window = window;
+      delay = settings.delay;
+      const translate = settings.translate;
+      draft.position = draft.position.map(
+        translate,
+      ) as ParticlesDraft["position"];
+      const field = draft.forceField;
+      if (field)
+        draft.forceField = {
+          ...field,
+          x: translate(field.x, 0),
+          y: translate(field.y, 1),
+          z: translate(field.z, 2),
+        };
+    }
+    return { where, draft, bursts, delay };
   }
 
   /** The seconds of a time written in seconds, or in the jingle's beats or
@@ -6056,37 +6413,43 @@ export class Converter {
     if (this.particleDrafts.length === 0) return [];
     let total = 0,
       glowing = 0;
-    const drafts = this.particleDrafts.map(({ where, draft, bursts }) => {
-      const seconds = bursts
-        .map(({ time, unit }) => this.stageSeconds(time, unit))
-        .sort((a, b) => a - b);
-      if (draft.kind === "glow" || draft.kind === "trail") {
-        if (draft.follow && draft.count * seconds.length > 32768)
+    const drafts = this.particleDrafts.map(
+      ({ where, draft, bursts, delay }) => {
+        const seconds = bursts
+          .map(({ time, unit }) => this.stageSeconds(time, unit) + delay)
+          .sort((a, b) => a - b);
+        if (draft.kind === "glow" || draft.kind === "trail") {
+          if (draft.follow && draft.count * seconds.length > 32768)
+            throw new Error(
+              where + ": follow supports up to 32768 particles per block",
+            );
+          glowing += draft.count * seconds.length;
+          if (glowing > MAX_GLOW)
+            throw new Error(
+              where +
+                ": at most " +
+                MAX_GLOW +
+                " glow and trail particles together; reduce count, bursts, rate or life",
+            );
+        } else total += draft.count * seconds.length;
+        if (total > MAX_PARTICLES)
           throw new Error(
-            where + ": follow supports up to 32768 particles per block",
+            `${where}: the model's particles come to ${total} (\`count\` a \`burst\`), and the most is ${MAX_PARTICLES} — fewer, or fewer bursts`,
           );
-        glowing += draft.count * seconds.length;
-        if (glowing > MAX_GLOW)
-          throw new Error(
-            where +
-              ": at most " +
-              MAX_GLOW +
-              " glow and trail particles together; reduce count, bursts, rate or life",
+        const late = seconds.filter((time) =>
+          draft.window
+            ? time >= draft.window.end - draft.window.start
+            : duration > 0 && time > duration + 1e-9,
+        );
+        if (late.length && draft.window)
+          this.warn(where + ": a burst is outside the effect duration");
+        else if (late.length > 0)
+          this.warn(
+            `${where}: its burst at ${readable(late[0] ?? 0)} s is after the motion ends at ${readable(duration)} s, and is never seen`,
           );
-      } else total += draft.count * seconds.length;
-      if (total > MAX_PARTICLES)
-        throw new Error(
-          `${where}: the model's particles come to ${total} (\`count\` a \`burst\`), and the most is ${MAX_PARTICLES} — fewer, or fewer bursts`,
-        );
-      const late = seconds.filter(
-        (time) => duration > 0 && time > duration + 1e-9,
-      );
-      if (late.length > 0)
-        this.warn(
-          `${where}: its burst at ${readable(late[0] ?? 0)} s is after the motion ends at ${readable(duration)} s, and is never seen`,
-        );
-      return { ...draft, bursts: seconds };
-    });
+        return { ...draft, bursts: seconds };
+      },
+    );
     return [setParticles(root, drafts, tracks)];
   }
 
@@ -6095,7 +6458,7 @@ export class Converter {
     const { strikes = [], where: from = "`physics`" } = this.physics ?? {};
     const struck =
       physics !== undefined &&
-      this.physics?.bodies.some(({ sound }) => sound) === true;
+      this.physics?.bodies.some(({ sound }) => sound && !sound.part) === true;
     if (!this.jingle && !struck) return;
     const { draft, where } = this.jingle ?? {
       draft: jingleDraft(),
@@ -8052,6 +8415,7 @@ export class Converter {
       for (const event of state.imprint.events)
         this.imprintEnd = Math.max(
           this.imprintEnd,
+          this.compoundEnd,
           event.start + state.imprint.response[3],
         );
     }
@@ -8569,6 +8933,11 @@ export class Converter {
   }
 
   private handleDefine(node: DefineNode): void {
+    if (node.sound) {
+      if (this.nodeDepth > 1)
+        throw new Error("Define sounds at the scene root");
+      this.soundSchedule.define(node.name, node.sound);
+    }
     if (node.rule) return;
     // A value or a function is the evaluator's; a custom shape block is kept
     // here, since its body is scene nodes.
@@ -13788,8 +14157,17 @@ export class Converter {
     // Volumes read the timeline directly and need no per-volume seek handlers.
     const titlesEnd = Math.max(
       this.imprintEnd,
+      this.compoundEnd,
+      ...this.lights.map((light) => light.window?.end ?? 0),
       ...this.contactJobs.map((job) => job.duration),
-      this.volumes.reduce((end, v) => Math.max(end, v.duration), 0),
+      this.volumes.reduce(
+        (end, v) => Math.max(end, v.window?.end ?? v.duration),
+        0,
+      ),
+      this.particleDrafts.reduce(
+        (end, p) => Math.max(end, p.draft.window?.end ?? 0),
+        0,
+      ),
       ...this.overlays.map(overlayEnd),
       ...this.swarms.map(({ info }) => info.duration),
     );
@@ -14239,6 +14617,22 @@ export class Converter {
             return sound ? [{ time, speed, body, sound }] : [];
           }),
       );
+      const custom = heard(
+        physics.strikes.filter((s) => s.sound.part),
+        start + duration,
+      );
+      const fastest = custom[0]?.speed ?? 0;
+      for (const { time, speed, sound } of custom) {
+        if (fastest > 0)
+          this.soundSchedule.add(
+            sound.instrument,
+            new Map([
+              ["time", time],
+              ["gain", (sound.strength * speed) / fastest],
+            ]),
+          );
+      }
+      physics.strikes = physics.strikes.filter((s) => !s.sound.part);
     });
     // As an `animate`'s: a frame that a position, a rotation and a scale
     // cannot hold stays the matrix it is.
@@ -14459,6 +14853,23 @@ export class Converter {
     const said: unknown = this.evaluator.evaluate(line.value);
     const [instrument, notes, strength = 0.8, ...rest]: unknown[] =
       Array.isArray(said) ? said : [said];
+    if (
+      typeof instrument === "string" &&
+      this.soundSchedule.has(instrument) &&
+      typeof notes !== "string"
+    ) {
+      const values = Array.isArray(said) ? said : [said];
+      const volume = values[1] ?? 1;
+      if (
+        values.length > 2 ||
+        typeof volume !== "number" ||
+        !(volume > 0 && volume <= 1)
+      )
+        throw refuse(
+          "Use sound PartName with optional gain above 0 and up to 1",
+        );
+      return { instrument, pitches: [], strength: volume, part: true };
+    }
     if (
       typeof instrument !== "string" ||
       typeof notes !== "string" ||
@@ -14692,7 +15103,8 @@ export class Converter {
       duration,
       balls: ballDrafts.map(({ name }) => name),
       boxes: boxDrafts.map(({ name }) => name),
-      impacts: run.impacts.map(({ time, speed, ball, other }) => ({
+      impacts: run.impacts.map(({ time, speed, ball, other, position }) => ({
+        position,
         time: start + time,
         speed,
         ball: at(moving, ball).name,

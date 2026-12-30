@@ -1509,6 +1509,32 @@ In the scene, the function takes the place of a `grain` or a `noise` on the
 same material, a surface with a `texture` keeps its picture, and exports show
 the material's plain colour.
 
+From 8.93.0, publish several particle emitters together as one shader part
+with subtype `effect`. Give `share_shapescript` the part
+`{"name":"Blast","kind":"shader"}` after approval. Search with
+`{"kind":"shader","query":"effect"}`. Import the exact version returned by
+`get_part` and place each instance with its own position offset and optional `delay` in seconds.
+Use glow, stars or confetti. Keep follow targets and trails outside the effect.
+From 8.94.0, add static primitives, a volume with position and size, or a
+point light with position and finite falloff range. The instance translates
+all components. Delay shifts particle bursts only. From 8.95, add duration and optional start on separate lines of an effect instance to time the entire group. Use a number or impactTime after physics for start.
+
+```shapescript
+export define Blast effect {
+  particles glow {
+    count 40
+    life 1
+    speed 2
+  }
+  particles glow {
+    count 8
+    life 2
+    speed .5
+  }
+}
+effect Blast { position 0 1 0 }
+```
+
 Particle systems, water, optical surfaces and volumes can also be published as shaders.
 Use the matching keyword and an empty block to keep all defaults.
 Specify only the fields that should change in this scene. Each publication
@@ -1614,13 +1640,13 @@ A reader that is not an MCP host, the Mulmo3D CLI for one, reads the same
 catalog with a plain `GET`. A site answers `PARTS_API` (`/api/mulmo3d/parts`)
 with `partsCatalog(request, { db, textureStore })`, which needs no sign-in:
 
-- `?query=…&kind=shape|shader|material|generator&category=…` (each optional, at most 200
+- `?query=…&kind=shape|shader|material|generator|scatter|motion|behavior|sound&category=…` (each optional, at most 200
   characters) answers `{ "parts": [...] }`: the entries `search_parts`
   answers, up to 20 current versions.
 - `?ref=author%2Fslug%401.0` answers one part flat: the fields `get_part`
   describes it with (`ref`, `name`, `kind`, `shader`, `category`, `tags`,
   `author`, `license`, `workId`, `usage`, `options`, `textured`), `block` (its
-  definition from `{` to `}`, to follow `define Alias`), and for a textured
+  definition including the leading keyword for rules such as `sound`, to follow `define Alias`), and for a textured
   part using a single legacy PNG, `texture` as `data:image/png;base64,…`. Named maps use `textureLinks` keyed by filename, each with a same-origin URL, width, height and checksum. Only an exact version
   is read: no range and no `latest`.
 
@@ -1643,9 +1669,9 @@ afterwards, so the import line stays in the `.shape` file; the CLI's skill and
 help name its commands to search and fetch. Such a deployment should answer
 `PARTS_API`.
 
-`search_parts` and `get_part` answer each part with `kind` (`"shape"`, `"generator"`, `"material"` or
-`"shader"`) and, for a shader, `shader` (`"material"`, `"aurora"`,
-`"particles"`, `"water"`, `"surface"`, `"volume"` or legacy `"clouds"`). `search_parts` takes an optional
+`search_parts` and `get_part` answer each part with `kind` (`"shape"`, `"generator"`, `"material"`,
+`"shader"`, `"scatter"`, `"motion"`, `"behavior"` or `"sound"`) and, for a shader, `shader` (`"material"`, `"aurora"`,
+`"particles"`, `"effect"`, `"water"`, `"surface"`, `"volume"` or legacy `"clouds"`). `search_parts` takes an optional
 `kind` to find only one of them, and the subtype is among the words a `query`
 is matched against (`{query: "water", kind: "shader"}`). Parts from
 before have no `shader` and are shapes. `get_part` answers a shader with its
@@ -1653,7 +1679,21 @@ before have no `shader` and are shapes. `get_part` answers a shader with its
 a material or an aurora looks is seen where a scene that uses it is drawn, in
 the view.
 
-A third `kind` is `"generator"`: a shape made from named inputs, published as
+From Mulmo3D 8.106.0, `get_feature` with name `sound parts` gives a complete
+example of `export define Tap sound { score "…" }`. Encode the JingleScript JSON
+as a quoted string. To list the score, pass `part: {name: "Tap", kind: "sound"}`
+when sharing the scene. Use `search_parts` with `kind: "sound"`, then
+`get_part` with the exact reference to read the definition and example.
+The server validates the score and measures the example geometry. The View
+plays the sound when the user enables audio.
+
+```shapescript
+import "author/tap@1.0" as Click
+sound Click { time 0 }
+cube {}
+```
+
+A generator is a shape made from named inputs, published as
 `export define Building generator { option floors 3 … }` with at least one
 `option`, each default a constant number, a vector of two to four numbers, or
 text (up to 32 of them). `search_parts` takes `kind: "generator"`, and
@@ -1681,7 +1721,7 @@ a street and a park made from one such definition.
 A shown model's `publish` lists every export in `parts`, and the shaders among
 them again in `shaderParts`, for the Publish dialog to tell them apart, with
 what each is in `shaderTypes` (`{"Spray": "particles"}`): the dialog says
-materials, particles, water, optical surfaces and volumes by name, and "shader" of an aurora or
+materials, particles, compound effects, water, optical surfaces and volumes by name, and "shader" of an aurora or
 a name it has no type for (a server from before sends none). As with
 any part, updating the work without `part` takes it out of the catalog: saved
 scenes keep the definition they were built with, and its name stays its first

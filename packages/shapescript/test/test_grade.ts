@@ -14,6 +14,7 @@ import {
   POSTPROCESS_LOOKS,
   createPostprocess,
   grainFrameAt,
+  waterPlaneAt,
   type Postprocess,
 } from "../src/display/postprocess";
 
@@ -69,6 +70,18 @@ function outputOf(options: Postprocess, time?: number) {
   };
   return { ...render(time), render, dispose: () => fx.dispose() };
 }
+
+it("keeps brush placement independent of playback time and disables it at zero", () => {
+  assert.deepEqual(outputOf(optionsOf("painterly 0")).defines, {});
+  for (const invalid of ["painterly -0.1", "painterly 1.1"])
+    assert.throws(() => optionsOf(invalid), /painterly needs 0 to 1/);
+  const pass = outputOf(optionsOf("painterly .85"), 1);
+  assert.equal(pass.defines.PAINTERLY, 1);
+  assert.equal(pass.uniforms.painterly?.value, 0.85);
+  assert.equal(pass.render(4).uniforms.painterly?.value, 0.85);
+  assert.equal(pass.render(1).fragmentShader, pass.fragmentShader);
+  pass.dispose();
+});
 
 it("reads the grade fields and keeps a plain block as it was", () => {
   assert.deepEqual(optionsOf(""), DEFAULTS);
@@ -188,4 +201,21 @@ it("draws the grain of an animation time, whenever it is asked", () => {
     Date.now = now;
   }
   grainy.dispose();
+});
+
+it("validates underwater extinction and transforms the height plane with a tilted camera", () => {
+  assert.deepEqual(optionsOf("waterFog .35 -4").waterFog, [0.35, -4]);
+  for (const v of ["-.1 0", "101 0", "1", "1 1000001", "1 0 0"])
+    assert.throws(() => optionsOf("waterFog " + v), /waterfog/i);
+  const camera = new THREE.PerspectiveCamera();
+  camera.position.set(2, -2, 4);
+  camera.lookAt(1, 5, -4);
+  camera.updateMatrixWorld();
+  const plane = waterPlaneAt(new THREE.Vector4(), camera, -1);
+  for (const y of [-3, -1, 0, 8]) {
+    const point = new THREE.Vector4(-2, y, 5, 1).applyMatrix4(
+      camera.matrixWorldInverse,
+    );
+    assert.ok(Math.abs(plane.dot(point) - (y + 1)) < 1e-6);
+  }
 });

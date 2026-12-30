@@ -213,39 +213,75 @@ export function packStrings(
     throw new Error(`the script has a ${INFLATER} of its own`);
 
   // Frequently read property names can share the literal table. Give the
-  // shortest keys to the names that remove the most bytes. Only ordinary
-  // dot access is eligible, so optional chaining and private names survive.
+  // shortest keys to the names that remove the most bytes. Keep ?. on optional
+  // member reads and leave private names untouched.
   const table = new Map();
   const keys = new Set();
   const aliases = new Map();
   if (compact) {
     const counts = new Map();
+    const literals = new Map();
     const used = new Set([name]);
     function count(node) {
       if (ts.isIdentifier(node)) used.add(node.text);
       if (
         ts.isPropertyAccessExpression(node) &&
-        !node.questionDotToken &&
         ts.isIdentifier(node.name) &&
-        node.name.text.length >= 7
+        node.name.text.length >= 4
       )
         counts.set(node.name.text, (counts.get(node.name.text) ?? 0) + 1);
+      if (
+        ts.isStringLiteral(node) &&
+        isValue(node) &&
+        node.text.length >= 3 &&
+        node.text.length < 64
+      )
+        literals.set(node.text, (literals.get(node.text) ?? 0) + 1);
       ts.forEachChild(node, count);
     }
     count(file);
     // Common properties occur hundreds of times. A short alias
     // beats a table lookup after a few uses. Exclude identifiers in every
     // scope (including escaped spellings) to avoid shadowing or capture.
-    let candidate = 0;
-    const alias = (i) => "_" + shortKey(i);
-    for (const [key, n] of [...counts].sort((a, b) => b[1] - a[1])) {
-      if ((key.length - 6) * n < key.length + 5 || kept.has(key)) continue;
-      keys.add(key);
-      if (n >= 8) {
-        while (candidate < 52 * 53 && used.has(alias(candidate))) candidate++;
-        if (candidate < 52 * 53) aliases.set(key, alias(candidate++));
+    // Prefer unused two-character identifiers. The shorter the alias,
+    // the more common properties (including length) pay for themselves.
+    const names = [];
+    for (const prefix of "_$" + LETTERS)
+      for (const suffix of LETTERS + "0123456789_$") {
+        const id = prefix + suffix;
+        if (!used.has(id) && !["do", "in", "if", "of", "as", "is"].includes(id))
+          names.push(id);
       }
+    for (let i = 52; i < 52 * 53; i++) {
+      const id = "_" + shortKey(i);
+      if (!used.has(id)) names.push(id);
+    }
+    let candidate = 0;
+    for (const [key, n] of [...counts].sort((a, b) => b[1] - a[1])) {
+      if (kept.has(key)) continue;
+      const id = names[candidate];
+      if (id && n >= 8 && (key.length - id.length - 1) * n > key.length + 12) {
+        aliases.set(key, id);
+        candidate++;
+      } else if ((key.length - 6) * n < key.length + 5) continue;
+      keys.add(key);
       table.set(key, table.size);
+    }
+    // Reuse aliases for common string values such as type discriminants.
+    // Keep directives, property declarations and import paths untouched.
+    for (const [text, n] of literals) {
+      const id = names[candidate];
+      if (
+        !id ||
+        kept.has(text) ||
+        aliases.has(text) ||
+        n < 8 ||
+        (Math.min(text.length + 2, 6) - id.length - 1) * n <= text.length + 12
+      )
+        continue;
+      aliases.set(text, id);
+      candidate++;
+      if (!table.has(text)) table.set(text, table.size);
     }
   }
   const parts = [];
@@ -263,11 +299,13 @@ export function packStrings(
       keys.has(node.text) &&
       ts.isPropertyAccessExpression(node.parent) &&
       node.parent.name === node &&
-      !node.parent.questionDotToken &&
       script[node.getStart(file) - 1] === "."
     ) {
       parts.push(
-        script.slice(done, node.getStart(file) - 1),
+        script.slice(
+          done,
+          node.getStart(file) - (node.parent.questionDotToken ? 0 : 1),
+        ),
         `[${entry(node.text)}]`,
       );
       done = node.end;
@@ -275,7 +313,7 @@ export function packStrings(
     }
     if (
       (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
-      node.end - node.getStart(file) >= least &&
+      (node.end - node.getStart(file) >= least || aliases.has(node.text)) &&
       isValue(node) &&
       !kept.has(node.text) &&
       !PACKED.test(node.text)

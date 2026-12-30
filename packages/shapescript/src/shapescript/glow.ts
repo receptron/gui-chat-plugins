@@ -1,5 +1,7 @@
 // One point per particle. Only emitter origins need a CPU update for trails.
 // The GPU derives motion, colour and opacity from absolute time on each draw.
+import { at } from "./at";
+import { bakeParticleShadow } from "./particleShadow";
 import * as THREE from "three";
 import type { Expression } from "./types";
 import type { ParticlesDraft } from "./particles";
@@ -15,18 +17,38 @@ export interface GlowOptions {
   radius?: number;
   vortex?: number;
   attraction?: number;
+  morphShadowSamples?: number;
+  morphShadow?: [number, number, number, number];
+  bakedShadow?: [number, number, number, number];
+  curlFlow?: [number, number, number];
+  forceField?: {
+    x: number;
+    y: number;
+    z: number;
+    radius: number;
+    spatial?: boolean;
+    pull: number;
+    spin: number;
+  };
   fade?: number;
   blend?: "normal" | "additive";
   rate?: number;
   follow?: string;
   surface?: string;
   formula?: Expression[];
+  morph?: Expression[];
+  morphSurface?: { target: string; weight: Expression };
 }
 
 // Only emit fixed scalar operations and numeric literals. No script text or
 // arbitrary function names enter a shader, and the expression tree is bounded.
-export function particleFormula(values: Expression[]): string {
-  if (values.length !== 3)
+export function particleFormula(
+  values: Expression[],
+  arity: 1 | 3 | 4 = 3,
+): string {
+  if (arity === 4 && values.length !== 4)
+    throw Error("morph needs weight and three target expressions on one line");
+  if (arity === 3 && values.length !== 3)
     throw Error("motion position needs three expressions on one line");
   let budget = MAX_MOTION_NODES;
   const scalar = (e: Expression): string => {
@@ -66,7 +88,12 @@ export function particleFormula(values: Expression[]): string {
       "particle motion accepts numbers, i, time, age, pi, arithmetic and scalar math functions",
     );
   };
-  return "vec3(" + values.map(scalar).join(",") + ")";
+  if (arity === 1) {
+    if (values.length !== 1 || !values[0])
+      throw Error("morphSurface needs a weight");
+    return scalar(values[0]);
+  }
+  return "vec" + arity + "(" + values.map(scalar).join(",") + ")";
 }
 
 // Sample a named mesh or group in its opening pose, proportional to triangle
@@ -171,7 +198,6 @@ function originAt(
 // shared by neighbours. Drift is absolute time so seeking never accumulates error.
 const fieldShader = `
 uniform vec3 field;
-uniform float salt;
 vec3 lattice(vec3 p){
   p = fract(p * vec3(.1031,.1030,.0973));
   p += dot(p, p.yxz + 33.33);
@@ -186,6 +212,31 @@ vec3 turbulence(vec3 p){
     mix(mix(lattice(base+z),lattice(base+z+x),u.x),mix(lattice(base+z+y),lattice(base+z+y+x),u.x),u.y),
     u.z);
 }`;
+
+// Match equal ranks along normalized Morton curves. Keep source order intact
+// so per-particle color, index, velocity and random draws remain unchanged.
+// Two bounded sorts at construction. Neither renderer searches at seek time.
+function surfaceOrder(attr: THREE.BufferAttribute) {
+  const bounds = new THREE.Box3().setFromBufferAttribute(attr);
+  const span = bounds.getSize(new THREE.Vector3());
+  const spread = (v: number) => {
+    let n = Math.min(1023, Math.max(0, Math.floor(v * 1024)));
+    n = (n | (n << 16)) & 0x030000ff;
+    n = (n | (n << 8)) & 0x0300f00f;
+    n = (n | (n << 4)) & 0x030c30c3;
+    return (n | (n << 2)) & 0x09249249;
+  };
+  const keys = new Uint32Array(attr.count);
+  for (let i = 0; i < attr.count; i++) {
+    const x = spread((attr.getX(i) - bounds.min.x) / (span.x || 1));
+    const y = spread((attr.getY(i) - bounds.min.y) / (span.y || 1));
+    const z = spread((attr.getZ(i) - bounds.min.z) / (span.z || 1));
+    keys[i] = x | (y << 1) | (z << 2);
+  }
+  return Uint32Array.from(keys, (_, i) => i).sort(
+    (a, b) => (keys[a] as number) - (keys[b] as number),
+  );
+}
 
 export function drawGlow(
   root: THREE.Object3D,
@@ -264,11 +315,48 @@ export function drawGlow(
       offset.setXYZ(n, p.x, p.y, p.z);
     }
   }
+  const intervals = (d.morphShadowSamples ?? 4) - 1;
+  if (d.morphSurface) {
+    const sample = surfaceSampler(root, named(d.morphSurface.target), random);
+    const dest = new THREE.BufferAttribute(new Float32Array(count * 3), 3);
+    for (let i = 0; i < count; i++) {
+      sample(p);
+      dest.setXYZ(i, p.x, p.y, p.z);
+    }
+    const a = surfaceOrder(pos),
+      b = surfaceOrder(dest);
+    const target = attr("morphEnd", 3);
+    for (let i = 0; i < count; i++)
+      target.copyAt(a[i] as number, dest, b[i] as number);
+    if (d.morphShadow) {
+      // Reuse the temporary sampling buffer. Independent projections
+      // avoid per-frame sorting, GPU readback and history on seek.
+      // Spare components stay zero and have zero weight. Keep the
+      // second vertex attribute off the common four-sample path.
+      const first = attr("shadowKeys", 4);
+      const last = intervals >= 4 ? attr("shadowTail", 4) : first;
+      const white = new THREE.BufferAttribute(new Float32Array(count * 3), 3);
+      for (let k = 0; k <= intervals; k++) {
+        const gains = k < 4 ? first : last;
+        for (let j = 0; j < pos.array.length; j++)
+          dest.array[j] =
+            ((intervals - k) * at(pos.array, j) + k * at(target.array, j)) /
+            intervals;
+        white.array.fill(1);
+        bakeParticleShadow(dest, sizes, white, d.count, d.morphShadow);
+        for (let j = 0; j < count; j++)
+          gains.setComponent(j, k % 4, white.getX(j));
+      }
+    }
+  }
+  if (d.bakedShadow)
+    bakeParticleShadow(pos, sizes, tint, d.count, d.bakedShadow);
   const clock = { value: 0 },
     period = { value: 0 },
     height = { value: 1 };
   const terminal = new THREE.Vector3(...d.wind);
   terminal.y -= d.gravity / d.drag;
+  const f = d.forceField;
   const material = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -288,13 +376,26 @@ export function drawGlow(
       salt: { value: (d.seed % 4096) * 0.137 },
       vortex: { value: d.vortex ?? 0 },
       attraction: { value: d.attraction ?? 0 },
+      ...(d.curlFlow && {
+        curlFlow: { value: new THREE.Vector3(...d.curlFlow) },
+      }),
+      ...(f && {
+        fieldCentre: { value: new THREE.Vector3(f.x, f.y, f.z) },
+        fieldRates: { value: new THREE.Vector3(f.radius, f.pull, f.spin) },
+      }),
     },
     vertexShader: `
       attribute vec3 tint,push,origin;
+      ${d.morphShadow ? "attribute vec4 shadowKeys;" : ""}
+      ${d.morphShadow && intervals >= 4 ? "attribute vec4 shadowTail;" : ""}
+      ${d.morphSurface ? "attribute vec3 morphEnd;" : ""}
+      ${d.curlFlow || d.noise ? "uniform float salt;" : ""}
       ${d.noise ? fieldShader : ""}
       attribute float birth,pointDiameter;
       uniform float time,period,life,fade,drag,viewportHeight,vortex,attraction;
       uniform vec3 centre,terminal;
+      ${d.curlFlow ? "uniform vec3 curlFlow;" : ""}
+      ${f ? "uniform vec3 fieldCentre,fieldRates;" : ""}
       varying vec4 shade;
       void main(){
         float age=time-birth;
@@ -302,17 +403,63 @@ export function drawGlow(
         if(age<0.0 || age>=life){ gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;return; }
         float i=float(gl_VertexID);
         vec3 p=position+${d.formula ? particleFormula(d.formula) : "vec3(0.)"};
+        ${
+          d.morph
+            ? `vec4 targetPoint=${particleFormula(d.morph, 4)};
+        p=mix(p,targetPoint.yzw,clamp(targetPoint.x,0.,1.));`
+            : ""
+        }
+        ${
+          d.morphSurface
+            ? `float morphAmount=clamp(${particleFormula([d.morphSurface.weight], 1)},0.,1.);
+        p=mix(p,morphEnd,morphAmount);`
+            : ""
+        }
         p+=terminal*age+(push-terminal)*((1.-exp(-drag*age))/drag);
+        ${
+          d.curlFlow
+            ? `
+        // Arnold-Beltrami-Childress field. Each component is independent
+        // of its own axis. Ramp from zero displacement at birth.
+        vec3 coord=(p+origin)*curlFlow.y+vec3(salt,time*curlFlow.z,0.);
+        p+=(sin(coord.zxy)+cos(coord.yzx))*(.5*curlFlow.x*age/(1.+age));
+        `
+            : ""
+        }
         ${d.noise ? "p+=field.x*turbulence((p+origin)*field.y+vec3(salt,time*field.z,0.));" : ""}
         float angle=vortex*age;
         p.xz=mat2(cos(angle),sin(angle),-sin(angle),cos(angle))*p.xz;
         p*=exp(clamp(-attraction*age,-20.,20.));
-        vec4 eye=modelViewMatrix*vec4(centre+origin+p,1.);
+        vec3 world=centre+origin+p;
+        ${
+          f
+            ? `
+          vec3 delta=world-fieldCentre;
+          float w=max(0.,1.-dot(delta,delta)/(fieldRates.x*fieldRates.x));
+          float a=fieldRates.z*age*w*w;
+          float q=fieldRates.y*age;
+          float gain=1.-w*w*q/(1.+abs(q));
+          ${f.spatial ? "world.y+=(gain-1.)*delta.y;" : ""}
+          world.xz+=gain*(mat2(cos(a),sin(a),-sin(a),cos(a))*delta.xz)-delta.xz;
+        `
+            : ""
+        }
+        vec4 eye=modelViewMatrix*vec4(world,1.);
         gl_Position=projectionMatrix*eye;
         float size=pointDiameter*viewportHeight*projectionMatrix[1][1]*0.5/max(gl_Position.w,0.00001);
         gl_PointSize=clamp(size,1.,128.);
         float alpha=fade>0.?min(1.,(life-age)/(fade*life)):1.;
         shade=vec4(tint,alpha*min(1.,size));
+        ${
+          d.morphShadow
+            ? `
+        float keyIndex=${intervals}.*morphAmount;
+        vec4 weights=max(vec4(0.),1.-abs(vec4(0.,1.,2.,3.)-keyIndex));
+        float visibility=dot(shadowKeys,weights);
+        ${intervals >= 4 ? "visibility+=dot(shadowTail,max(vec4(0.),1.-abs(vec4(4.,5.,6.,7.)-keyIndex)));" : ""}
+        shade.rgb*=visibility;`
+            : ""
+        }
       }`,
     fragmentShader: `
       varying vec4 shade;

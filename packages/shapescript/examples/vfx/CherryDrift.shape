@@ -1,0 +1,146 @@
+// Windborne petals. Each burst fills a tall box and drifts to the right.
+export define CherryDrift particles confetti {
+ count 440
+ life 8
+ seed 173
+ burst 0
+ position -1.7 4.55 0
+ area 12 6.8 7
+ velocity .22 -.26 .04
+ speed .21
+ gravity 1.65
+ drag 2.3
+ wind .69 0 -.08
+ spin .47
+ scale .078
+ floor 0
+ color 1 .21 .4
+ color 1 .45 .57
+ color 1 .74 .78
+}
+particles CherryDrift {}
+camera {
+ position 0 1.72 8.2
+ target 0 2.09 -3
+ fov .207
+}
+postprocess {
+ tone aces
+ exposure .95
+ bloom .3
+ threshold 1
+ radius .4
+ samples 4
+ vignette .18
+}
+sky {
+ sun -.058 .092 -.99
+ horizon 1 .43 .33
+ mid .41 .25 .48
+ midHeight .21
+ zenith .07 .19 .47
+}
+light { color 1 .84 .95 1.13 }
+light {
+ orientation 0 -.66 .17
+ color 1 .51 .34 1.5
+}
+water {
+ size 112 92
+ position 0 0 -30
+ color .048 .085 .17
+ amplitude .038
+ speed .3
+ duration 8
+}
+detail 14
+for j in 0 to 2 {
+ for i in 0 to 15 {
+  sphere {
+   position i*5-36 -4 -45+j*11
+   size 17 10+sin(i*1.6+j)*3+j*.12 11
+   color .14-.047*j .086-.03*j .17-.042*j
+  }
+ }
+}
+group {
+ position 1.5 0 -5
+ orientation 0 .055 0
+ color .54 .038 .015
+ for s in (-1 1) {
+  cylinder {
+   position 1.6*s 1.99 0
+   size .32 4.55 .32
+  }
+  cylinder {
+   position 1.6*s .31 0
+   size .39 .84 .39
+   color .03 .01 .024
+  }
+  cylinder {
+   position 1.6*s 4 0
+   size .46 .15 .46
+   color .03 .01 .024
+  }
+ }
+ cube {
+  position 0 3.39 0
+  size 4.97 .2 .18
+ }
+ cube {
+  position 0 3.76 0
+  size .35 .64 .2
+ }
+ cube {
+  position 0 4.14 0
+  size 5.64 .18 .44
+ }
+ cube {
+  position 0 4.32 0
+  size 5.77 .21 .59
+  color .021 .009 .022
+ }
+ for s in (-1 1) {
+  cube {
+   position s*3.18 4.41 0
+   size .78 .21 .59
+   orientation 0-s*.088 0 0
+   color .021 .009 .022
+  }
+ }
+}
+detail 6
+for side in (-1 1) {
+ for j in 0 to 3 {
+  define y 2.75+j*.43
+  define x side*(5.18-j*.74)-.34
+  tube {
+   color .041 .013 .024
+   sides 6
+   point 5.3*side 1 1 radius .19
+   point 4.98*side 2.38 1 radius .11
+   point x y 1 radius .028
+  }
+  for i in 0 to 78 {
+   group {
+    position x+2.96*(rnd-.5) y+1.2*(rnd-.5) .1+rnd*1.92
+    size .54+rnd*.63
+    orientation rnd rnd*.52 rnd*.38
+    color 1 .17+.42*rnd .39+.37*rnd
+    for k in 0 to 4 {
+     group {
+      orientation k*.4 0 0
+      sphere {
+       position 0 .077 0
+       size .123 .164 .04
+      }
+     }
+    }
+    sphere {
+     color 1 .53 .04
+     size .062
+    }
+   }
+  }
+ }
+}

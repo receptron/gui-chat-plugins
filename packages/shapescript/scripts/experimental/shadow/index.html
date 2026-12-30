@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="ja">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>光の潮汐 · Mulmo3D</title>
+  <style>
+    body {
+      background: #050915;
+      color: #ebefff;
+      font: 16px system-ui;
+      display: grid;
+      place-items: center;
+      min-height: 100vh;
+      margin: 0;
+    }
+    main {
+      width: min(1080px, 94vw);
+      padding: 30px 0;
+    }
+    small {
+      color: #77dfd4;
+      letter-spacing: 0.18em;
+    }
+    h1 {
+      margin: 8px 0;
+      font-weight: 500;
+    }
+    canvas {
+      width: 100%;
+      border-radius: 18px;
+      background: #060917;
+    }
+    nav {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      margin: 14px 0;
+    }
+    button {
+      border: 1px solid #546481;
+      font: inherit;
+      background: #17223b;
+      color: white;
+      border-radius: 30px;
+      padding: 10px 20px;
+      cursor: pointer;
+    }
+    button[aria-pressed="true"] {
+      background: #7af3d7;
+      color: #08152d;
+    }
+    input {
+      flex: 1;
+      min-width: 110px;
+      accent-color: #7af3d7;
+    }
+    p,
+    output {
+      font-size: 14px;
+      color: #b5c6d9;
+      font-variant-numeric: tabular-nums;
+    }
+  </style>
+  <main>
+    <small>MULMO3D　 /　 WEBGPU STUDY　 ·　 100,000 POINTS</small>
+    <h1>光の潮汐</h1>
+    <p>
+      金色の粒が通り過ぎるとき、奥の青い粒に落ちる影を追ってください。一時停止して影を切り替えると、同じ瞬間を比較できます。
+    </p>
+    <canvas width="1280" height="720"></canvas>
+    <nav>
+      <button id="shadow" aria-pressed="true">影　オン</button
+      ><button id="play">一時停止</button>
+      <input
+        aria-label="時刻"
+        type="range"
+        min="0"
+        max="8"
+        step=".01"
+        value="0"
+      />
+      <output>0.00 s</output>
+    </nav>
+    <nav>
+      <label for="angle">光源の角度</label>
+      <input id="angle" type="range" min="-180" max="180" value="0" />
+      <output id="degrees">0°</output>
+      <button id="reset">正面に戻す</button>
+    </nav>
+    <p id="status">WebGPU を準備中…</p>
+  </main>
+  <script type="module">
+    import { study } from "./study.mjs";
+    import { projection } from "./projection.mjs";
+    const status = document.querySelector("#status");
+    async function start() {
+      const adapter = await navigator.gpu?.requestAdapter();
+      if (!adapter) throw Error("WebGPU対応のChromeで開いてください。");
+      const device = await adapter.requestDevice();
+      device.lost.then(() => {
+        status.textContent =
+          "WebGPUとの接続が切れました。再読み込みしてください。";
+      });
+      device.pushErrorScope("validation");
+      const canvas = document.querySelector("canvas");
+      const context = canvas.getContext("webgpu");
+      const format = navigator.gpu.getPreferredCanvasFormat();
+      context.configure({ device, format, alphaMode: "opaque" });
+      const count = 100000;
+      const flow = study(device, count);
+      const shadow = projection(device, flow.points);
+      const show = device.createBuffer({
+        size: 16,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      const module = device.createShaderModule({
+        code: `
+ @group(0) @binding(0) var<storage,read> points:array<vec4f>;
+ @group(0) @binding(1) var<storage,read> gain:array<f32>;
+ @group(0) @binding(2) var<uniform> mode:vec4f;
+ struct V{@builtin(position) position:vec4f,@location(0) uv:vec2f,@location(1) rgb:vec3f}
+ @vertex fn vertex(@builtin(vertex_index) v:u32,@builtin(instance_index) i:u32)->V{
+   let corner=vec2f(f32(v&1u),f32(v>>1u))*2.-1.;
+   let orb=i<arrayLength(&points)/5u;
+   let p=points[i];
+   let size=select(.011,.014,orb);
+   let xy=vec2f(.84*p.x+.39*p.z,.93*p.y+.16*p.z)+corner*size;
+   let pos=vec4f(xy*vec2f(.44,.78222),0.,1.);
+   let blue=mix(vec3f(.012,.052,.29),vec3f(.012,.71,.83),smoothstep(-.99,-.48,p.z));
+   let gold=mix(vec3f(.93,.073,.012),vec3f(.91,.72,.18),smoothstep(.3,1.36,p.z));
+   let alpha=mix(1.,.05+.95*gain[i],mode.x);
+   return V(pos,corner,select(blue,gold,orb)*alpha);
+ }
+ @fragment fn fragment(in:V)->@location(0) vec4f{
+   let r=dot(in.uv,in.uv);
+   return vec4f(in.rgb*(exp(-8.*r)+.11*exp(-3.*r)),1.);
+ }`,
+      });
+      const add = { srcFactor: "one", dstFactor: "one" };
+      const pipeline = device.createRenderPipeline({
+        layout: "auto",
+        vertex: { module, entryPoint: "vertex" },
+        fragment: {
+          module,
+          entryPoint: "fragment",
+          targets: [{ format, blend: { color: add, alpha: add } }],
+        },
+        primitive: { topology: "triangle-strip" },
+      });
+      const group = device.createBindGroup({
+        layout: pipeline.getBindGroupLayout(0),
+        entries: [flow.points, shadow.gain, show].map((buffer, binding) => ({
+          binding,
+          resource: { buffer },
+        })),
+      });
+      const error = await device.popErrorScope();
+      if (error) throw Error(error.message);
+      const slider = document.querySelector("input"),
+        out = document.querySelector("output"),
+        switcher = document.querySelector("#shadow"),
+        play = document.querySelector("#play");
+      let enabled = true,
+        t = 0,
+        playing = true,
+        origin = performance.now();
+      function paint() {
+        const cmd = device.createCommandEncoder();
+        flow.encode(cmd, t);
+        if (enabled) shadow.encode(cmd);
+        device.queue.writeBuffer(
+          show,
+          0,
+          new Float32Array([Number(enabled), 0, 0, 0]),
+        );
+        const pass = cmd.beginRenderPass({
+          colorAttachments: [
+            {
+              view: context.getCurrentTexture().createView(),
+              loadOp: "clear",
+              storeOp: "store",
+              clearValue: [0.012, 0.021, 0.062, 1],
+            },
+          ],
+        });
+        pass.setPipeline(pipeline);
+        pass.setBindGroup(0, group);
+        pass.draw(4, count);
+        pass.end();
+        device.queue.submit([cmd.finish()]);
+        slider.value = t;
+        out.textContent = t.toFixed(2) + " s";
+      }
+      function tick() {
+        if (playing) {
+          t = ((performance.now() - origin) / 1000) % 8;
+          paint();
+        }
+        requestAnimationFrame(tick);
+      }
+      function toggle(on) {
+        playing = on;
+        play.textContent = on ? "一時停止" : "再生";
+        origin = performance.now() - 1000 * t;
+      }
+      play.onclick = () => toggle(!playing);
+      switcher.onclick = () => {
+        enabled = !enabled;
+        switcher.setAttribute("aria-pressed", enabled);
+        switcher.textContent = enabled ? "影　オン" : "影　オフ";
+        paint();
+      };
+      slider.oninput = () => {
+        t = +slider.value;
+        toggle(false);
+        paint();
+      };
+      const angle = document.querySelector("#angle");
+      angle.oninput = () => {
+        const rad = (+angle.value * Math.PI) / 180;
+        shadow.setLight([Math.sin(rad), 0, Math.cos(rad)]);
+        document.querySelector("#degrees").textContent = angle.value + "°";
+        paint();
+      };
+      document.querySelector("#reset").onclick = () => {
+        angle.value = 0;
+        angle.oninput();
+      };
+      status.textContent =
+        "光源方向の奥行きを64層に分けて影を計算しています。8秒で一周します。";
+      tick();
+    }
+    start().catch((e) => {
+      status.textContent = e.message;
+    });
+  </script>
+</html>

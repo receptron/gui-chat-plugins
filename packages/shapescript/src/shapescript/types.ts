@@ -252,9 +252,12 @@ export type SceneNode =
   | PhysicsBodyNode
   | SwarmNode
   | JingleNode
+  | { type: "sound"; line: number; name: string; fields: SceneField[] }
   | FormationNode
   | {
       type: "nature";
+      effectInstance?: ParticlesLine[];
+      effectPhase?: EffectWindow;
       kind: import("./nature").NatureKind | "volume";
       surface?: SceneNode[];
       boundary?: Expression[];
@@ -294,6 +297,8 @@ export type SceneNode =
   | CustomShapeNode;
 
 export interface ShapeNode {
+  effectInstance?: ParticlesLine[];
+  effectPhase?: EffectWindow;
   type: "shape";
   primitive: ShapePrimitive;
   properties: ShapeProperties;
@@ -565,9 +570,10 @@ export interface TransformNode {
   values: Vector3;
 }
 
-export type RuleKind = "scatter" | "motion" | "behavior";
+export type RuleKind = "scatter" | "motion" | "behavior" | "sound";
 export interface DefineNode {
   rule?: RuleKind;
+  sound?: import("./soundPart").SoundScore;
   part?: "export" | "import";
   /** `define Frost shader { … }` (a part's may say `material`) or `define
    *  Borealis aurora { … }`: a value that reads nothing outside its braces.
@@ -575,6 +581,7 @@ export interface DefineNode {
   shader?:
     | "material"
     | "aurora"
+    | "effect"
     | "particles"
     | "water"
     | "surface"
@@ -587,6 +594,9 @@ export interface DefineNode {
    *  each `particles Spray { … }` that names it. It draws nothing itself. */
   kind?: string;
   lines?: ParticlesLine[];
+  emitters?: ParticlesNode[];
+  fixtures?: Extract<SceneNode, { type: "shape" | "light" | "nature" }>[];
+  effectCost?: number;
   /** `export define Tower generator { option … }`: a block like any other,
    *  said to be made from its options (its named inputs, at least one). It is
    *  called as a block is, and is imported as one (`part define Tower { … }`). */
@@ -696,6 +706,8 @@ export interface CameraNode {
  *  fields named `shadow.`, `shadow.center`, `shadow.radius`, `shadow.size`. */
 export interface LightNode {
   type: "light";
+  effectInstance?: ParticlesLine[];
+  effectPhase?: EffectWindow;
   line?: number;
   fields: SceneField[];
   unread?: string;
@@ -775,6 +787,9 @@ export interface DialogueLineNode {
 /** `particles confetti { … }` or `particles stars { … }`: bursts on the
  *  model's timeline, drawn beside it. It makes no geometry. */
 export interface ParticlesNode {
+  /** Shared by the emitters of one compound invocation. */
+  instance?: ParticlesLine[];
+  effectPhase?: EffectWindow;
   type: "particles";
   line?: number;
   kind: string;
@@ -1903,7 +1918,13 @@ export type CloudForm =
   | "stratocumulus"
   | "supercell"
   | "sea";
+/** Scene seconds, start inclusive and end exclusive. */
+export interface EffectWindow {
+  start: number;
+  end: number;
+}
 export interface VolumeSpec {
+  window?: EffectWindow;
   type: CloudForm | "fog" | "smoke" | "steam";
   quality: "low" | "medium" | "high" | "cinematic";
   position: Vector3;

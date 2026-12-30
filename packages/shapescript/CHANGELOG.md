@@ -1,5 +1,81 @@
 # Changelog
 
+## 8.106.0
+
+Create short synthesized sound effects in ShapeScript or find and import a published sound part. Schedule them by time or trigger them on physics impacts. View, WAV and movie output use the same local mix.
+
+## 8.105.0
+
+Bake a wind-driven plume locally with `fluid-bake`. Reuse its density with different colours and particle sizes via the [Jade workflow](scripts/experimental/fluid/EmberCells.md). Configure `morphShadow` with two to eight samples, default four.
+
+## 8.104.0
+
+Place compound effects at a recorded collision with `onImpact`, char and remove cloth along a tear with `burn`, and interpolate directional particle shading with `morphShadow`. The local Ember Cells converter now exports 3D fluid motion to vertex caches.
+
+## 8.103.0
+
+Add opt-in underwater planar reflections and convex outlines with a configurable impact point in the local fracture baker. Include standalone WebGPU experiments for a 3D plume and moving particle shadows.
+
+## 8.102.0
+
+Add timed phases to compound effects, particle transitions between two mesh
+surfaces, and depth-based underwater fog. A local experimental baker splits
+a slab into convex shards for reversible playback. See [examples](examples/vfx/README.md).
+
+## 8.101.0
+
+Add a painterly post effect, seeded cloth tears and an experimental local
+debris baker with reverse playback. See the [examples](examples/vfx/README.md)
+and the public AshSilk material.
+
+## 8.100.0
+
+Add directional wave trains with `breakers` and underwater transmission
+with `underwater 1`. See [four examples](examples/vfx/README.md) including
+the published aurora and wind ribbon parts.
+
+## 8.99.0
+
+Replay animated vertex color with position in v2 vertex caches. Bring
+[locally simulated dye](scripts/experimental/fluid/README.md) into a lit
+scene. Add a benchmark adapter check and two public material examples.
+
+## 8.98.0
+
+Bake directional self-shadowing into glow bursts. Reuse WebGPU particle
+compute results for repeated views and skip hidden emitters. Include
+two particle comparisons and two public [material studies](examples/vfx/README.md).
+
+## 8.97.0
+
+Morph glow particles and trails between two arrangements. Apply a seeded
+curl field on WebGL and both WebGPU paths. Try OrbitMorph and CurlStream
+with the new [material studies](examples/vfx/README.md).
+
+## 8.96.0
+
+Place effects at recorded contacts with impactPosition. Add forceField3D for
+vertical and horizontal attraction. Compare both fields in PointVortex and
+try two new public [material presets](examples/vfx/README.md).
+
+## 8.95.0
+
+Time a compound effect with start and duration, including the result of
+impactTime. See [ImpactBloom](examples/vfx/ImpactBloom.shape). Add three
+public presets and a standalone [WebGPU flow experiment](scripts/experimental/fluid/README.md).
+
+## 8.94.0
+
+Place simple geometry, finite-range point lights and volumes alongside
+particle emitters in a reusable effect. See [EmberBeacon](examples/vfx/EmberBeacon.shape).
+Add lightning, campfire and splash studies to the [gallery](examples/vfx/README.md).
+
+## 8.93.0
+
+Group particle emitters in reusable [effect parts](examples/vfx/README.md).
+Place and delay each instance independently. Add a localized forceField
+to solid and luminous particles on WebGL and WebGPU.
+
 ## 8.92.0
 
 Add per-instance [motion delays](docs/rules.md), WebGPU CLI benchmark

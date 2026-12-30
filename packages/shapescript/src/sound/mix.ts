@@ -1,5 +1,5 @@
 // One sound for a model: its music (a rendered `jingle`) lowered while a line
-// is said, and its lines' own recorded sound (`audio`) laid in at their
+// is said, with timed effects and recorded lines laid in at their own
 // times. A pure function of what it is handed, with no Web Audio in it: the
 // viewers play what it makes as the one buffer their clock is (./index), and
 // Node renders it the same way into a WAV file, beside the frames of a movie
@@ -22,6 +22,7 @@ import {
   type ScriptDialogue,
 } from "../shapescript/dialogue";
 import { placeAt, volumeAt } from "../shapescript/spatial";
+import type { SoundEvent } from "../shapescript/soundEvent";
 import type { JingleScore } from "../shapescript/jingle";
 
 /** Sound as channels of samples (-1 to 1): left and right. */
@@ -43,18 +44,49 @@ export interface MixInput {
   duration: number;
   /** The rendered music, where the model has some. */
   music?: MixedSound;
+  /** Timed effects, rendered before resampling into the mix. */
+  effects?: readonly RenderedEffect[];
   /** The model's lines (`sceneInfoOf(model).dialogue`). */
   dialogue?: ScriptDialogue;
 }
 
-/** Whether a model has any sound to play: music, or a line that is heard (a
- *  recorded one, or one the device says). */
+interface RenderedEffect {
+  event: SoundEvent;
+  sound: MixedSound;
+}
+
+/** Reuse a synthesized effect at any number of times, gains and pitches.
+ *  No sample loader: these standalone scores play from synthesis alone. */
+export async function renderEffects(
+  events: readonly SoundEvent[],
+): Promise<RenderedEffect[]> {
+  if (!events.length) return [];
+  const { parseScore, render } = await import("./synth");
+  const rendered = new Map<string, MixedSound>();
+  const effects: RenderedEffect[] = [];
+  for (const event of events) {
+    const { score, seed } = event;
+    const key = JSON.stringify([score, seed]);
+    let sound = rendered.get(key);
+    if (!sound) {
+      const { audio, sampleRate } = await render(parseScore(score), { seed });
+      sound = { audio: audio as MixedSound["audio"], sampleRate };
+      rendered.set(key, sound);
+    }
+    effects.push({ event, sound });
+  }
+  return effects;
+}
+
+/** Whether a model has music, timed effects, or a line that is heard. */
 export function hasModelSound(
   score: JingleScore | undefined,
   dialogue: ScriptDialogue | undefined,
+  sounds?: readonly SoundEvent[],
 ): boolean {
   return (
     score !== undefined ||
+    !!sounds?.length ||
     (dialogue?.lines.some((line) => line.voice !== "captions") ?? false)
   );
 }
@@ -90,6 +122,7 @@ export function duckLevel(
 export function mixModelAudio({
   duration,
   music,
+  effects,
   dialogue,
 }: MixInput): MixedSound {
   const sampleRate = music?.sampleRate ?? MIX_RATE;
@@ -109,6 +142,27 @@ export function mixModelAudio({
       if (i % 64 === 0) gain = level(i / sampleRate);
       left[i] = (ml[i] as number) * gain;
       right[i] = ((mr[i] ?? ml[i]) as number) * gain;
+    }
+  }
+  // Effects keep their stereo image and level under speech. Pitch changes
+  // playback speed, so a double-speed sound takes half as long.
+  for (const { event, sound } of effects ?? []) {
+    const first = Math.round(event.time * sampleRate);
+    const last = Math.min(length, Math.round(duration * sampleRate));
+    const step = (sound.sampleRate * event.pitch) / sampleRate;
+    for (const [channel, output] of [
+      [sound.audio[0], left],
+      [sound.audio[1], right],
+    ] as const) {
+      for (let i = Math.max(0, first); i < last; i++) {
+        const at = (i - first) * step;
+        const k = Math.floor(at);
+        if (k >= channel.length) break;
+        const a = channel[k] as number;
+        const b = channel[k + 1] ?? 0;
+        output[i] =
+          (output[i] as number) + (a + (b - a) * (at - k)) * event.gain;
+      }
     }
   }
   for (const line of dialogue?.lines ?? []) {
@@ -164,19 +218,23 @@ export function mixModelAudio({
   return { audio: [left, right], sampleRate };
 }
 
-/** A model's sound, rendered where this runs (a page, or Node): its music
- *  by JingleScript's synthesizer (`render`, loaded on first use) and its
- *  recorded lines, mixed. Null for a model with neither. The device's own
+/** A model's sound in a page or Node. Mix music and timed effects made
+ *  by JingleScript's synthesizer (loaded on first use) with the model's
+ *  recorded lines. Null if none are present. The device's own
  *  voice is not in it (only a page has one). */
 export async function renderModelAudio(
-  info: { jingle?: JingleScore; dialogue?: ScriptDialogue },
+  info: {
+    jingle?: JingleScore;
+    dialogue?: ScriptDialogue;
+    sounds?: readonly SoundEvent[];
+  },
   duration: number,
   render?: (score: JingleScore) => Promise<MixedSound>,
 ): Promise<MixedSound | null> {
   const recorded =
     info.dialogue?.lines.some((line) => lineAudioOf(line) !== undefined) ??
     false;
-  if (!info.jingle && !recorded) return null;
+  if (!info.jingle && !recorded && !info.sounds?.length) return null;
   let music: MixedSound | undefined;
   if (info.jingle) {
     if (render) music = await render(info.jingle);
@@ -191,6 +249,7 @@ export async function renderModelAudio(
   }
   return mixModelAudio({
     duration,
+    effects: await renderEffects(info.sounds ?? []),
     ...(music ? { music } : {}),
     ...(info.dialogue ? { dialogue: info.dialogue } : {}),
   });

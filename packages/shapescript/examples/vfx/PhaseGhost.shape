@@ -1,0 +1,43 @@
+// Front view along Z. params: lines per unit, glitch strength, cycle seconds, emission.
+export define PhaseGhost material {
+ color .008 .72 1
+ coverageMode blend
+ params 24 .82 4 1.47
+ glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+  float t = 6.2831853*time/max(.01,params.z);
+  float band = floor(p.y*9.0);
+  float error = smoothstep(.56,.97,sin(band*44.21+sin(band*12.4)+3.0*t))*params.y;
+  float q = p.x+.5*error*sin(13.0*t+band);
+  float arc = .5+.5*cos(4.3*q+2.2*p.y+sin(3.0*p.z+t)+t);
+  float scan = smoothstep(-.45,.82,cos(6.2831853*p.y*params.x+4.0*t));
+  float flash = exp(-10.0*abs(sin(1.8*p.y-t+error)));
+  float rim = pow(max(.0,1.0-abs(n.z)),2.3);
+  float skip = smoothstep(-.4,.7,sin(8.0*q+band*23.0));
+  vec3 split = mix(base,vec3(1.0,.023,.36),smoothstep(.25,.84,error+.53*arc));
+  vec3 ray = split*(.13+.68*arc+1.57*rim+1.1*flash)+vec3(.52,.79,1.0)*flash;
+  float cover = (.32+.63*scan)*(1.0-.93*error*skip);
+  return Surface(vec3(.0),.0,params.w*ray,.46,.0,cover);
+ }"
+}
+background .002 .004 .018
+camera {
+ position 0 .5 6
+ target 0 0 0
+ fov .18
+}
+postprocess {
+ tone aces
+ bloom .55
+ threshold .66
+ radius .49
+ samples 4
+}
+animate {
+ key 0 position 0 0 0
+ key 4 position 0 0 0
+ sphere {
+  detail 96
+  size 2.85
+  material PhaseGhost
+ }
+}

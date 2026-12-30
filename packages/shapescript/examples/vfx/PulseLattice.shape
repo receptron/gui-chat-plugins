@@ -1,0 +1,42 @@
+// Local 3D scanning grid. params: pitch, line width fraction, cycle seconds, emission.
+export define PulseLattice material {
+ color .002 .39 .88
+ params .22 .034 4 1.48
+ glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+  vec3 q = p/max(.001,params.x);
+  vec3 e = abs(fract(q+.5)-.5);
+  vec3 line = (1.0-smoothstep(vec3(0.0),vec3(max(.001,params.y)),e))*(1.0-n*n);
+  float wire = line.x+line.y+line.z;
+  float node = line.x*line.y+line.y*line.z+line.z*line.x;
+  float phase = fract(q.y*.057-time/max(.001,params.z)+.5);
+  float edge = abs(phase-.5);
+  float wave = exp(-edge*13.0);
+  float bar = 1.0-smoothstep(.0,.014,edge);
+  float rim = pow(1.0-abs(n.z),3.0);
+  vec3 fire = base*(wire*(.31+wave*2.5)+wave*.39+rim*.39+node*1.7);
+  vec3 dye = fire+vec3(.83,1.0,.95)*bar+vec3(.84,.11,.27)*rim*wire;
+  return Surface(vec3(.004,.009,.028),0.0,dye*params.w,.34,.41,1.0);
+ }"
+}
+background .002 .004 .018
+camera {
+ position 0 .5 6
+ target 0 0 0
+ fov .18
+}
+postprocess {
+ tone aces
+ bloom .55
+ threshold .66
+ radius .49
+ samples 4
+}
+animate {
+ key 0 position 0 0 0
+ key 4 position 0 0 0
+ sphere {
+  detail 96
+  size 2.85
+  material PulseLattice
+ }
+}
