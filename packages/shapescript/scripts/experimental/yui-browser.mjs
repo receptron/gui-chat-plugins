@@ -1,3 +1,4 @@
+import { still } from "./yui-still.mjs";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { loadGlb } from "../../src/shapescript/glb.ts";
 import * as T from "three";
@@ -10,11 +11,11 @@ async function start() {
   const scene = new T.Scene(),
     head = new T.Group(),
     camera = new T.OrthographicCamera(-160, 160, 160, -160, 1, 8000);
-  scene.background = new T.Color(0xe4d3c6);
-  scene.add(head, new T.HemisphereLight(0xfff8f3, 0xffd8cf, 1.48));
+  scene.background = new T.Color(0xbba799);
+  scene.add(head, new T.HemisphereLight(0xfff8f3, 0xffd8cf, 1.34));
   for (const [x, y, z, c, i] of [
-    [3, 5, 5, 0xfff0df, 2.05],
-    [-3, 3, -4, 0xffe5ca, 3.5],
+    [4, 3, 6, 0xfff0df, 1.88],
+    [-3, 3, -4, 0xffe5ca, 2.15],
     [-4, 1, 3, 0xe0eeff, 0.67],
   ]) {
     const l = new T.DirectionalLight(c, i);
@@ -36,6 +37,17 @@ async function start() {
   $("status").textContent = renderer.backend?.isWebGPUBackend
     ? "WebGPU"
     : "WebGL";
+  const query = new URLSearchParams(location.search);
+  if (query.has("still")) {
+    pose({ smile: 0.08, gaze: 0.06 });
+    return still(
+      renderer,
+      scene,
+      camera,
+      Number(query.get("still")) || 0,
+      Math.min(96, Math.max(1, Number(query.get("samples")) || 48)),
+    );
+  }
   const main = document.querySelector("main"),
     yaw = $("yaw");
   main.append(renderer.domElement);

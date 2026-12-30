@@ -1,5 +1,7 @@
 # Seeing the work: review and craft
 
+See also [the character plan](PEOPLE-PLAN.md).
+
 An assistant improves a scene only as far as it can see it. 8.24.0 gives it a whole scene in one picture and numbers for a change. The stages after it widen what can be drawn and make the review independent of the author. Each stage ships alone and has a check that passes or fails.
 
 Out of scope throughout: an editor, and rendering on a server. Frames are drawn on the author's machine by the CLI, or in the user's View. No stage makes an MP4 or publishes by itself.

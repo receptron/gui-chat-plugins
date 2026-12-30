@@ -51,3 +51,7 @@ The CLI accepts one explicitly supplied local static GLB up to 12 MB with a matc
 ## Motion study to follow
 
 [Booca football export](https://github.com/marcohildebrandmh-ops/booca-all-sports/tree/main/export) pairs a 22-joint skeleton with phase markers, contact times and ball trajectories. Keep animation import separate from static GLB validation. Test a local retarget to a rigged humanoid using bind pose offsets and scale. Compare contact distance, foot sliding and landing height across two camera angles and on direct seek. Retain original keys and store corrections separately. Check attribution and third-party notices before distributing any adapted clips. No Booca assets are included.
+
+## Still portrait review
+
+See [the character plan](../PEOPLE-PLAN.md). Append `?still=0&samples=96` to the built Yui.html URL for a frontal portrait at 960 × 1056. Use 32 or 90 degrees for the three-quarter or side view. The static renderer integrates a disk of light directions and subpixel camera offsets in linear light. It uses the live geometry and runs entirely locally. Wait for `document.body.dataset.ready` before capturing the canvas. The standard interactive view uses simpler lighting.
