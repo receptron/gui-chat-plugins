@@ -4,7 +4,7 @@ import * as T from "three";
 export function addBody(group) {
   const cloth = (color, roughness = 0.85) =>
     new T.MeshStandardMaterial({ color, roughness, side: T.DoubleSide });
-  const skin = cloth(0xe4ab85, 0.72);
+  const skin = cloth(0xe6b18e, 0.72);
   const knit = cloth(0x305158);
   const trim = cloth(0x305056);
   const tee = cloth(0xf0deca);
@@ -243,9 +243,9 @@ export function addBody(group) {
     neck,
     [
       [-53, 1, 34, 38, 0],
-      [-93, 4, 38, 42, -4],
-      [-123, 4, 38, 44, -9],
-      [-147, 3, 48, 47, -12],
+      [-93, 3, 35, 39, -6],
+      [-123, 3, 35, 41, -11],
+      [-147, 3, 45, 45, -13],
       [-170, 0, 70, 50, -16],
       [-189, 0, 86, 52, -17],
     ],

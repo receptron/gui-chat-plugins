@@ -103,15 +103,26 @@ try {
       console.log(name, rows.join(" "));
       offsets.push(...rows);
     }
-    function rgbDifference(x0, x1, y0, y1) {
+    function rgbDifference(x0, x1, y0, y1, signed = false) {
       let error = 0;
       for (let y = y0; y < y1; y++)
         for (let x = x0; x < x1; x++)
           for (let ch = 0; ch < 3; ch++) {
             const i = 4 * (y * 290 + x) + ch;
-            error += Math.abs(reference[i] - render[i]);
+            const delta = render[i] - reference[i];
+            error += signed ? delta : Math.abs(delta);
           }
       return error / ((x1 - x0) * (y1 - y0) * 3);
+    }
+    // Mean signed RGB differences in registered image patches. Positive is
+    // brighter than the reference. A whole-eye mean can hide opposite errors.
+    function eyeBias(x) {
+      return {
+        aboveLid: rgbDifference(x, x + 35, 112, 119, true),
+        upperLid: rgbDifference(x, x + 35, 119, 124, true),
+        center: rgbDifference(x + 10, x + 25, 124, 133, true),
+        belowLid: rgbDifference(x, x + 35, 133, 139, true),
+      };
     }
     console.log(files[index + 1], {
       sameRow: offsets.filter((v) => v === 0).length,
@@ -120,6 +131,9 @@ try {
       // Left/right refer to the image, not anatomical sides.
       leftEye: rgbDifference(98, 133, 112, 139),
       rightEye: rgbDifference(161, 196, 112, 139),
+      lips: rgbDifference(119, 175, 178, 202),
+      leftEyeBias: eyeBias(98),
+      rightEyeBias: eyeBias(161),
     });
   }
 } finally {
