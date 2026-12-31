@@ -1429,10 +1429,14 @@ export function addHair(head) {
         7,
       );
       const val = Math.max(
-        45,
+        23,
         Math.min(
           255,
-          123 + 36 * n + 3 * sin(a * 37) + 14 * sin(a * 9 + b) + glint * 32,
+          104 +
+            67 * n +
+            18 * sin(a * 37) +
+            65 * sin(a * 6 + sin(b)) +
+            glint * 72,
         ),
       );
       const encoded = Math.round(
@@ -2488,49 +2492,6 @@ export function addHair(head) {
     c[i + 2] *= shade;
   }
 
-  // Sweep overlapping ridges from the part around the occipital curve.
-  for (const side of [-1, 1]) {
-    for (let l = 0; l < 4; l++) {
-      const q = l / 3;
-      const path = new T.CatmullRomCurve3([
-        new V(side * (31 - 25 * q), 87 + 9 * q, 50 - 42 * q),
-        new V(side * (73 - 41 * q), 63 + 22 * q, 29 - 47 * q),
-        new V(side * (91 - 34 * q), 30 + 30 * q, -8 - 56 * q),
-        new V(side * (100 - 42 * q), 4 + 27 * q, -41 - 49 * q),
-        new V(side * (95 - 51 * q), -19 + 22 * q, -67 - 39 * q),
-        new V(side * (87 - 53 * q), -37 + 18 * q, -85 - 19 * q),
-        new V(side * (80 - 42 * q), -52 + 11 * q, -91 - 14 * q),
-        new V(side * (72 - 34 * q), -54 - 6 * q, -101 + 14 * q),
-      ]);
-      grid(
-        17,
-        6,
-        (t) => {
-          const at = path.getPointAt(t);
-          const span = new V(side * 0.75, 0.1, -0.65)
-            .cross(path.getTangentAt(t))
-            .normalize();
-          const axis = path.getTangentAt(t).cross(span).normalize();
-          return (u) => {
-            const taper =
-              (0.35 + 0.65 * sin(t * PI)) *
-              (1 - T.MathUtils.smoothstep(t, 0.69, 1));
-            const a = u * 2 * PI;
-            return [
-              at
-                .clone()
-                .addScaledVector(span, 10 * taper * cos(a))
-                .addScaledVector(axis, 4 * taper * sin(a)),
-              1.52 + 0.78 * sin(3 * a + 2 * t) + 0.16 * cos(a),
-            ];
-          };
-        },
-        true,
-        true,
-      );
-    }
-  }
-
   for (let i = 0; i < p.length; i += 3) {
     const x = p[i],
       y = p[i + 1],
@@ -2622,13 +2583,257 @@ export function addHair(head) {
     p[i + 1] += 6 * nape;
     p[i + 2] -= 10 * falloff((y - 14) / 54, (z + 98) / 48);
   }
+  for (let i = 0; i < p.length; i += 3) {
+    const x = p[i],
+      y = p[i + 1],
+      z = p[i + 2],
+      side = Math.sign(x);
+    const hip =
+      T.MathUtils.smoothstep(Math.abs(x), 52, 92) *
+      (1 - T.MathUtils.smoothstep(z, 5, 45));
+    const weight = T.MathUtils.smoothstep(-y, 16, 84);
+    const turn = sin(z * 0.087 + side * 1.2 + 0.6 * sin(y * 0.08));
+    const wave = sin((y + 20) * 0.11 + turn * 0.72);
+    const tip = weight * hip;
+    p[i] += side * 0.34 * hip * (5 * wave - weight * (11 - 12 * turn));
+    p[i + 1] += 0.55 * tip * (9 + 12 * turn);
+    p[i + 2] +=
+      0.66 *
+      (tip * (6 * sin(x * 0.19) - 4 * wave) -
+        9 * falloff((y - 28) / 52, (z + 110) / 42) +
+        4 * T.MathUtils.smoothstep(-z, 86, 129) * sin((y + 20) * 0.12));
+    const flow = y - 0.59 * z + 12 * sin(z * 0.056);
+    const glare =
+      hip *
+      (0.4 + 0.6 * falloff((y - 15) / 85, 0)) *
+      (0.62 * sin(flow * 0.46) + 0.34 * sin(flow * 0.21));
+    const gain = 1 + 0.36 * glare;
+    const ruffle =
+      T.MathUtils.smoothstep(-y, 34, 87) *
+      (1 - T.MathUtils.smoothstep(z, 5, 45));
+    p[i + 1] += ruffle * (3.7 * sin(0.24 * x + 0.07 * z) + 3.5);
+    p[i + 2] -= ruffle * 6 * sin(0.19 * x);
+    p[i] +=
+      side *
+      hip *
+      (3.2 * sin((y + 19) * 0.091 + sin(z * 0.11)) +
+        1.8 * sin((y + 13) * 0.15 + sin(x * 0.14))) *
+      falloff((y + 7) / 48, 0);
+    for (let j = 0; j < 3; j++) c[i + j] *= gain;
+  }
+  // Alternating tapered sweeps leave the ear visible as they cross the temple.
+  for (const side of [-1, 1]) {
+    function curl(row, knots, w) {
+      const line = new T.CatmullRomCurve3(
+        knots.map(([x, y, z]) => new V(side * x, y, z)),
+      );
+      // A broad guide and a narrower companion separate near the ends.
+      for (let l = 0; l < (row === 6 ? 1 : 2); l++) {
+        grid(
+          13,
+          3,
+          (t) => {
+            const center = line.getPointAt(t);
+            const normal = center.clone();
+            normal.y = Math.max(0, normal.y);
+            normal.normalize();
+            center.x -=
+              side *
+              10 *
+              T.MathUtils.smoothstep(Math.abs(center.x), 54, 111) *
+              (1 + 0.58 * T.MathUtils.smoothstep(-center.y, 46, 79));
+            center.z +=
+              ((row % 3) + 1) * 5 * T.MathUtils.smoothstep(-center.z, 74, 136);
+            center.x -=
+              side *
+              (21 + 4 * cos(row)) *
+              (1 - T.MathUtils.smoothstep(t, 0.09, 0.42));
+            center.y -= 22 * (1 - T.MathUtils.smoothstep(t, 0, 0.19));
+            center.y += 4 * sin(9 * t + row) * sin(PI * t);
+            center.z += 4 * cos(10 * t + row) * sin(PI * t);
+            center.y += 9 * T.MathUtils.smoothstep(t, 0.77, 1) * sin(row * 4);
+            center.z -= 9 * falloff((center.z + 2) / 26, (center.y + 9) / 37);
+            center.y += 13 * falloff((center.z - 5) / 38, (center.y - 9) / 38);
+            center.x -=
+              side * 13 * falloff((center.z - 45) / 20, (center.y - 40) / 20);
+
+            center.x -=
+              side * 4.5 * falloff((center.z + 33) / 44, (center.y + 39) / 40);
+            if (row === 3)
+              center.x -=
+                side * 12 * (1 - T.MathUtils.smoothstep(t, 0.26, 0.55));
+            const tangent = line.getTangentAt(t);
+            const across = normal.cross(tangent).normalize();
+            const up = tangent.cross(across).normalize();
+            center.addScaledVector(
+              across,
+              (l - 0.45) * w * 1.27 * sin(t * PI) + l * sin(t * 14 + row),
+            );
+            center.y += l * 3 * sin(8 * t + row);
+            const width =
+              w *
+              (l ? 0.27 : 0.69) *
+              Math.pow(sin(PI * t), 0.75) *
+              T.MathUtils.smoothstep(t, 0, 0.26) *
+              (1 - T.MathUtils.smoothstep(t, 0.72, 1));
+            return (u) => {
+              const a = u * 2 * PI + 0.4 + 0.53 * sin(t * 6 + row);
+              return [
+                center
+                  .clone()
+                  .addScaledVector(across, width * cos(a))
+                  .addScaledVector(up, width * 0.4 * sin(a)),
+                1.83 *
+                  (1 +
+                    0.78 * cos(a * 2 + 4 * t + row + 0.7 * l) +
+                    0.14 * sin(a * 3)),
+              ];
+            };
+          },
+          true,
+          true,
+        );
+      }
+    }
+    curl(
+      1,
+      [
+        [16, 93, 42],
+        [57, 76, 60],
+        [81, 47, 59],
+        [92, 28, 39],
+        [110, 13, 5],
+        [119, -21, -37],
+        [109, -47, -71],
+        [99, -49, -111],
+        [95, -40, -138],
+      ],
+      10 * 0.76,
+    );
+    curl(
+      2,
+      [
+        [20, 93, 49],
+        [57, 88, 42],
+        [86, 62, 22],
+        [100, 42, -2],
+        [111, 19, -29],
+        [116, -9, -52],
+        [112, -35, -81],
+        [97, -38, -113],
+        [90, -33, -129],
+      ],
+      9 * 0.76,
+    );
+    curl(
+      3,
+      [
+        [7, 95, 24],
+        [43, 96, 17],
+        [76, 76, -14],
+        [103, 42, -52],
+        [111, 15, -70],
+        [105, -13, -95],
+        [90, -28, -114],
+        [69, -16, -135],
+      ],
+      12 * 0.76,
+    );
+    curl(
+      4,
+      [
+        [94, 27, 18],
+        [108, 6, 2],
+        [113, -12, -12],
+        [114, -39, -34],
+        [104, -65, -33],
+        [84, -87, -14],
+        [65, -89, 7],
+      ],
+      9 * 0.76,
+    );
+    curl(
+      5,
+      [
+        [98, 2, -19],
+        [106, -13, -39],
+        [113, -36, -59],
+        [104, -67, -63],
+        [88, -85, -47],
+        [72, -101, -45],
+      ],
+      9 * 0.76,
+    );
+    curl(
+      6,
+      [
+        [81, 21, 37],
+        [90, 11, 23],
+        [103, 1, 6],
+        [118, -9, -27],
+        [118, -35, -61],
+        [102, -60, -91],
+        [87, -58, -125],
+      ],
+      3 * 0.76,
+    );
+    curl(
+      7,
+      [
+        [98, -16, -52],
+        [107, -40, -68],
+        [100, -63, -80],
+        [91, -82, -73],
+        [74, -95, -61],
+        [63, -106, -67],
+      ],
+      7 * 0.76,
+    );
+    curl(
+      8,
+      [
+        [93, -13, -19],
+        [103, -32, -19],
+        [93, -56, -10],
+        [76, -84, -4],
+        [60, -94, 6],
+      ],
+      4 * 0.76,
+    );
+  }
+  // Let the loose side fan out below the swept fringe. Keep the roots,
+  // temple and the opposite side pinned by the barrette in place.
+  for (let i = 0; i < p.length; i += 3) {
+    const x = p[i],
+      y = p[i + 1],
+      z = p[i + 2];
+    const loose =
+      T.MathUtils.smoothstep(-x, 52, 96) *
+      falloff((y + 17) / 77, (z - 7) / 109);
+    const wave = sin(y * 0.072 + 0.026 * z);
+    p[i] -= loose * (13 + 3 * wave + 4 * sin(z * 0.11 + y * 0.06));
+    p[i + 1] += loose * (6 + 3 * wave);
+    const fringe =
+      T.MathUtils.smoothstep(z, 51, 91) * falloff((x + 34) / 36, (y - 28) / 24);
+    p[i] -= fringe * 7.8;
+    p[i + 1] += fringe * 1.5;
+    const flip =
+      T.MathUtils.smoothstep(-x, 65, 90) * falloff((y - 2) / 24, (z - 36) / 53);
+    p[i] -= flip * (i < wispStart ? -2 : 8);
+    p[i + 1] += flip * (i < wispStart ? 1 : 5);
+    p[i + 2] += flip * 5;
+    const sheen =
+      1 +
+      (0.28 * loose + 0.36 * fringe + 0.15 * falloff((y - 61) / 58, z / 100));
+    for (let j = 0; j < 3; j++) c[i + j] *= sheen;
+  }
   const g = new T.BufferGeometry();
   g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
   g.setAttribute("position", new T.Float32BufferAttribute(p, 3));
   g.setAttribute(
     "color",
     new T.Uint8BufferAttribute(
-      c.map((v) => Math.min(255, Math.round(v * 850))),
+      c.map((v) => Math.min(255, Math.round(v * 955))),
       3,
       true,
     ),
@@ -2653,7 +2858,7 @@ export function addHair(head) {
       map,
       color: new T.Color(0.3, 0.3, 0.3),
       vertexColors: true,
-      roughness: 0.59,
+      roughness: 0.53,
       side: T.DoubleSide,
     }),
   );

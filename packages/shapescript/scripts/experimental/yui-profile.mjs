@@ -38,15 +38,34 @@ try {
         }
         throw new Error("Missing profile on row " + y + " of input " + i);
       };
-      contours.push(Array.from({ length: 26 }, (_, k) => edge(116 + k * 4)));
+      const outline = Array.from({ length: 26 }, (_, k) => edge(116 + k * 4));
+      // In this registered pose the iris precedes the sclera. Measure its
+      // leading dark edge on several scanlines below the upper lashes.
+      const iris = [];
+      for (let y = 117; y <= 122; y++) {
+        for (let x = edge(y); x < 96; x++) {
+          if (pixels[4 * (y * 290 + x)] < 96) {
+            iris.push(x);
+            break;
+          }
+        }
+      }
+      if (iris.length < 4) throw new Error("No visible iris in profile " + i);
+      const irisX = iris.sort((a, b) => a - b)[Math.floor(iris.length / 2)];
+      contours.push({ outline, irisSetback: irisX - Math.min(...outline) });
     }
     return contours;
   }, images);
   for (let i = 1; i < rows.length; i++) {
-    const delta = rows[i].map((x, k) => Math.abs(x - rows[0][k]));
+    const delta = rows[i].outline.map((x, k) =>
+      Math.abs(x - rows[0].outline[k]),
+    );
     console.log(
       JSON.stringify({
         file: files[i],
+        referenceIrisPx: rows[0].irisSetback,
+        irisPx: rows[i].irisSetback,
+        irisErrorPx: rows[i].irisSetback - rows[0].irisSetback,
         meanPx: delta.reduce((a, b) => a + b, 0) / delta.length,
         maxPx: Math.max(...delta),
         delta,

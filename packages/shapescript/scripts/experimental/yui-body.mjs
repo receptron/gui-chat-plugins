@@ -193,7 +193,7 @@ export function addBody(group) {
             0.135 * band(x - 11, 30) -
             0.13 * dip -
             0.23 * band(y + 164 - 14 * (1 - front ** 1.2), 4) -
-            0.5 * band(y + 90 - 0.12 * x, 26) +
+            0.55 * band(y + 90 - 0.11 * x, 31) +
             0.042 * tendon +
             0.009 * Math.sin(x * 337 + y * 482);
           tints.push(shade, shade ** 1.11, shade ** 1.28);
@@ -243,10 +243,10 @@ export function addBody(group) {
     neck,
     [
       [-53, 1, 34, 38, 0],
-      [-89, 3, 36, 38, -0.8],
-      [-101, 3, 36, 37, -4.8],
-      [-123, 3, 37, 39, -10.2],
-      [-147, 3, 49, 44, -13],
+      [-89, 3, 36, 38, -1],
+      [-101, 3, 36, 37, -3],
+      [-123, 3, 37, 39, -10],
+      [-147, 3, 49, 44, -14],
       [-170, 0, 70, 48, -17],
       [-189, 0, 86, 49, -19],
     ],
@@ -313,7 +313,7 @@ export function addBody(group) {
       [-141, 0, 75, 71, 0, 0.3],
       [-144, 0, 73, 67, 0, 0.29],
     ],
-    { rib: 0.0075, columns: 288, repeat: 76, neckline: true },
+    { rib: 0.0075, columns: 256, repeat: 76, neckline: true },
   );
   for (let i = 0; i < 2; i++) {
     const edge = seams[i];
@@ -343,7 +343,7 @@ export function addBody(group) {
       [-529, 0, 136, 95, 0, 0.24],
       [-530, 0, 127, 82, 0, 0.24],
     ],
-    { rib: 0.006, repeat: 128, columns: 320 },
+    { rib: 0.006, repeat: 128, columns: 296 },
   );
   for (const target of [-183, -226, -277, -337, -396, -455, -505]) {
     const [cx, y, cz] = seams[0].reduce((a, b) =>
