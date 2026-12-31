@@ -185,3 +185,42 @@ checkOutline(
     [146, 199],
   ],
 );
+
+// A frontal outline can match even with a dent beside the ear. Measure the
+// change of geometric normals along both grid axes before shading filters.
+pose({});
+const surface = head.children
+  .find((m) => m.geometry.attributes.position === skin)
+  .geometry.clone();
+const cheekIndices = [];
+for (let i = 0; i < skin.count; i++) {
+  const { x, y, z } = point.fromBufferAttribute(skin, i);
+  if (Math.abs(x) > 34 && y < -32 && y > -88 && z > 0 && z < 55)
+    cheekIndices.push(i);
+}
+assert.ok(cheekIndices.length > 100);
+const adjacent = new Vector3();
+for (const smile of [0, 0.55, 1]) {
+  pose({ smile, blink: smile, open: 0.94 * smile });
+  surface.attributes.position.copyArray(skin.array);
+  surface.computeVertexNormals();
+  const angles = [];
+  const normals = surface.attributes.normal;
+  for (const i of cheekIndices) {
+    point.fromBufferAttribute(normals, i);
+    for (const step of [1, 201]) {
+      angles.push(
+        (point.angleTo(adjacent.fromBufferAttribute(normals, i + step)) * 180) /
+          Math.PI,
+      );
+    }
+  }
+  angles.sort((a, b) => a - b);
+  const p99 = angles[Math.floor((angles.length - 1) * 0.99)];
+  const peak = angles.at(-1);
+  assert.ok(
+    p99 < 4.5 && peak < 7,
+    `Cheek bend at smile ${smile}: p99 ${p99}°, peak ${peak}°`,
+  );
+}
+surface.dispose();

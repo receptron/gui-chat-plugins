@@ -147,6 +147,50 @@ function profileDepth(x, y, z) {
     2.6 * bell((abs(x) - 22) / 20, (y + 58) / 22);
   return 1.15 * envelope * (midface + chin + nose + mouth);
 }
+// Fair the actual skin before computing normals. A separable tent filter
+// follows the skin grid, so it cannot bridge the mouth or sample the ears.
+// Read the entire horizontal pass before blending back to avoid pose drift.
+function smoothSmile(positions, scratch, stride, strength) {
+  const across = 8,
+    vertical = 10;
+  // Lower rings of the 201 x 146 skin, plus a halo for the second pass.
+  const rows = min(64, positions.length / (3 * stride) - vertical);
+  function filtered(data, k, step, radius) {
+    let sum = 0;
+    for (let d = -radius; d <= radius; d++)
+      sum += (radius + 1 - abs(d)) * data[k + d * step];
+    return sum / (radius + 1) ** 2;
+  }
+  for (let j = 0; j < rows + vertical; j++) {
+    for (let i = across; i < stride - across; i++) {
+      const k = (j * stride + i) * 3;
+      for (let c = k; c < k + 3; c++)
+        scratch[c] = filtered(positions, c, 3, across);
+    }
+  }
+  // Keep the chin pole fixed and fade out before the eyelids and lip seam.
+  for (let j = 1; j < rows; j++) {
+    const radius = min(j, vertical);
+    for (let i = across; i < stride - across; i++) {
+      const k = (j * stride + i) * 3;
+      const x = abs(positions[k]),
+        down = -positions[k + 1],
+        z = positions[k + 2];
+      const cheek = T.MathUtils.smoothstep(x, 31, 50);
+      const chin = T.MathUtils.smoothstep(down, 78, 94);
+      const weight =
+        strength *
+        T.MathUtils.smoothstep(down, 15, 38) *
+        T.MathUtils.smoothstep(z, -39, 5) *
+        max(cheek, chin);
+      if (!weight) continue;
+      for (let c = k; c < k + 3; c++)
+        positions[c] +=
+          weight * (filtered(scratch, c, 3 * stride, radius) - positions[c]);
+    }
+  }
+}
+
 // Filter cheek and jaw normals across adjacent meridians. Uneven
 // cross-section spacing can cause bands under grazing illumination.
 // Never feed smoothed values into later rows or change the silhouette.
@@ -323,8 +367,9 @@ function grid(
       ? new Float32Array(pos.count * 3)
       : null;
   const restNormals = smoothJaw ? new Float32Array(pos.count * 3) : null;
+  const cheekBuffer = smoothJaw ? new Float32Array(pos.array.length) : null;
   let calibrated = false;
-  function update(squint = 0) {
+  function update(squint = 0, joy = 0) {
     for (let j = 0, k = 0; j <= nv; j++)
       for (let i = 0; i <= nu; i++, k++) {
         const [x, y, z, c] = fn(i / nu, j / nv);
@@ -371,6 +416,8 @@ function grid(
         pos.setX(k, pos.getX(k) - dz * portraitSlope);
         pos.setZ(k, pos.getZ(k) + dz);
       }
+
+    if (cheekBuffer && joy) smoothSmile(pos.array, cheekBuffer, nu + 1, joy);
     calibrated = true;
     pos.needsUpdate = tint.needsUpdate = true;
     if (uv) uv.needsUpdate = true;
@@ -845,7 +892,7 @@ export function addFace(head, eyes = null) {
       const jawDrop = T.MathUtils.smoothstep(-y, 76 - 29 * side, 96 - 3 * side);
       y -= laugh * jawDrop * (9 + 4 * (1 - bell(x / 36)) - 5 * back);
       x += laugh * side * Math.sign(x) * (4 - 8 * back) * bell((y + 52) / 41);
-      z += laugh * side * 8 * bell((y + 52) / 41, (z - 28) / 32);
+      z += laugh * side * 3 * bell((y + 52) / 41, (z - 28) / 32);
       x +=
         laugh *
         3 *
@@ -866,22 +913,26 @@ export function addFace(head, eyes = null) {
     const cheek = T.MathUtils.lerp(sidewall, 1, lower);
     const restOffset = x < 0 ? 6.5 - 2.5 * low : 2 - 6 * low;
     const laughOffset =
-      x < 0 ? 13 - 15.5 * T.MathUtils.smoothstep(-y, 10, 56) : 14.8 - 7.2 * low;
+      x < 0 ? 13 - 16 * T.MathUtils.smoothstep(-y, 10, 56) : 15.5 - 5.5 * low;
     x +=
       edge *
       cheek *
-      T.MathUtils.lerp(1, T.MathUtils.smoothstep(z, -37, 2), x < 0 ? 0 : grin) *
+      T.MathUtils.lerp(
+        1,
+        T.MathUtils.smoothstep(z, -37, 2),
+        x < 0 ? 0 : grin * 0.45,
+      ) *
       T.MathUtils.smoothstep(-y, -42, -6) *
       T.MathUtils.lerp(restOffset, laughOffset, grin);
     x +=
       taper *
       T.MathUtils.smoothstep(abs(x), 0, 36) *
       T.MathUtils.lerp(x < 0 ? 5.5 : -3.5, x < 0 ? -3 : 8, grin);
-    y -= grin * 4 * bell((y + 97) / 23) * (1 - bell(x / 27));
+    y -= grin * 5 * bell((y + 97) / 23) * (1 - bell(x / 30));
     const chinBand = T.MathUtils.smoothstep(-y, 77, 97);
     y -= (1 - grin) * 2 * chinBand * (1 - bell(x / 15));
     x += chinBand * (1.8 - 1.1 * grin);
-    y -= grin * 1.9 * chinBand * bell((x - 14) / 21);
+    y -= grin * 2.5 * chinBand * bell((x - 14) / 21);
     x += (1 - grin) * 1.1 * chinBand * bell((x + 16) / 10);
     y -= grin * 0.6 * bell((x - 32) / 16, (y + 90) / 16);
     deform(pos, k, x, y, z);
@@ -924,9 +975,9 @@ export function addFace(head, eyes = null) {
         T.MathUtils.smoothstep(z, -62, -10);
       // Recess the skin under the concha so the cheek does not show through.
       const socket =
-        5.4 *
+        3 *
         T.MathUtils.smoothstep(abs(x), 35, 51) *
-        bell((z - earDepth - 4) / 12, (y + 31) / 14);
+        bell((z - earDepth - 4) / 19, (y + 31) / 22);
       const jawX = (x - Math.sign(x) * socket) * (1 - 0.02 * angleWeight);
       const jawY =
         y + lift + 1.0 * angleWeight - 2.72 * bell((y + 98) / 7, (z - 69) / 19);
@@ -1803,7 +1854,7 @@ export function addFace(head, eyes = null) {
       leftCorner = mouth(0);
       rightCorner = mouth(1);
       if (open) for (let i = 0; i <= 48; i++) rim[i] = mouth(i / 48);
-      updateSkin(smile * blink);
+      updateSkin(smile * blink, smile * open);
       lastShape = shape;
     }
     for (const update of updates) update(smile * blink);
