@@ -768,7 +768,7 @@ export function addFace(head, eyes = null) {
   let lastShape = "";
   let leftCorner = mouth(0),
     rightCorner = mouth(1);
-  const earDepth = -14;
+  const earDepth = -11;
   const skinMaterial = { roughness: 0.52, map: pigment() };
   // Store the neutral grid once. Reuse it across poses and only recompute
   // complexion in regions affected by the lids or moving mouth corners.
@@ -825,7 +825,7 @@ export function addFace(head, eyes = null) {
     y +=
       T.MathUtils.smoothstep(-y, 78, 100) *
         (3.9 * bell((z - 40) / 18) + 1.5 * bell((z - 64) / 17)) -
-      1.5 *
+      0.6 *
         bell((z - 17) / 27, (y + 74) / 21) *
         T.MathUtils.smoothstep(abs(x), 14, 33);
     // The lower cheek follows the opening jaw before the central chin.
@@ -854,6 +854,36 @@ export function addFace(head, eyes = null) {
         T.MathUtils.smoothstep(-y, 81, 99) *
         T.MathUtils.smoothstep(z, 8, 40);
     }
+
+    // Shape the side planes separately from the cheek pads. Keep the
+    // orbital and oral patches fixed while the jaw opens.
+    const edge = T.MathUtils.smoothstep(abs(x), 27, 56);
+    const sidewall = 1 - T.MathUtils.smoothstep(z, 13, 46);
+    const low = T.MathUtils.smoothstep(-y, 22, 69);
+    const grin = smile * open;
+    const lower = T.MathUtils.smoothstep(-y, 15, 61);
+    const taper = T.MathUtils.smoothstep(-y, 60, 88);
+    const cheek = T.MathUtils.lerp(sidewall, 1, lower);
+    const restOffset = x < 0 ? 6.5 - 2.5 * low : 2 - 6 * low;
+    const laughOffset =
+      x < 0 ? 13 - 15.5 * T.MathUtils.smoothstep(-y, 10, 56) : 14.8 - 7.2 * low;
+    x +=
+      edge *
+      cheek *
+      T.MathUtils.lerp(1, T.MathUtils.smoothstep(z, -37, 2), x < 0 ? 0 : grin) *
+      T.MathUtils.smoothstep(-y, -42, -6) *
+      T.MathUtils.lerp(restOffset, laughOffset, grin);
+    x +=
+      taper *
+      T.MathUtils.smoothstep(abs(x), 0, 36) *
+      T.MathUtils.lerp(x < 0 ? 5.5 : -3.5, x < 0 ? -3 : 8, grin);
+    y -= grin * 4 * bell((y + 97) / 23) * (1 - bell(x / 27));
+    const chinBand = T.MathUtils.smoothstep(-y, 77, 97);
+    y -= (1 - grin) * 2 * chinBand * (1 - bell(x / 15));
+    x += chinBand * (1.8 - 1.1 * grin);
+    y -= grin * 1.9 * chinBand * bell((x - 14) / 21);
+    x += (1 - grin) * 1.1 * chinBand * bell((x + 16) / 10);
+    y -= grin * 0.6 * bell((x - 32) / 16, (y + 90) / 16);
     deform(pos, k, x, y, z);
   }
   const updateSkin = grid(
@@ -945,8 +975,8 @@ export function addFace(head, eyes = null) {
     );
   for (const s of [-1, 1]) {
     // Cartilage winds around the concha, blending into one soft attached lobe.
-    const earY = -26.5 + 2.15 * s;
-    const earX = s < 0 ? 62.8 : 64.2;
+    const earY = -22.5 + 2.15 * s;
+    const earX = s < 0 ? 57.8 : 66;
     patch(head, 52, 30, {}, (u, v) => {
       const angle = 2 * PI * u;
       const back = T.MathUtils.smoothstep(v, 0.81, 1);
@@ -993,7 +1023,7 @@ export function addFace(head, eyes = null) {
         (3.2 - 1.7 * lobe) * h +
         T.MathUtils.lerp(
           cartilage,
-          7.17 - 8.5 * w * w - 1.55 * T.MathUtils.smoothstep(-h, 0.78, 1.03),
+          6.5 - 1.1 * w * w - 1.55 * T.MathUtils.smoothstep(-h, 0.78, 1.03),
           lobe,
         );
       // Turn the rim back into the skull along its elliptical cross-section.
@@ -1028,13 +1058,13 @@ export function addFace(head, eyes = null) {
     });
     // Set the stud on the front slope of the lobe, facing both
     // forward and outwards so the same gold bead reads in profile.
-    const studX = earX + 2.3;
-    const studY = earY - 18.1;
-    oval(s * studX, studY, earDepth + 7.2, 3.36, 3.36, 3.36, 0xd99135);
+    const studX = earX + 3.4;
+    const studY = earY - 18.7;
+    oval(s * studX, studY, earDepth + 9.2, 3.36, 3.36, 3.36, 0xd99135);
     oval(
       s * (studX + 2.15),
       studY + 1.3,
-      earDepth + 9.2,
+      earDepth + 11.2,
       1.35,
       1.35,
       1.35,

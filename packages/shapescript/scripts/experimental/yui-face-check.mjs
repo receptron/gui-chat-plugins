@@ -1,6 +1,6 @@
 // Run with node scripts/experimental/yui-face-check.mjs.
 import assert from "node:assert/strict";
-import { Group, Color, Vector3 } from "three";
+import { Group, Color, Euler, Vector3 } from "three";
 import { addFace } from "./yui-face.mjs";
 const head = new Group();
 const pose = addFace(head, {
@@ -117,3 +117,71 @@ for (const smile of [0, 1]) {
     previous = gaps;
   }
 }
+
+// Hand-read left/right outline pairs in the 290 × 319 portrait grid,
+// y = 130..220 every 10 units. Only sample the facial skin, excluding
+// hair and ears. Average five adjacent rows to reduce grid aliasing.
+const skin = head.children
+  .map((m) => m.geometry.attributes.position)
+  .find((p) => p.count === 201 * 146);
+assert.ok(skin);
+function checkOutline(expression, rotation, offset, outline) {
+  pose(expression);
+  const rows = Array.from({ length: 319 }, () => [Infinity, -Infinity]);
+  for (let i = 0; i < skin.count; i++) {
+    point.fromBufferAttribute(skin, i);
+    point.y += 45;
+    point.applyEuler(rotation);
+    const x = 145 + point.x + offset;
+    const row = rows[Math.round(159.5 - 32 + 45 - point.y)];
+    if (!row) continue;
+    row[0] = Math.min(row[0], x);
+    row[1] = Math.max(row[1], x);
+  }
+  const errors = outline.flatMap((pair, i) => {
+    const y = 130 + 10 * i;
+    const band = rows
+      .slice(y - 2, y + 3)
+      .filter((row) => Number.isFinite(row[0]));
+    assert.ok(band.length);
+    return pair.map((expected, k) =>
+      Math.abs(
+        expected -
+          Math.round(band.reduce((sum, row) => sum + row[k], 0) / band.length),
+      ),
+    );
+  });
+  const mean = errors.reduce((sum, e) => sum + e, 0) / errors.length;
+  console.log("Outline mean and maximum error", mean, Math.max(...errors));
+  assert.ok(mean <= 1.25 && Math.max(...errors) <= 3);
+}
+checkOutline({}, new Euler(0, 0.05, 0), 0, [
+  [89, 210],
+  [89, 210],
+  [90, 209],
+  [91, 208],
+  [93, 205],
+  [96, 202],
+  [100, 198],
+  [108, 190],
+  [120, 179],
+  [136, 166],
+]);
+// Align the laughing portrait by the same 22 px at width 960 as the lip study.
+checkOutline(
+  { smile: 1, blink: 1, open: 0.94 },
+  new Euler(-0.204, 0.211, 0.2),
+  6.65,
+  [
+    [90, 222],
+    [92, 224],
+    [94, 225],
+    [97, 226],
+    [100, 225],
+    [104, 223],
+    [109, 221],
+    [118, 216],
+    [128, 209],
+    [146, 199],
+  ],
+);

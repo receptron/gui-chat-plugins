@@ -1409,6 +1409,11 @@ export function addHair(head) {
       -4 * ear -
       Math.sign(x) * 12 * falloff((Math.abs(x) - 107) / 26, (y + 51) / 33);
     p[i + 2] -= 17 * ear;
+    // Tuck the opposite lock behind the lobe through the full smile.
+    const behind =
+      falloff((x + 67) / 27, (y + 32) / 32) * T.MathUtils.smoothstep(z, -38, 6);
+    p[i + 2] -= 31 * behind;
+    p[i] -= 6 * behind;
     const light =
       falloff((x + 14) / 30, (y - 37) / 29) * T.MathUtils.smoothstep(z, 60, 88);
     const shine = 1 + light * (1.25 + 0.6 * sin(0.37 * x - 0.26 * y));
