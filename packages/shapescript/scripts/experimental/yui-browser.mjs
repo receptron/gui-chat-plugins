@@ -4,6 +4,7 @@ import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { loadGlb } from "../../src/shapescript/glb.ts";
 import * as T from "three";
 import { WebGPURenderer } from "three/webgpu";
+import { secondGeneration } from "./yui-retopo.mjs";
 import { addFace } from "./yui-face.mjs";
 import { addHair } from "./yui-hair.mjs";
 import { addBody } from "./yui-body.mjs";
@@ -38,7 +39,11 @@ async function start() {
   const eyes = query.has("classic")
     ? null
     : await optics(process.env.YUI_PLATES);
-  const pose = addFace(head, eyes);
+  const pose = addFace(
+    head,
+    eyes,
+    process.env.YUI_GEN2 ? secondGeneration : null,
+  );
   const clay = query.has("clay") && query.has("still");
   if (!clay) addHair(head);
   const body = new T.Group();

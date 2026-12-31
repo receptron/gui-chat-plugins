@@ -618,6 +618,7 @@ function grid(
     geo.computeBoundingSphere();
   }
   if (!dynamic) update();
+  update.mesh = mesh;
   return update;
 }
 // Pigment on the skin rather than tiny protruding spheres. Keep the same
@@ -716,7 +717,9 @@ const lips = [
   [19, -56.58, -57.8, -59.54],
   [23.7, -55.59, -55.59, -55.59],
 ];
-export function addFace(head, eyes = null) {
+export function addFace(head, eyes = null, topology = null) {
+  const lidsForSkin = [],
+    lipsForSkin = [];
   const skin = color(0xf1bb96),
     blush = color(0xe68673),
     shadow = color(0x944439),
@@ -908,7 +911,7 @@ export function addFace(head, eyes = null) {
     );
   }
   function deformSkin(pos, k, x, y, z) {
-    if (open && z > 55 && y < -43 && y > -80) {
+    if (!topology && open && z > 55 && y < -43 && y > -80) {
       if (x > leftCorner[0] && x < rightCorner[0]) {
         // Invert the curved lip parameter using the same knots as the cavity.
         let lo = 0,
@@ -1507,6 +1510,7 @@ export function addFace(head, eyes = null) {
         },
         skinMaterial,
       );
+      if (topology) lidsForSkin.push(updates.at(-1).mesh);
       moving(
         48,
         3,
@@ -1749,7 +1753,7 @@ export function addFace(head, eyes = null) {
   }
   // Share the same column count and inner edge depth on the lips and
   // cavity to keep the mouth sealed when viewed from above or below.
-  const lipColumns = 52;
+  const lipColumns = topology?.lipColumns ?? 52;
   const rimDepth = (u, vertical) =>
     1.4 + (0.83 - 0.12 * vertical) * open * sin(PI * u);
   moving(lipColumns, 24, (u, v) => {
@@ -1870,7 +1874,7 @@ export function addFace(head, eyes = null) {
         });
     }
   }
-  for (const s of [-1, 1])
+  for (const s of [-1, 1]) {
     moving(lipColumns, 9, (u, v) => {
       const [x, y, h, upper, lower] = mouth(u),
         b =
@@ -1909,6 +1913,8 @@ export function addFace(head, eyes = null) {
           ),
       ];
     });
+    if (topology) lipsForSkin.push(updates.at(-1).mesh);
+  }
   const pose = (state) => {
     ({
       blink = 0,
@@ -1949,5 +1955,12 @@ export function addFace(head, eyes = null) {
     for (const update of updates) update(smile * blink);
   };
   pose({});
-  return pose;
+  if (!topology) return pose;
+  const sculpt = topology.bind(head, updateSkin.mesh, lidsForSkin, lipsForSkin);
+  sculpt({});
+  return (state) => {
+    const before = lastShape;
+    pose(state);
+    if (lastShape !== before) sculpt(state);
+  };
 }
