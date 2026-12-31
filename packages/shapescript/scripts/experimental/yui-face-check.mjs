@@ -27,6 +27,8 @@ for (const state of [
   { blink: 0.5 },
   { blink: 1 },
   { wink: 1 },
+  { smile: 0.75, blink: 0.45, open: 0.45 },
+  { smile: 1, blink: 0.9, open: 0.8 },
   { smile: 1, blink: 1, open: 0.94 },
   { open: 1 },
 ]) {
