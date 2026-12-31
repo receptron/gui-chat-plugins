@@ -61,6 +61,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { createInterface } from "node:readline";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { fontDirectoryLoader, type FontFaces } from "../render/fonts";
@@ -131,6 +132,7 @@ import {
 import { reviewTimes } from "./reviewTimes";
 import { breakdownReport } from "./breakdown";
 import { makeSheet } from "./sheet";
+import { SESSION_HELP, serveSession, type OpenSession } from "./session";
 
 /** `withFrames` of ./frames: a page that draws the script, for as long as
  *  `use` runs. `views` are a frame's passes and what is seen in it: a
@@ -185,6 +187,20 @@ export interface CliDeps {
   env: NodeJS.ProcessEnv;
   /** Reads a terrain ZIP, in place of the engine's `loadTerrainZip`. */
   terrain?: TerrainLoader;
+  /** `render-server`: the browser it keeps (./session). */
+  session: OpenSession;
+  /** `render-server`: its requests, a line each. */
+  lines: () => AsyncIterable<string>;
+  /** A command run as a request of `render-server`. */
+  request?: {
+    /** The script, where the request carried it: no file is read for it. */
+    source?: string;
+    /** Whether the model of this job is the one the browser has built: it
+     *  is not built in Node first, to say where it fails. */
+    held?: (job: Parameters<WithFrames>[0]) => boolean;
+    /** Told a failure as it was thrown, before it is said in words. */
+    failed?: (error: unknown) => void;
+  };
 }
 
 const BROWSER_HINT =
@@ -195,6 +211,22 @@ const browserFrames: WithFrames = async (options, use) => {
   const { withFrames } = await import("./frames");
   return withFrames(options, use);
 };
+
+const browserSession: OpenSession = async (options) =>
+  (await import("./frames")).openSession(options);
+
+/** The lines of this process's input. Once no more are asked for, the input
+ *  is let go of: one still open (a pipe nobody has closed) would otherwise
+ *  keep the process from ending. */
+async function* stdinLines(): AsyncGenerator<string> {
+  const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
+  try {
+    yield* lines;
+  } finally {
+    lines.close();
+    process.stdin.destroy();
+  }
+}
 
 // Each loaded when one of its commands is run.
 const doctorGroup: CommandGroup = async (argv, deps) =>
@@ -293,7 +325,9 @@ async function readScene(
   const { cwd } = deps;
   let script: string;
   try {
-    script = await readFile(path.resolve(cwd, options.file), "utf8");
+    script =
+      deps.request?.source ??
+      (await readFile(path.resolve(cwd, options.file), "utf8"));
   } catch (error) {
     throw new CliError(`cannot read ${options.file}: ${messageOf(error)}`);
   }
@@ -633,7 +667,8 @@ async function render(
   const shown = options.out as string;
   const out = path.resolve(deps.cwd, shown);
   // A script that does not build says where, before a browser is started.
-  replayInfo(scene);
+  // (A session's browser may have this very model built: it builds.)
+  if (!deps.request?.held?.(frameOptions(options, scene))) replayInfo(scene);
   if (options.replayHtml) {
     if (scene.terrain) throw new CliError("Replay HTML cannot embed terrain");
     await refuseExisting(out, shown);
@@ -1662,6 +1697,8 @@ export async function run(
     // (Looked up when it is called: nothing is, for a script with no import.)
     fetch: (url, init) => globalThis.fetch(url, init),
     env: process.env,
+    session: browserSession,
+    lines: stdinLines,
     ...given,
   };
   let options: CliOptions | undefined;
@@ -1724,6 +1761,13 @@ export async function run(
           ? 1
           : 0;
       }
+    }
+    if (word === "render-server") {
+      if (argv.includes("--help") || argv.includes("-h")) {
+        deps.stdout(SESSION_HELP);
+        return 0;
+      }
+      return await serveSession(argv.slice(1), deps, run);
     }
     if (word === "gi" && !argv.includes("--help") && !argv.includes("-h")) {
       deps.stdout((await gi(argv, deps.cwd)) + "\n");
@@ -1840,6 +1884,7 @@ export async function run(
     }
     return await RUN[parsed.command](parsed, scene, deps);
   } catch (error) {
+    deps.request?.failed?.(error);
     if (error instanceof UsageError) {
       deps.stderr(`mulmo3d: ${error.message}\nRun mulmo3d --help for usage.\n`);
       return 2;
