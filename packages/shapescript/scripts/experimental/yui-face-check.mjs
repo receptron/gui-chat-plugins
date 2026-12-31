@@ -32,10 +32,10 @@ for (const state of [
 ]) {
   pose(state);
   for (const [i, cap] of caps.entries()) {
-    const center = new Vector3(i ? 25.62 : -29.13, i ? 2.6 : 0.88, 51);
+    const center = new Vector3(i ? 19.72 : -23.23, i ? 2.6 : 0.88, 51);
     for (let k = 0; k < cap.count; k++) {
       const radius = point.fromBufferAttribute(cap, k).distanceTo(center);
-      maxError = Math.max(maxError, Math.abs(radius - 22));
+      maxError = Math.max(maxError, Math.abs(radius - 26));
     }
     for (const top of [0, 1]) {
       const margin = margins[i * 2 + top];

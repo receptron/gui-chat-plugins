@@ -193,8 +193,7 @@ function softenJaw(geo, columns) {
 // for skin, lids, cornea, lashes and lips. Fade out before the ear.
 function facialDepth(x, y, z) {
   const { smoothstep } = T.MathUtils;
-  // Keep the central cornea fixed. Bring the outer canthus forward
-  // to leave about 10-11 units of depth behind the eye surface.
+  // Ease the temporal rim back from the lateral edge of the cornea.
   const orbital =
     smoothstep(abs(x), 30, 49) *
     smoothstep(z, 12, 50) *
@@ -219,8 +218,21 @@ function facialDepth(x, y, z) {
         2.28 * bell(x / 31, (y - 17) / 19) +
         0.58 * bell(x / 20, (y + 25) / 8) +
         1.57 * bell(x / 14, (y + 36) / 5.5)) +
+    // Round the nasal base, then separate the two lip peaks from the chin pad.
+    smoothstep(z, 30, 63) *
+      (0.41 *
+        (0.77 * bell(x / 10, (y + 28) / 4.7) -
+          0.12 * bell(x / 10, (y + 34) / 3.6) +
+          3.75 * bell(x / 10, (y + 39) / 4.6) +
+          5 * bell((abs(x) - 10) / 4.8, (y + 37) / 6) -
+          3.6 * bell((abs(x) - 14) / 3, (y + 38) / 6)) +
+        1.25 * bell(x / 12, (y + 55) / 5) -
+        0.42 * bell(x / 14, (y + 64) / 4) +
+        1.34 * bell(x / 24, (y + 87) / 8) -
+        0.96 * bell(x / 18, (y + 94) / 4.2) -
+        1.48 * bell((abs(x) - 21) / 10, (y + 58) / 10)) +
     0.92 * noseTip +
-    1.3 * orbital +
+    0.3 * orbital +
     lower -
     1.55 * pad +
     1.6 * smoothstep(z, 30, 73) * bell(x / 35, (y - 30) / 18) +
@@ -231,9 +243,11 @@ function facialDepth(x, y, z) {
 }
 // Both the exposed cap and the surrounding socket use the same sphere.
 // These dimensions are in portrait units, fitted to the stylized aperture.
-const eyeRadius = 22,
-  eyePeak = 73,
-  irisShift = 2.5;
+const eyeRadius = 26,
+  eyePeak = 77,
+  // Moving the center inward while rotating the resting iris outward
+  // exposes more of its rim in profile at the same frontal registration.
+  irisShift = 8.4;
 const eyeX = (side) => side * (29.81 - irisShift) - (side < 0 ? 1.82 : 1.69);
 const eyeY = (side) => 1.74 + side * 0.86;
 function sphereDepth(dx, dy) {
@@ -253,7 +267,7 @@ function socketDepth(x, y, z) {
     (1 - smoothstep(abs(dy), 7, 17));
   // Preserve the raised lash line and fade into the brow and cheek.
   return w > 0
-    ? T.MathUtils.lerp(dz, sphereDepth(dx, dy) - 1 - front(x, y), 0.82 * w)
+    ? T.MathUtils.lerp(dz, sphereDepth(dx, dy) - 1 - front(x, y), 0.88 * w)
     : dz;
 }
 function grid(
@@ -582,7 +596,7 @@ export function addFace(head, eyes = null) {
     if (y < -33 && y > -48 && a < 16) {
       const t = (a - 6.6) / 3.25;
       const rim = (sgn < 0 ? -40.1 : -39.84) + 0.58 * t - 1.08 * t * t;
-      c.lerp(color(0x602213), min(1, 1.9 * bell(t / 1.04, (y - rim) / 1.58)));
+      c.lerp(color(0x602213), min(1, 2.3 * bell(t, (y - rim) / 1.6)));
     }
     return c.lerp(cheekTone, 0.6 * cheekWeight(x, y));
   }
@@ -727,7 +741,7 @@ export function addFace(head, eyes = null) {
         z = (f - r) / 2 + ((f + r) / 2) * cos(t);
       // Lift the mandibular angle behind the chin while retaining the frontal outline.
       const lift =
-        (0.12 + 0.045 * (1 - T.MathUtils.smoothstep(z, 14, 56))) *
+        (0.096 + 0.057 * (1 - T.MathUtils.smoothstep(z, 14, 56))) *
           (79 - z) *
           T.MathUtils.smoothstep(79 - z, 0, 20) *
           T.MathUtils.smoothstep(-y, 36, 98) -
@@ -745,7 +759,7 @@ export function addFace(head, eyes = null) {
         bell((z - earDepth - 4) / 12, (y + 31) / 14);
       const jawX = (x - Math.sign(x) * socket) * (1 - 0.04 * angleWeight);
       const jawY =
-        y + lift + 3 * angleWeight + 0.9 * bell((y + 98) / 6, (z - 62) / 19);
+        y + lift + 3 * angleWeight + 0.15 * bell((y + 98) / 6, (z - 60) / 21);
       const jawZ = z + 11 * angleWeight;
       rest[id] =
         cos(t) <= 0
@@ -1249,7 +1263,7 @@ export function addFace(head, eyes = null) {
               u * (rise - shut * (rise + 1.55 - (2.92 + 0.88 * rise) * smile)) -
               curl +
               (v - 0.5) * width,
-            z + 1.42 + sin(u * PI) * 1.2 + u * 2.6,
+            z + 1.42 + sin(u * PI) * 1.2 + u * (2.6 + (1 - shut) * 7),
             ink.clone().lerp(color(0x743621), 0.43 * u),
           ];
         },
