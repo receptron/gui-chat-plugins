@@ -319,11 +319,11 @@ async function start() {
         elevation: 0.72 * beat(1.2, 0.45) - 0.84 * beat(2.52, 0.41),
         gaze: beat(0.9, 0.42) - 0.5 * smile,
         smile,
-        open: 0.65 * beat(3.25, 0.37),
+        open: 0.94 * beat(3.31, 0.47),
         blink: Math.max(
           beat(1.6, 0.085),
           beat(4.7, 0.09),
-          0.88 * beat(3.3, 0.36),
+          Math.min(1, 1.07 * beat(3.26, 0.46)),
         ),
       };
       draw();
