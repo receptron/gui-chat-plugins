@@ -392,6 +392,204 @@ function checkSize(width: number, height: number): void {
       );
 }
 
+/** The runtime a command draws with, and a warning where the browser it
+ *  was told to use is not there. */
+async function runtimeFor(
+  software: boolean | undefined,
+  warn: (message: string) => void,
+): Promise<Runtime> {
+  const runtime: Runtime = {
+    ...(await resolveRuntime()),
+    ...(software ? { software: true } : {}),
+  };
+  if (runtime.brokenPath && runtime.browsers.length)
+    warn(
+      `PUPPETEER_EXECUTABLE_PATH names ${runtime.brokenPath}, which is not a file: drawing with the browser of mulmo3d setup instead`,
+    );
+  return runtime;
+}
+
+const stderrWarning = (message: string): void =>
+  void process.stderr.write(`warning: ${message}\n`);
+
+/** Which browser draws, asked of it. */
+async function drawingBrowser(
+  browser: Browser,
+  page: Page,
+): Promise<DrawingBrowser> {
+  return {
+    version: await browser.version(),
+    renderer: await page.evaluate(() => {
+      const gl = document.createElement("canvas").getContext("webgl2");
+      const named = gl?.getExtension("WEBGL_debug_renderer_info");
+      return String(
+        gl?.getParameter(named ? named.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ??
+          "",
+      );
+    }),
+  };
+}
+
+/** A model built in a page: its frames, and what of them is not a picture. */
+export interface BuiltFrames {
+  draw: (time: number) => Promise<Uint8Array>;
+  views: FrameViews;
+}
+
+/** Builds `options.script` in `page`, in place of the model it had (the page
+ *  disposes of that one first), and answers the way to draw it. */
+async function buildIn(
+  page: Page,
+  options: FramesOptions,
+  warn: (message: string) => void,
+): Promise<BuiltFrames> {
+  const { script, width, height, fonts, texture, terrain } = options;
+  await page.setViewport({ width, height, deviceScaleFactor: 1 });
+  const job: PageJob = {
+    ...(options.glb
+      ? {
+          glb: {
+            name: options.glb.name,
+            pieces: Math.ceil(options.glb.bytes.length / HELD_PIECE),
+          },
+        }
+      : {}),
+    ...(options.vertexCache !== undefined
+      ? { vertexCache: options.vertexCache }
+      : {}),
+    ...(options.physicsWindow ? { physicsWindow: true } : {}),
+    ...(options.physicsBake !== undefined
+      ? { physicsBake: options.physicsBake }
+      : {}),
+    ...(options.meter ? { meter: options.meter } : {}),
+    ...(options.profile ? { profile: true } : {}),
+    ...(options.evidence ? { evidence: true } : {}),
+    ...(options.supersample ? { supersample: options.supersample } : {}),
+    ...(options.freezeEffects ? { freezeEffects: true } : {}),
+    script,
+    width,
+    height,
+    ...(fonts ? { fonts } : {}),
+    ...(texture ? { texture } : {}),
+    ...(options.volumeCache
+      ? { volumePieces: Math.ceil(options.volumeCache.length / HELD_PIECE) }
+      : {}),
+    ...(options.impostors
+      ? { impostorPieces: Math.ceil(options.impostors.length / HELD_PIECE) }
+      : {}),
+    ...(terrain
+      ? {
+          terrain: {
+            grid: terrain.grid,
+            heights: terrain.heights.byteLength,
+          },
+        }
+      : {}),
+  };
+  let opened: PageOpened;
+  try {
+    // Match the page reader order: volume, GLB, atlas, then survey heights and classes.
+    for (const { buffer, byteOffset, byteLength } of [
+      ...(options.volumeCache ? [options.volumeCache] : []),
+      ...(options.glb ? [options.glb.bytes] : []),
+      ...(options.impostors ? [options.impostors] : []),
+      ...(terrain ? [terrain.heights, terrain.mask] : []),
+    ])
+      for (let at = 0; at < byteLength; at += HELD_PIECE)
+        await page.evaluate(
+          (piece) =>
+            (window as unknown as { mulmo3d: MulmoPage }).mulmo3d.hold(piece),
+          Buffer.from(
+            buffer,
+            byteOffset + at,
+            Math.min(HELD_PIECE, byteLength - at),
+          ).toString("base64"),
+        );
+    opened = await page.evaluate(
+      (asked) =>
+        (window as unknown as { mulmo3d: MulmoPage }).mulmo3d.open(asked),
+      job,
+    );
+  } catch (error) {
+    throw explained(error);
+  }
+  for (const warning of opened.warnings) warn(warning);
+
+  const head = "data:image/png;base64,";
+  const timed = (time: number): number => {
+    if (!Number.isFinite(time))
+      throw new Error(`a frame's time must be a number, not ${time}`);
+    return time;
+  };
+  const pngOf = (url: unknown, time: number): Uint8Array => {
+    if (typeof url !== "string" || !url.startsWith(head))
+      throw new Error(`the browser drew no frame at ${time} s`);
+    return new Uint8Array(Buffer.from(url.slice(head.length), "base64"));
+  };
+  return {
+    draw: async (time) =>
+      pngOf(
+        await page.evaluate(
+          (at) =>
+            (window as unknown as { mulmo3d: MulmoPage }).mulmo3d.frame(at),
+          timed(time),
+        ),
+        time,
+      ),
+    views: {
+      async layer(time, layer) {
+        const { url, ...stats } = await page.evaluate(
+          (at, step) =>
+            (window as unknown as { mulmo3d: MulmoPage }).mulmo3d.layer(
+              at,
+              step,
+            ),
+          timed(time),
+          layer,
+        );
+        return { ...stats, png: pngOf(url, time) };
+      },
+      async probe(...args) {
+        const { url, ...pose } = await page.evaluate(
+          (tuple) =>
+            (window as unknown as { mulmo3d: MulmoPage }).mulmo3d.probe(
+              ...tuple,
+            ),
+          args,
+        );
+        return { ...pose, png: pngOf(url, args[0]) };
+      },
+      async pass(time, pass, range) {
+        const made = await page.evaluate(
+          (at, as, between) =>
+            (window as unknown as { mulmo3d: MulmoPage }).mulmo3d.pass(
+              at,
+              as,
+              between ?? undefined,
+            ),
+          timed(time),
+          pass,
+          (range ? [range[0], range[1]] : null) as [number, number] | null,
+        );
+        return {
+          png: pngOf(made?.url, time),
+          ...(made.depth ? { depth: made.depth } : {}),
+        };
+      },
+      inspect: (time) =>
+        page.evaluate(
+          (at) =>
+            (window as unknown as { mulmo3d: MulmoPage }).mulmo3d.inspect(at),
+          timed(time),
+        ),
+      draws: () =>
+        page.evaluate(() =>
+          (window as unknown as { mulmo3d: MulmoPage }).mulmo3d.draws(),
+        ),
+    },
+  };
+}
+
 /**
  * Builds `script` once in a headless browser and hands `use` the way to draw
  * it: `draw(time)` answers the frame at `time` seconds (kept within the
@@ -410,180 +608,100 @@ export async function withFrames(
     views: FrameViews,
   ) => Promise<void>,
 ): Promise<void> {
-  const { script, width, height, fonts, texture, terrain } = options;
-  checkSize(width, height);
-  const warn =
-    options.onWarning ??
-    ((message: string) => void process.stderr.write(`warning: ${message}\n`));
-  const runtime: Runtime = {
-    ...(await resolveRuntime()),
-    ...(options.software ? { software: true } : {}),
-  };
-  if (runtime.brokenPath && runtime.browsers.length)
-    warn(
-      `PUPPETEER_EXECUTABLE_PATH names ${runtime.brokenPath}, which is not a file: drawing with the browser of mulmo3d setup instead`,
-    );
+  checkSize(options.width, options.height);
+  const warn = options.onWarning ?? stderrWarning;
+  const runtime = await runtimeFor(options.software, warn);
 
   await withBrowser(runtime, async (browser) => {
     const page = await openPage(browser);
     if (!page) return null;
     if (options.onBrowser)
-      options.onBrowser({
-        version: await browser.version(),
-        renderer: await page.evaluate(() => {
-          const gl = document.createElement("canvas").getContext("webgl2");
-          const named = gl?.getExtension("WEBGL_debug_renderer_info");
-          return String(
-            gl?.getParameter(
-              named ? named.UNMASKED_RENDERER_WEBGL : gl.RENDERER,
-            ) ?? "",
-          );
-        }),
-      });
-    await page.setViewport({ width, height, deviceScaleFactor: 1 });
-    const job: PageJob = {
-      ...(options.glb
-        ? {
-            glb: {
-              name: options.glb.name,
-              pieces: Math.ceil(options.glb.bytes.length / HELD_PIECE),
-            },
-          }
-        : {}),
-      ...(options.vertexCache !== undefined
-        ? { vertexCache: options.vertexCache }
-        : {}),
-      ...(options.physicsWindow ? { physicsWindow: true } : {}),
-      ...(options.physicsBake !== undefined
-        ? { physicsBake: options.physicsBake }
-        : {}),
-      ...(options.meter ? { meter: options.meter } : {}),
-      ...(options.profile ? { profile: true } : {}),
-      ...(options.evidence ? { evidence: true } : {}),
-      ...(options.supersample ? { supersample: options.supersample } : {}),
-      ...(options.freezeEffects ? { freezeEffects: true } : {}),
-      script,
-      width,
-      height,
-      ...(fonts ? { fonts } : {}),
-      ...(texture ? { texture } : {}),
-      ...(options.volumeCache
-        ? { volumePieces: Math.ceil(options.volumeCache.length / HELD_PIECE) }
-        : {}),
-      ...(options.impostors
-        ? { impostorPieces: Math.ceil(options.impostors.length / HELD_PIECE) }
-        : {}),
-      ...(terrain
-        ? {
-            terrain: {
-              grid: terrain.grid,
-              heights: terrain.heights.byteLength,
-            },
-          }
-        : {}),
-    };
-    let opened: PageOpened;
-    try {
-      // Transfer the atlas, then survey heights and classes, in bounded pieces.
-      for (const { buffer, byteOffset, byteLength } of [
-        ...(options.volumeCache ? [options.volumeCache] : []),
-        ...(options.glb ? [options.glb.bytes] : []),
-        ...(options.impostors ? [options.impostors] : []),
-        ...(terrain ? [terrain.heights, terrain.mask] : []),
-      ])
-        for (let at = 0; at < byteLength; at += HELD_PIECE)
-          await page.evaluate(
-            (piece) =>
-              (window as unknown as { mulmo3d: MulmoPage }).mulmo3d.hold(piece),
-            Buffer.from(
-              buffer,
-              byteOffset + at,
-              Math.min(HELD_PIECE, byteLength - at),
-            ).toString("base64"),
-          );
-      opened = await page.evaluate(
-        (asked) =>
-          (window as unknown as { mulmo3d: MulmoPage }).mulmo3d.open(asked),
-        job,
-      );
-    } catch (error) {
-      throw explained(error);
-    }
-    for (const warning of opened.warnings) warn(warning);
-
-    const head = "data:image/png;base64,";
-    const timed = (time: number): number => {
-      if (!Number.isFinite(time))
-        throw new Error(`a frame's time must be a number, not ${time}`);
-      return time;
-    };
-    const pngOf = (url: unknown, time: number): Uint8Array => {
-      if (typeof url !== "string" || !url.startsWith(head))
-        throw new Error(`the browser drew no frame at ${time} s`);
-      return new Uint8Array(Buffer.from(url.slice(head.length), "base64"));
-    };
-    await use(
-      async (time) =>
-        pngOf(
-          await page.evaluate(
-            (at) =>
-              (window as unknown as { mulmo3d: MulmoPage }).mulmo3d.frame(at),
-            timed(time),
-          ),
-          time,
-        ),
-      {
-        async layer(time, layer) {
-          const { url, ...stats } = await page.evaluate(
-            (at, step) =>
-              (window as unknown as { mulmo3d: MulmoPage }).mulmo3d.layer(
-                at,
-                step,
-              ),
-            timed(time),
-            layer,
-          );
-          return { ...stats, png: pngOf(url, time) };
-        },
-        async probe(...args) {
-          const { url, ...pose } = await page.evaluate(
-            (tuple) =>
-              (window as unknown as { mulmo3d: MulmoPage }).mulmo3d.probe(
-                ...tuple,
-              ),
-            args,
-          );
-          return { ...pose, png: pngOf(url, args[0]) };
-        },
-        async pass(time, pass, range) {
-          const made = await page.evaluate(
-            (at, as, between) =>
-              (window as unknown as { mulmo3d: MulmoPage }).mulmo3d.pass(
-                at,
-                as,
-                between ?? undefined,
-              ),
-            timed(time),
-            pass,
-            (range ? [range[0], range[1]] : null) as [number, number] | null,
-          );
-          return {
-            png: pngOf(made?.url, time),
-            ...(made.depth ? { depth: made.depth } : {}),
-          };
-        },
-        inspect: (time) =>
-          page.evaluate(
-            (at) =>
-              (window as unknown as { mulmo3d: MulmoPage }).mulmo3d.inspect(at),
-            timed(time),
-          ),
-        draws: () =>
-          page.evaluate(() =>
-            (window as unknown as { mulmo3d: MulmoPage }).mulmo3d.draws(),
-          ),
-      },
-    );
+      options.onBrowser(await drawingBrowser(browser, page));
+    const built = await buildIn(page, options, warn);
+    await use(built.draw, built.views);
     return true;
   });
+}
+
+/** A browser and its page kept for one model after another (`mulmo3d
+ *  render-server`): a model is built in place of the one before, and the
+ *  browser is started once. */
+export interface FrameSession {
+  /** The browser that draws. */
+  browser: DrawingBrowser;
+  /** Builds a model in the session's page. The one before it is disposed
+   *  of, and what `draw` of it answered is no longer to be asked. Throws as
+   *  `withFrames` does. */
+  open(options: FramesOptions): Promise<BuiltFrames>;
+  /** Closes the browser. */
+  close(): Promise<void>;
+}
+
+/** A browser held open with its page, until `close`. */
+interface Held {
+  page: Page;
+  said: DrawingBrowser;
+  /** Whether the browser is still there and its page has not crashed. */
+  alive(): boolean;
+  close(): Promise<void>;
+}
+
+/** Starts a browser as `withBrowser` does (the GPU, then the software
+ *  renderer; each browser in turn) and keeps it until its `close`. */
+function hold(runtime: Runtime): Promise<Held> {
+  return new Promise((resolve, reject) => {
+    let release = (): void => undefined;
+    const released = new Promise<void>((done) => {
+      release = done;
+    });
+    const ran: Promise<unknown> = withBrowser(runtime, async (browser) => {
+      const page = await openPage(browser);
+      if (!page) return null;
+      let crashed = false;
+      page.on("error", () => {
+        crashed = true;
+      });
+      resolve({
+        page,
+        said: await drawingBrowser(browser, page),
+        alive: () => !crashed && browser.connected && !page.isClosed(),
+        close: async () => {
+          release();
+          await ran.catch(() => undefined);
+        },
+      });
+      await released;
+      return true;
+    });
+    ran.catch(reject);
+  });
+}
+
+/**
+ * Starts a browser and keeps it for one model after another. A browser that
+ * has gone, or a page that crashed, is started again at the next `open`.
+ *
+ * Throws `FramesUnavailableError` where there is no Puppeteer, no Chromium
+ * or no WebGL.
+ */
+export async function openSession(
+  options: { software?: boolean; onWarning?: (message: string) => void } = {},
+): Promise<FrameSession> {
+  const runtime = await runtimeFor(
+    options.software,
+    options.onWarning ?? stderrWarning,
+  );
+  let held = await hold(runtime);
+  return {
+    browser: held.said,
+    async open(asked) {
+      checkSize(asked.width, asked.height);
+      if (!held.alive()) {
+        await held.close();
+        held = await hold(runtime);
+      }
+      return buildIn(held.page, asked, asked.onWarning ?? stderrWarning);
+    },
+    close: () => held.close(),
+  };
 }
