@@ -183,6 +183,7 @@ ${MATERIAL_HELP}
   mulmo3d impostor embed part.shape -o packed.shape
   mulmo3d render scene.shape --time 1 -o frame.png [--impostors scene.imp]
   mulmo3d render scene.shape --times 0,1,2 -o frames
+  mulmo3d render-server [--software]   (one browser for many renders: a line of JSON a request)
   mulmo3d render scene.shape --pass depth --time 1 -o depth.png
   mulmo3d inspect scene.shape [--time 1] [--json]
   mulmo3d movie scene.shape [--fps 24] [--start 0] [--end 2] -o movie.mp4
@@ -222,6 +223,11 @@ Commands:
             maximum fraction of pixels changing by >8 levels (0.001).
   render  Draw one frame as a PNG (--time), or several into a directory
           (--times, as frame-0001.png …).
+  render-server
+          Keep one browser and draw for as long as its input lasts: a quick
+          render after each edit. Each input line is a render request as
+          JSON, each answered with one line of JSON. A script that has not
+          changed is not built again. See mulmo3d render-server --help.
   movie   Draw every frame from --start to --end (the motion's length by
           default) and encode an MP4, with the model's sound. An export:
           only when a video file is explicitly asked for.

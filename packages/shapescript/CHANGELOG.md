@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.107.0
+
+Draw again and again without starting a browser each time: `mulmo3d render-server` keeps one browser and reads a `render` request a line, as JSON. A script that has not changed is not built again, a failed request is answered and the next is read, and its frames are the bytes `render` writes.
+
 ## 8.106.0
 
 Create short synthesized sound effects in ShapeScript or find and import a published sound part. Schedule them by time or trigger them on physics impacts. View, WAV and movie output use the same local mix.
