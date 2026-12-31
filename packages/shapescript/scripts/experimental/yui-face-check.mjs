@@ -199,9 +199,29 @@ for (let i = 0; i < skin.count; i++) {
     cheekIndices.push(i);
 }
 assert.ok(cheekIndices.length > 100);
+// Each 48 x 14 eyelid patch ends at the rim cut from the skin grid.
+// Compare all paired positions, including the two outer corners.
+const patches = head.children
+  .map((m) => m.geometry.attributes.position)
+  .filter((p) => p.count === 49 * 15);
+assert.equal(patches.length, 4);
 const adjacent = new Vector3();
 for (const smile of [0, 0.55, 1]) {
   pose({ smile, blink: smile, open: 0.94 * smile });
+  for (const [index, patch] of patches.entries()) {
+    const side = index < 2 ? -1 : 1;
+    const vertical = index % 2 ? 1 : -1;
+    for (let k = 0; k <= 48; k++) {
+      const row = 70 + vertical * Math.min(12, k, 48 - k);
+      const column = 100 + side * (5 + Math.max(0, Math.min(24, k - 12)));
+      point.fromBufferAttribute(skin, row * 201 + column);
+      adjacent.fromBufferAttribute(patch, 14 * 49 + k);
+      assert.ok(
+        point.distanceTo(adjacent) < 0.1,
+        `Lid seam at smile ${smile}, patch ${index}, column ${k}`,
+      );
+    }
+  }
   surface.attributes.position.copyArray(skin.array);
   surface.computeVertexNormals();
   const angles = [];
