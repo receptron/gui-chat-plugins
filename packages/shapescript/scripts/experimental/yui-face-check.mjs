@@ -73,3 +73,18 @@ for (const arch of ["Upper", "Lower"]) {
   assert.equal(teeth.quaternion.equals(rest), arch === "Upper");
   assert.ok(teeth.quaternion.equals(gums.quaternion));
 }
+
+// A smile opens the mandible farther at the same lip aperture. Seeking
+// back to the original expression must restore both dental surfaces.
+const lower = head.getObjectByName("LowerTeeth");
+const gum = head.getObjectByName("LowerGums");
+pose({ open: 0.8 });
+const plain = lower.rotation.x;
+pose({ open: 0.8, smile: 1 });
+assert.ok(lower.rotation.x > plain);
+assert.equal(lower.rotation.x, gum.rotation.x);
+pose({ smile: 1 });
+assert.equal(lower.rotation.x, 0);
+pose({ open: 0.8 });
+assert.equal(lower.rotation.x, plain);
+assert.equal(gum.rotation.x, plain);
