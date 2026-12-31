@@ -2609,9 +2609,18 @@ export function addHair(head) {
       T.MathUtils.smoothstep(-x, 15, 52) *
       T.MathUtils.smoothstep(z, 20, 75) *
       falloff((y + 2) / 42, 0);
-    p[i + 2] -= fringe * T.MathUtils.smoothstep(-x, 36, 65) * 30;
-    p[i + 1] += fringe * 7;
-    p[i] -= 2 * fringe;
+    const arch = T.MathUtils.smoothstep(y, 2, 19);
+    p[i + 2] -= fringe * T.MathUtils.smoothstep(-x, 36, 65) * (34 - 19 * arch);
+    p[i + 1] += fringe * (7 - 9 * arch);
+    p[i] += 2 * fringe * arch;
+    const bang =
+      T.MathUtils.smoothstep(z, 68, 91) * falloff((x + 12) / 35, (y - 25) / 30);
+    p[i + 1] -= 5.3 * bang;
+    p[i + 2] -= 4 * bang;
+    const nape =
+      T.MathUtils.smoothstep(-z, 24, 74) * T.MathUtils.smoothstep(-y, 24, 68);
+    p[i + 1] += 6 * nape;
+    p[i + 2] -= 10 * falloff((y - 14) / 54, (z + 98) / 48);
   }
   const g = new T.BufferGeometry();
   g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
