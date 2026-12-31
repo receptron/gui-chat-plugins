@@ -65,7 +65,7 @@ async function start() {
       expression: { smile: 0.82, gaze: -0.74 },
     },
     joy: {
-      rotation: [-0.125, 0.166, 0.126],
+      rotation: [-0.204, 0.211, 0.2],
       expression: { smile: 1, blink: 1, open: 0.94 },
     },
     wink: {

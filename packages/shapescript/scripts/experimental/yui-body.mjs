@@ -65,8 +65,8 @@ export function addBody(group) {
   // skull base and waist. Garment seams and buttons share the same offset.
   function shoulderOffset(y) {
     return (
-      24 *
-      T.MathUtils.smoothstep(-y, 76, 168) *
+      14 *
+      T.MathUtils.smoothstep(-y, 85, 149) *
       T.MathUtils.smoothstep(y, -443, -237)
     );
   }
@@ -193,9 +193,9 @@ export function addBody(group) {
             0.135 * band(x - 11, 30) -
             0.13 * dip -
             0.23 * band(y + 164 - 14 * (1 - front ** 1.2), 4) -
-            0.42 * band(y + 89 - 0.17 * x, 27) +
+            0.44 * band(y + 91 - 0.12 * x, 29) +
             0.042 * tendon +
-            0.022 * Math.sin(x * 337 + y * 482);
+            0.009 * Math.sin(x * 337 + y * 482);
           tints.push(shade, shade ** 1.11, shade ** 1.28);
         }
         attr.push(p[0], p[1], p[2] - shoulderOffset(p[1]));
@@ -243,13 +243,14 @@ export function addBody(group) {
     neck,
     [
       [-53, 1, 34, 38, 0],
-      [-93, 3, 36, 38, -6],
-      [-123, 3, 37, 40, -11],
-      [-147, 3, 49, 44, -15],
+      [-89, 3, 36, 38, -5],
+      [-101, 3, 36, 37, -6],
+      [-123, 3, 37, 39, -9],
+      [-147, 3, 49, 44, -13],
       [-170, 0, 70, 48, -17],
       [-189, 0, 86, 49, -19],
     ],
-    { columns: 64 },
+    { columns: 52 },
   );
   loft(
     tee,

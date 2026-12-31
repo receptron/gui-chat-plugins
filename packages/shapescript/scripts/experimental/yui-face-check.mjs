@@ -32,7 +32,7 @@ for (const state of [
 ]) {
   pose(state);
   for (const [i, cap] of caps.entries()) {
-    const center = new Vector3(i ? 25.62 : -29.13, i ? 2.6 : 0.88, 54);
+    const center = new Vector3(i ? 25.62 : -29.13, i ? 2.6 : 0.88, 51);
     for (let k = 0; k < cap.count; k++) {
       const radius = point.fromBufferAttribute(cap, k).distanceTo(center);
       maxError = Math.max(maxError, Math.abs(radius - 22));
@@ -69,8 +69,10 @@ for (const arch of ["Upper", "Lower"]) {
   }
   pose({});
   const rest = teeth.quaternion.clone();
+  assert.ok(!teeth.visible && !gums.visible);
   pose({ smile: 1, open: 0.94 });
   assert.equal(teeth.quaternion.equals(rest), arch === "Upper");
+  assert.ok(teeth.visible && gums.visible);
   assert.ok(teeth.quaternion.equals(gums.quaternion));
 }
 

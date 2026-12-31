@@ -2455,6 +2455,151 @@ export function addHair(head) {
       }
     }
   }
+
+  // Round the occipital silhouette and gather the dry ends at the nape.
+  for (let i = 0; i < p.length; i += 3) {
+    const x = p[i],
+      y = p[i + 1],
+      z = p[i + 2];
+    const back = T.MathUtils.smoothstep(-z, -22, 90);
+    const mass = falloff((y + 14) / 95, 0);
+    const push = back * (27 * mass - 9 * T.MathUtils.smoothstep(-y, 42, 109));
+    p[i + 2] -= push;
+    p[i] += push * portraitSlope;
+    p[i + 1] -= T.MathUtils.smoothstep(y, 55, 121) * 4;
+    const sweep =
+      T.MathUtils.smoothstep(-z, 30, 93) * T.MathUtils.smoothstep(-y, -40, 5);
+    p[i + 2] +=
+      sweep * (12 * falloff(y / 16, 0) - 9 * falloff((y + 36) / 29, 0));
+    p[i + 1] -= sweep * 8;
+    const temple =
+      T.MathUtils.smoothstep(Math.abs(x), 55, 86) *
+      falloff((z + 21) / 49, (y - 1) / 48);
+    p[i + 1] += temple * 17;
+    const band = y - 0.54 * z - 0.003 * z * z + 5 * sin(z * 0.041 + y * 0.028);
+    const phase = 0.34 * band;
+    const rib = cos(phase) + 0.49 * cos(phase * 3.1);
+    const side = T.MathUtils.smoothstep(Math.abs(x), 59, 92);
+    const envelope = side * falloff((y - 14) / 67, (z + 21) / 69);
+    p[i] += Math.sign(x) * envelope * 1.8 * rib;
+    const shade = 1 + envelope * (0.72 + 0.68 * rib + 0.32 * cos(phase * 6));
+    c[i] *= shade;
+    c[i + 1] *= shade;
+    c[i + 2] *= shade;
+  }
+
+  // Sweep overlapping ridges from the part around the occipital curve.
+  for (const side of [-1, 1]) {
+    for (let l = 0; l < 4; l++) {
+      const q = l / 3;
+      const path = new T.CatmullRomCurve3([
+        new V(side * (31 - 25 * q), 87 + 9 * q, 50 - 42 * q),
+        new V(side * (73 - 41 * q), 63 + 22 * q, 29 - 47 * q),
+        new V(side * (91 - 34 * q), 30 + 30 * q, -8 - 56 * q),
+        new V(side * (100 - 42 * q), 4 + 27 * q, -41 - 49 * q),
+        new V(side * (95 - 51 * q), -19 + 22 * q, -67 - 39 * q),
+        new V(side * (87 - 53 * q), -37 + 18 * q, -85 - 19 * q),
+        new V(side * (80 - 42 * q), -52 + 11 * q, -91 - 14 * q),
+        new V(side * (72 - 34 * q), -54 - 6 * q, -101 + 14 * q),
+      ]);
+      grid(
+        17,
+        6,
+        (t) => {
+          const at = path.getPointAt(t);
+          const span = new V(side * 0.75, 0.1, -0.65)
+            .cross(path.getTangentAt(t))
+            .normalize();
+          const axis = path.getTangentAt(t).cross(span).normalize();
+          return (u) => {
+            const taper =
+              (0.35 + 0.65 * sin(t * PI)) *
+              (1 - T.MathUtils.smoothstep(t, 0.69, 1));
+            const a = u * 2 * PI;
+            return [
+              at
+                .clone()
+                .addScaledVector(span, 10 * taper * cos(a))
+                .addScaledVector(axis, 4 * taper * sin(a)),
+              1.52 + 0.78 * sin(3 * a + 2 * t) + 0.16 * cos(a),
+            ];
+          };
+        },
+        true,
+        true,
+      );
+    }
+  }
+
+  for (let i = 0; i < p.length; i += 3) {
+    const x = p[i],
+      y = p[i + 1],
+      z = p[i + 2];
+    const temple =
+      T.MathUtils.smoothstep(Math.abs(x), 48, 79) *
+      falloff((z + 15) / 58, (y + 25) / 47);
+    p[i + 2] -= 13.12 * temple;
+    p[i + 1] +=
+      5 * temple -
+      6 * T.MathUtils.smoothstep(y, 58, 121) -
+      10 * falloff((y + 76) / 28, (z + 42) / 44);
+    const crest = T.MathUtils.smoothstep(z, 52, 90) * falloff((y - 46) / 36, 0);
+    p[i + 2] += crest * 7;
+    const flare =
+      falloff((y + 24) / 33, (z + 31) / 51) *
+      T.MathUtils.smoothstep(Math.abs(x), 66, 92);
+    p[i] += Math.sign(x) * flare * 5.3999999999999995;
+    p[i + 1] -= 7 * flare;
+    p[i + 2] -= 8 * flare;
+    const loose =
+      falloff((x + 46) / 34, (y - 34) / 34) * T.MathUtils.smoothstep(z, 45, 86);
+    p[i] -= 4 * loose;
+    p[i + 1] += 1.52 * loose;
+    p[i + 2] -= 8 * loose;
+    const tip = T.MathUtils.smoothstep(-z, 69, 113);
+    p[i + 2] += tip * (5 + 1 * falloff((y + 15) / 18, 0));
+    p[i + 1] -= tip * 6;
+    const limit = 117 - 0.005 * (y - 7) ** 2 + 4 * sin(0.09 * y);
+    const drift = Math.max(0, -p[i + 2] - limit);
+    p[i + 2] += (tip * drift * drift) / (drift + 12);
+    const lower = falloff((z + 80) / 29, (y + 42) / 32);
+    p[i + 2] -= lower * (8 + 6 * sin(0.17 * x));
+    p[i + 1] -= lower * (3 + 8 * cos(0.14 * x));
+    p[i + 2] += tip * 4 * falloff((y - 9) / 11, 0);
+    p[i + 2] +=
+      T.MathUtils.smoothstep(z, 35, 95) * falloff((y - 24) / 34, 0) * 4;
+    p[i + 1] -=
+      falloff((z + 12) / 37, (y - 8) / 27) *
+      3.5 *
+      T.MathUtils.smoothstep(Math.abs(x), 59, 88);
+    p[i + 1] -= 8 * falloff((z + 78) / 31, (y + 41) / 27);
+    p[i + 2] -= 6 * falloff((z + 75) / 29, (y + 19) / 22);
+    const flyaway =
+      falloff((x + 34) / 35, (y - 24) / 26) * T.MathUtils.smoothstep(z, 60, 85);
+    p[i + 2] -= flyaway * 4;
+    p[i] -= flyaway * 2;
+    p[i + 1] += 4 * T.MathUtils.smoothstep(y, 60, 110);
+
+    const end = falloff((z + 39) / 41, (y + 69) / 26);
+    p[i + 2] -= end * (6 + 4 * sin(0.31 * x));
+    p[i + 1] += end * (6 + 3 * sin(0.21 * x));
+    const volume = falloff((z + 15) / 31, (y + 45) / 24);
+    p[i + 2] += volume * 4;
+    p[i] += Math.sign(x) * volume * 6;
+    const side = T.MathUtils.smoothstep(Math.abs(x), 60, 90);
+    const wave = cos(0.37 * (y - 0.47 * z) + sin(0.11 * z));
+    const tint =
+      1 +
+      side *
+        falloff((y + 12) / 71, (z + 32) / 64) *
+        0.87 *
+        (0.32 + 0.46 * wave);
+    c[i] *= tint;
+    c[i + 1] *= tint;
+    c[i + 2] *= tint;
+    p[i + 1] -= 10 * falloff((y + 76) / 32, (z + 12) / 36);
+    p[i + 1] -= 7 * temple;
+  }
   const g = new T.BufferGeometry();
   g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
   g.setAttribute("position", new T.Float32BufferAttribute(p, 3));
@@ -2500,10 +2645,10 @@ export function addHair(head) {
       roughness: 0.27,
     }),
   );
-  clip.position.set(76.9, 40.6, 43);
+  clip.position.set(80.7, 38.2, 35);
   clip.quaternion.setFromUnitVectors(
     new V(0, 1, 0),
-    new V(0.36, 0.215, -1).normalize(),
+    new V(0.37, 0.145, -1).normalize(),
   );
   const pin = clip.geometry.attributes.position;
   for (let i = 0; i < pin.count; i++) {
