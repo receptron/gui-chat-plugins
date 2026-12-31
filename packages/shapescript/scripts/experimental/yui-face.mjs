@@ -352,9 +352,13 @@ function grid(
             for (let n = 0; n < 3; n++)
               gains[i + n] = gain(pos.getX(k), y, z, n);
           // The calibrated pigment contains the open eye shadow.
-          // Fade that imprint when the upper lid covers the globe.
+          // Fade that imprint on closure and the baked shadow on the moving chin.
           const release = squint
-            ? 0.88 * squint * bell((abs(x) - 27) / 24, (y - 8) / 15)
+            ? squint *
+              max(
+                0.88 * bell((abs(x) - 27) / 24, (y - 8) / 15),
+                T.MathUtils.smoothstep(-y, 77, 90),
+              )
             : 0;
           tint.setXYZ(
             k,
@@ -730,25 +734,27 @@ export function addFace(head, eyes = null) {
     const dz = (y + 24) * sin(angle) + z * (cos(angle) - 1);
     const corners = smile * frontWeight * bell((a - 24) / 14, (y + 53) / 13);
     const fold = smile * frontWeight * bell((a - 29) / 5.5, (y + 53) / 6);
+    // Preserve the fitted lip rim while spreading the cheek laterally.
+    const padWeight = T.MathUtils.smoothstep(a, 28, 44);
     pos.setXYZ(
       k,
       x +
         Math.sign(x) *
           (2.51 * cheek +
-            4.1 *
+            (4.1 - 2.8 * padWeight) *
               smile *
               open *
               frontWeight *
               bell((a - 33) / 15, (y + 72) / 24) +
             1.41 * smile * frontWeight * bell((a - 11) / 6, (y + 37) / 6)),
       y +
-        9.5 * cheek +
+        (9.5 - 1.2 * padWeight) * cheek +
         2.06 * roll +
         dy +
         2.1 * corners +
         5.25 * smile * open * frontWeight * bell(x / 17, (y + 34) / 9),
       z +
-        6.4 * cheek +
+        (6.4 - 1.7 * padWeight) * cheek +
         2.26 * smile * frontWeight * bell((a - 28) / 19, (y + 39) / 16) +
         1.74 * roll +
         dz -
@@ -805,6 +811,48 @@ export function addFace(head, eyes = null) {
           sin(PI * u) ** (0.95 - 0.28 * smile * open) *
           T.MathUtils.smoothstep(sin(PI * u), 0, 0.38);
       }
+    }
+
+    // Tuck the ramus behind the cheek, preserving its frontal projection.
+    // Round the chin separately so the throat can join a shallow jawline.
+    const jaw =
+      T.MathUtils.smoothstep(-y, 41, 84) *
+      T.MathUtils.smoothstep(z, -32, 10) *
+      (1 - T.MathUtils.smoothstep(z, 22, 72));
+    z -= 4 * jaw;
+    z += 1.35 * bell((y + 91) / 7) * T.MathUtils.smoothstep(z, 62, 81);
+    x += 4 * jaw * portraitSlope;
+    y +=
+      T.MathUtils.smoothstep(-y, 78, 100) *
+        (3.9 * bell((z - 40) / 18) + 1.5 * bell((z - 64) / 17)) -
+      1.5 *
+        bell((z - 17) / 27, (y + 74) / 21) *
+        T.MathUtils.smoothstep(abs(x), 14, 33);
+    // The lower cheek follows the opening jaw before the central chin.
+    // Keep the lateral spread clear of the lid seam and the oral cavity.
+    const laugh =
+      smile *
+      open *
+      max(
+        T.MathUtils.smoothstep(-y, 71, 82),
+        T.MathUtils.smoothstep(abs(x), 23, 38),
+      );
+    if (laugh) {
+      const side =
+        T.MathUtils.smoothstep(abs(x), 23, 54) *
+        T.MathUtils.smoothstep(-y, 18, 42);
+      const back = T.MathUtils.smoothstep(55 - z, 0, 58);
+      const jawDrop = T.MathUtils.smoothstep(-y, 76 - 29 * side, 96 - 3 * side);
+      y -= laugh * jawDrop * (9 + 4 * (1 - bell(x / 36)) - 5 * back);
+      x += laugh * side * Math.sign(x) * (4 - 8 * back) * bell((y + 52) / 41);
+      z += laugh * side * 8 * bell((y + 52) / 41, (z - 28) / 32);
+      x +=
+        laugh *
+        3 *
+        Math.sign(x) *
+        T.MathUtils.smoothstep(abs(x), 0, 26) *
+        T.MathUtils.smoothstep(-y, 81, 99) *
+        T.MathUtils.smoothstep(z, 8, 40);
     }
     deform(pos, k, x, y, z);
   }
