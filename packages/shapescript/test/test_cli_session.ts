@@ -322,7 +322,9 @@ describe("mulmo3d render-server", () => {
         out: "a.png",
         options: ["--backend", "webgpu"],
       },
-      { id: 10, file: "scene.shape", out: "a.png" },
+      { id: 10, file: "scene.shape", out: "h.png", options: ["--help"] },
+      { id: 11, file: "scene.shape", out: "h.png", options: ["-h"] },
+      { id: 12, file: "scene.shape", out: "a.png" },
     ]);
     assert.equal(code, 0);
     const kinds = answers.slice(1).map((answer) => answer.error?.kind);
@@ -338,12 +340,31 @@ describe("mulmo3d render-server", () => {
       "request",
       "usage",
       "request",
+      "request",
+      "request",
       undefined,
     ]);
+    assert.match(answers[12]?.error?.message ?? "", /takes no --help/);
     assert.match(answers[7]?.error?.message ?? "", /already exists/);
     assert.equal(read("there.png"), "kept");
     assert.match(answers[8]?.error?.message ?? "", /cannot read missing/);
-    assert.equal(answers[12]?.ok, true);
+    assert.equal(answers[14]?.ok, true);
+  });
+
+  it("says a model's warnings of the requests that drew it only", async () => {
+    write("scene.shape", "cube");
+    const { answers } = await serve([
+      { file: "scene.shape", out: "a.png" },
+      {
+        source: "sphere",
+        out: "replay.html",
+        options: ["--vertex-cache", "take.json"],
+      },
+    ]);
+    assert.deepEqual(answers[1]?.warnings, ["built 1"]);
+    // (It fails or not: either way it drew nothing, and says nothing of
+    // the cube.)
+    assert.ok(!answers[2]?.warnings?.includes("built 1"));
   });
 
   it("takes other render options as words, and a model built with them is another", async () => {
@@ -429,5 +450,14 @@ describe("keyOf", () => {
       keyOf({ ...job, impostors: new Uint8Array([1, 2, 4]) }),
     );
     assert.notEqual(one, keyOf(job));
+  });
+  it("tells a Buffer as the bytes it is, and not a number a byte", () => {
+    // (What `readFile` answers: it writes itself as JSON before a replacer
+    // is asked.)
+    const bytes = new Uint8Array([1, 2, 3]);
+    assert.equal(
+      keyOf({ ...job, impostors: Buffer.from(bytes) }),
+      keyOf({ ...job, impostors: bytes }),
+    );
   });
 });

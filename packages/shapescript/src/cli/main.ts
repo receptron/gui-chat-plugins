@@ -200,6 +200,9 @@ export interface CliDeps {
     held?: (job: Parameters<WithFrames>[0]) => boolean;
     /** Told a failure as it was thrown, before it is said in words. */
     failed?: (error: unknown) => void;
+    /** Told a file `render` wrote that it does not name on its output (the
+     *  record beside a frame of `--evidence`), as it would be shown. */
+    wrote?: (shown: string) => void;
   };
 }
 
@@ -757,6 +760,7 @@ async function render(
         sidecar(label),
         new TextEncoder().encode(JSON.stringify(record, null, 2) + "\n"),
       );
+      deps.request?.wrote?.(sidecar(label));
     }
   };
   if (options.times === undefined) {

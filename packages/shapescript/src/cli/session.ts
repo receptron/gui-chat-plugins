@@ -116,17 +116,24 @@ const since = (from: number): number => Math.round(now() - from);
 const sha256 = (bytes: string | Uint8Array): string =>
   createHash("sha256").update(bytes).digest("hex");
 
+/** A job with each run of bytes as its hash. (Before it is written as JSON:
+ *  a Node `Buffer` writes itself there a number a byte, and is never shown
+ *  to a replacer as bytes.) */
+const hashed = (value: unknown): unknown =>
+  ArrayBuffer.isView(value)
+    ? `bytes:${sha256(new Uint8Array(value.buffer, value.byteOffset, value.byteLength))}`
+    : Array.isArray(value)
+      ? value.map(hashed)
+      : typeof value === "object" && value !== null
+        ? Object.fromEntries(
+            Object.entries(value).map(([name, each]) => [name, hashed(each)]),
+          )
+        : value;
+
 /** What a model is built from, as one word: two jobs of the same word build
- *  the same model. (Bytes are told by their hash, and a function by
- *  nothing: it builds nothing.) */
+ *  the same model. (A function is told by nothing: it builds nothing.) */
 export const keyOf = (job: FrameJob): string =>
-  sha256(
-    JSON.stringify(job, (_, value: unknown) =>
-      ArrayBuffer.isView(value)
-        ? `bytes:${sha256(new Uint8Array(value.buffer, value.byteOffset, value.byteLength))}`
-        : value,
-    ),
-  );
+  sha256(JSON.stringify(hashed(job)));
 
 /** The name a script that came in its request goes by, in a diagnostic. */
 const SOURCE_NAME = "source";
@@ -164,6 +171,12 @@ function argvOf(request: Record<string, unknown>): string[] {
         '"options" must be a list of words, as on a render command line',
       );
     const words = options as string[];
+    // (The command line answers these with its help and exit code 0, which
+    // would be told here as a frame drawn.)
+    if (words.includes("--help") || words.includes("-h"))
+      throw new RequestError(
+        "a render request takes no --help: run mulmo3d render-server --help",
+      );
     const backend = words.findIndex((word) => /^--backend(=|$)/.test(word));
     if (
       backend >= 0 &&
@@ -230,7 +243,7 @@ export async function serveSession(
       }
     | undefined;
   /** The request being answered. */
-  let lap = { buildMs: 0, renderMs: 0, rebuilt: false };
+  let lap = { buildMs: 0, renderMs: 0, rebuilt: false, drew: false };
 
   const frames: WithFrames = async (options, use) => {
     const key = keyOf(options);
@@ -259,6 +272,7 @@ export async function serveSession(
         lap.renderMs += since(from);
       }
     };
+    lap.drew = true;
     const { draw, views } = model.built;
     const timedViews =
       views &&
@@ -285,7 +299,9 @@ export async function serveSession(
     request: Record<string, unknown>,
   ): Promise<object> => {
     const from = now();
-    lap = { buildMs: 0, renderMs: 0, rebuilt: false };
+    lap = { buildMs: 0, renderMs: 0, rebuilt: false, drew: false };
+    /** What it wrote beside the files it names on its output. */
+    const beside: string[] = [];
     const timing = (): Timing => ({
       buildMs: lap.buildMs,
       renderMs: lap.renderMs,
@@ -305,6 +321,7 @@ export async function serveSession(
           : {}),
         held: (job) => model?.key === keyOf(job),
         failed: (error) => (thrown = error),
+        wrote: (shown) => beside.push(shown),
       },
     });
     if (code === 0)
@@ -312,9 +329,13 @@ export async function serveSession(
         id,
         ok: true,
         out: request.out,
-        files: filesOf(stdout),
+        files: [...filesOf(stdout), ...beside],
         rebuilt: lap.rebuilt,
-        warnings: [...(model?.warnings ?? []), ...linesOf(stderr)],
+        // (Of the model in the browser, where this request drew it.)
+        warnings: [
+          ...((lap.drew && model?.warnings) || []),
+          ...linesOf(stderr),
+        ],
         timing: timing(),
       };
     return {
