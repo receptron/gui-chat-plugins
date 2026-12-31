@@ -50,10 +50,10 @@ export function addHair(head) {
         const { x, y } = pt;
         brightness *=
           0.82 +
-          1.8 *
+          0.76 *
             falloff((x + 5) / 24, (y - 51) / 27) *
             T.MathUtils.smoothstep(pt.z, 45, 70) +
-          0.95 * falloff((x + 8) / 66, (y - 81) / 32) +
+          1.35 * falloff((x + 8) / 66, (y - 81) / 32) +
           0.35 * falloff((x - 70) / 47, (y - 29) / 35);
         uv.push(j / n, i / m);
         c.push(base.r * brightness, base.g * brightness, base.b * brightness);
@@ -2404,6 +2404,57 @@ export function addHair(head) {
     p[i] -= dz * portraitSlope;
     p[i + 2] += dz;
   }
+  // Group the silhouette into swept curls, keeping the fine tips inside the arc.
+  for (let i = 0; i < p.length; i += 3) {
+    const x = p[i],
+      y = p[i + 1],
+      z = p[i + 2];
+    const side = Math.sign(x);
+    const rim = T.MathUtils.smoothstep(Math.abs(x), 70, 101);
+    const curl = falloff((y + 13) / 24, 0);
+    p[i] +=
+      side *
+      rim *
+      (4 * curl - (i >= wispStart ? 7 : 1) * falloff((y - 8) / 39, 0));
+    const arcLimit = 90 + 5 * falloff((y + 12) / 24, 0);
+    const excess = Math.max(0, Math.abs(p[i]) - arcLimit);
+    p[i] -= (side * 0.5 * excess * excess) / (4 + excess);
+    const front = T.MathUtils.smoothstep(z, 32, 81);
+    const crown = front * falloff((x + 22) / 51, (y - 68) / 40);
+    const line = x - 0.64 * y + 0.006 * (y - 63) ** 2;
+    const glimmer = cos(0.52 * line + 0.64 * sin(line * 0.27));
+    const shine = 1 + crown * (0.19 + 0.38 * glimmer + 0.19 * cos(1.67 * line));
+    c[i] *= shine;
+    c[i + 1] *= shine;
+    c[i + 2] *= shine;
+    p[i + 1] +=
+      5 * falloff((x + 34) / 42, (y - 79) / 42) * front -
+      3 * falloff((x - 10) / 12, (y - 95) / 20);
+  }
+  // Relax individual guides after the final temple and depth corrections.
+  // Keep the root and tip fixed, and avoid averaging across neighboring locks.
+  const guides = [
+    ...locks.slice(1),
+    ...strands.map(([start, end]) => ({
+      start,
+      n: 2,
+      m: (end - start) / 6 - 1,
+    })),
+  ];
+  const previousFinal = new Float32Array(p.length);
+  for (let pass = 0; pass < 9; pass++) {
+    previousFinal.set(p);
+    for (const { start, m, n } of guides) {
+      const stride = 3 * n;
+      for (let i = start + stride; i < start + m * stride; i++) {
+        p[i] +=
+          0.31 *
+          (previousFinal[i - stride] +
+            previousFinal[i + stride] -
+            2 * previousFinal[i]);
+      }
+    }
+  }
   const g = new T.BufferGeometry();
   g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
   g.setAttribute("position", new T.Float32BufferAttribute(p, 3));
@@ -2426,7 +2477,7 @@ export function addHair(head) {
     radial.fromArray(p, i * 3);
     radial.y = Math.max(0, radial.y - 8);
     radial.normalize();
-    n.lerp(radial.multiplyScalar(n.dot(radial) < 0 ? -1 : 1), 0.42).normalize();
+    n.lerp(radial.multiplyScalar(n.dot(radial) < 0 ? -1 : 1), 0.28).normalize();
     normals.setXYZ(i, n.x, n.y, n.z);
   }
   const hair = new T.Mesh(
@@ -2435,7 +2486,7 @@ export function addHair(head) {
       map,
       color: new T.Color(0.3, 0.3, 0.3),
       vertexColors: true,
-      roughness: 0.68,
+      roughness: 0.59,
       side: T.DoubleSide,
     }),
   );
