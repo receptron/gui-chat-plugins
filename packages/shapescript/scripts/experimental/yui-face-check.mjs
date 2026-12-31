@@ -88,3 +88,24 @@ assert.equal(lower.rotation.x, 0);
 pose({ open: 0.8 });
 assert.equal(lower.rotation.x, plain);
 assert.equal(gum.rotation.x, plain);
+
+// Sample the transition, not just its endpoints. The two lids can travel
+// independently near each canthus but must never cross on the globe.
+for (const smile of [0, 1]) {
+  let previous;
+  for (const blink of [0, 0.25, 0.5, 0.75, 1]) {
+    pose({ blink, smile, open: smile * 0.94 });
+    const gaps = [];
+    for (const [i, cap] of caps.entries()) {
+      const width = margins[2 * i].count / 2;
+      for (let j = 0; j < width; j++) {
+        const gap = cap.getY(cap.count - width + j) - cap.getY(j);
+        assert.ok(gap >= -1e-5);
+        if (!j || j === width - 1) assert.ok(Math.abs(gap) < 1e-5);
+        if (previous) assert.ok(gap <= previous[gaps.length] + 1e-5);
+        gaps.push(gap);
+      }
+    }
+    previous = gaps;
+  }
+}
