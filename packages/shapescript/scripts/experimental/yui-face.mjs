@@ -233,7 +233,7 @@ function facialDepth(x, y, z) {
         2.95 * bell(x / 21, (y + 97) / 5.7) -
         0.1 * bell((abs(x) - 21) / 10, (y + 58) / 10)) +
     0.92 * noseTip +
-    1.35 * orbital +
+    0.95 * orbital +
     lower -
     1.55 * pad +
     1.6 * smoothstep(z, 30, 73) * bell(x / 35, (y - 30) / 18) +
@@ -425,7 +425,7 @@ function grid(
     }
     // Preserve the portrait projection while recessing the eyes relative to
     // the bridge. Translate the spherical cap and its shared rim rigidly.
-    const setback = 9.8;
+    const setback = 3;
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i),
         y = pos.getY(i),
@@ -444,7 +444,7 @@ function grid(
       const bridge =
         (1 - smoothstep(abs(x), 4, 13)) *
         smoothstep(z, 25, 60) *
-        (5.4 * bell((y - 7) / 16) + 3.8 * bell((y + 16) / 14));
+        (3.1 * bell((y - 7) / 16) + 3.8 * bell((y + 16) / 14));
       const arch =
         brow * bell((y - 22) / 24) * smoothstep(z, 31, 62) * bell(x / 37);
       const side = 1 - smoothstep(abs(x), 30, 54);
@@ -453,7 +453,7 @@ function grid(
       const dz =
         -setback * orbital +
         bridge +
-        1.05 * arch +
+        0.42 * arch +
         (3 + 1.3 * bell((y + 52) / 6) - 0.8 * bell((y + 37) / 5)) *
           side *
           smoothstep(z, 35, 82) *
