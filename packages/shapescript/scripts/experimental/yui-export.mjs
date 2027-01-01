@@ -32,7 +32,8 @@ export async function yuiGlb(head, body) {
       // The live portrait uses local fill light above unity. glTF COLOR_0
       // must be normalized. Clamp on a private snapshot only.
       const color = mesh.geometry.getAttribute("color");
-      if (color?.array.some((v) => v > 1)) {
+      // Normalized integer colors already decode to unit values.
+      if (color && !color.normalized && color.array.some((v) => v > 1)) {
         mesh.geometry = mesh.geometry.clone();
         const values = mesh.geometry.getAttribute("color").array;
         for (let i = 0; i < values.length; i++)
