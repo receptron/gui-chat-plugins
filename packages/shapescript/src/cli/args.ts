@@ -119,6 +119,7 @@ export interface CliOptions {
   fonts?: string;
   /** A local terrain ZIP, for a script's own `terrain` block. */
   terrain?: string;
+  model?: string;
   geometries?: Record<string, string>;
   bundleGeometry?: string;
   textures?: Record<string, string>;
@@ -188,6 +189,7 @@ ${MATERIAL_HELP}
   mulmo3d impostor embed part.shape -o packed.shape
   mulmo3d render scene.shape --time 1 -o frame.png [--impostors scene.imp]
   mulmo3d render scene.shape --times 0,1,2 -o frames
+  mulmo3d render-server [--software]   (one browser for many renders: a line of JSON a request)
   mulmo3d render scene.shape --pass depth --time 1 -o depth.png
   mulmo3d inspect scene.shape [--backend webgpu|webgl] [--time 1] [--json]
   mulmo3d movie scene.shape [--fps 24] [--start 0] [--end 2] -o movie.mp4
@@ -227,6 +229,11 @@ Commands:
             maximum fraction of pixels changing by >8 levels (0.001).
   render  Draw one frame as a PNG (--time), or several into a directory
           (--times, as frame-0001.png …).
+  render-server
+          Keep one browser and draw for as long as its input lasts: a quick
+          render after each edit. Each input line is a render request as
+          JSON, each answered with one line of JSON. A script that has not
+          changed is not built again. See mulmo3d render-server --help.
   movie   Draw every frame from --start to --end (the motion's length by
           default) and encode an MP4, with the model's sound. An export:
           only when a video file is explicitly asked for.
@@ -361,6 +368,9 @@ Options:
                        Repeat for different names. Each PNG is at most 4 MB,
                        2048 per side and 3 million pixels. The 128 MiB decoded
                        budget includes all imported pictures.
+  --model <file.glb>   One explicit local static GLB for check, render or movie.
+                       Match the basename in model "file.glb". Max 12 MB.
+                       Embed textures as PNG for native WebGPU.
   --terrain <file.zip> A local terrain ZIP (height.f32, surface.u8 and
                        terrain.json), for the script's own terrain { … }: at
                        most 12 MB. Not with an imported terrain part, which
@@ -476,6 +486,7 @@ const VALUED: Record<string, readonly Command[]> = {
   ],
   fonts: SCENES,
   terrain: SCENES,
+  model: ["check", "render", "movie"],
   geometry: SCENES,
   "bundle-geometry": ["check"],
   texture: SCENES,
@@ -888,6 +899,8 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
   if (textures.size) options.textures = Object.fromEntries(textures);
   const fonts = text("fonts");
   if (fonts !== undefined) options.fonts = fonts;
+  const model = text("model");
+  if (model !== undefined) options.model = model;
   const terrain = text("terrain");
   if (terrain !== undefined) options.terrain = terrain;
   const width = text("width");

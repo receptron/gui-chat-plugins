@@ -1,3 +1,4 @@
+import { loadGlb } from "../shapescript/glb";
 import { exposureAt } from "../display/exposure";
 import { attachVertexCache, replayReach } from "./vertexReplay";
 import { createMeter } from "./frameMeter";
@@ -96,6 +97,7 @@ export interface PageJob {
   physicsBake?: string;
   volumePieces?: number;
   impostorPieces?: number;
+  glb?: { name: string; pieces: number };
   meter?: boolean | "preview";
   profile?: boolean;
   evidence?: boolean;
@@ -396,6 +398,7 @@ function makeStage(
   survey: Survey | undefined,
   impostors?: Uint8Array,
   volumeCache?: Uint8Array,
+  localModel?: [string, THREE.Group],
 ): PageOpened & Stage {
   const text = job.physicsBake;
   const model = astToThreeJS(parseShapeScript(job.script), {
@@ -410,7 +413,10 @@ function makeStage(
       : {}),
     ...(job.fonts ? { fonts: job.fonts } : {}),
     ...(pictures ? { textures: pictures } : {}),
-    ...(survey ? { models: new Map([["terrain.zip", survey]]) } : {}),
+    models: new Map<string, THREE.Group>([
+      ...(localModel ? [localModel] : []),
+      ...(survey ? [["terrain.zip", survey] as const] : []),
+    ]),
   });
   const animatedBounds = attachVertexCache(model, job.vertexCache);
   if (impostors) {
@@ -946,6 +952,19 @@ const page: MulmoPage = {
       (job.volumePieces
         ? joinBytes(held.splice(0, job.volumePieces))
         : undefined);
+    const localModel = job.glb
+      ? await loadGlb(
+          joinBytes(held.splice(0, job.glb.pieces)),
+          true,
+          async (bytes, mime) => {
+            const bitmap = await createImageBitmap(
+              new Blob([new Uint8Array(bytes)], { type: mime }),
+              { premultiplyAlpha: "none", colorSpaceConversion: "none" },
+            );
+            return new THREE.Texture(bitmap);
+          },
+        )
+      : undefined;
     const pieces = held;
     held = [];
     const urls =
@@ -966,6 +985,7 @@ const page: MulmoPage = {
         ? joinBytes(pieces.slice(0, job.impostorPieces))
         : undefined,
       volumeCache,
+      job.glb && localModel ? [job.glb.name, localModel] : undefined,
     );
     stage = made;
     return { duration: made.duration, warnings: made.warnings };

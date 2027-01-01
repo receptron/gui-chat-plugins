@@ -63,6 +63,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { createInterface } from "node:readline";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { fontDirectoryLoader, type FontFaces } from "../render/fonts";
@@ -133,6 +134,7 @@ import {
 import { reviewTimes } from "./reviewTimes";
 import { breakdownReport } from "./breakdown";
 import { makeSheet } from "./sheet";
+import { SESSION_HELP, serveSession, type OpenSession } from "./session";
 
 /** `withFrames` of ./frames: a page that draws the script, for as long as
  *  `use` runs. `views` are a frame's passes and what is seen in it: a
@@ -152,6 +154,7 @@ export type WithFrames = (
     texture?: PageJob["texture"];
     /** The survey a `terrain` block draws: a part's, or `--terrain`'s. */
     terrain?: Survey;
+    glb?: { name: string; bytes: Uint8Array };
     vertexCache?: string;
     physicsWindow?: boolean;
     physicsBake?: string;
@@ -189,6 +192,23 @@ export interface CliDeps {
   env: NodeJS.ProcessEnv;
   /** Reads a terrain ZIP, in place of the engine's `loadTerrainZip`. */
   terrain?: TerrainLoader;
+  /** `render-server`: the browser it keeps (./session). */
+  session: OpenSession;
+  /** `render-server`: its requests, a line each. */
+  lines: () => AsyncIterable<string>;
+  /** A command run as a request of `render-server`. */
+  request?: {
+    /** The script, where the request carried it: no file is read for it. */
+    source?: string;
+    /** Whether the model of this job is the one the browser has built: it
+     *  is not built in Node first, to say where it fails. */
+    held?: (job: Parameters<WithFrames>[0]) => boolean;
+    /** Told a failure as it was thrown, before it is said in words. */
+    failed?: (error: unknown) => void;
+    /** Told a file `render` wrote that it does not name on its output (the
+     *  record beside a frame of `--evidence`), as it would be shown. */
+    wrote?: (shown: string) => void;
+  };
 }
 
 const BROWSER_HINT =
@@ -199,6 +219,22 @@ const browserFrames: WithFrames = async (options, use) => {
   const { withFrames } = await import("./frames");
   return withFrames(options, use);
 };
+
+const browserSession: OpenSession = async (options) =>
+  (await import("./frames")).openSession(options);
+
+/** The lines of this process's input. Once no more are asked for, the input
+ *  is let go of: one still open (a pipe nobody has closed) would otherwise
+ *  keep the process from ending. */
+async function* stdinLines(): AsyncGenerator<string> {
+  const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
+  try {
+    yield* lines;
+  } finally {
+    lines.close();
+    process.stdin.destroy();
+  }
+}
 
 // Each loaded when one of its commands is run.
 const doctorGroup: CommandGroup = async (argv, deps) =>
@@ -253,6 +289,7 @@ interface Scene {
   physicsBake?: string;
   volumeCache?: Uint8Array;
   impostors?: Uint8Array;
+  localModel?: [string, import("three").Group];
   /** The script, with each import as its part's block. */
   script: string;
   /** The script as its file has it. */
@@ -266,6 +303,7 @@ interface Scene {
   /** The survey its `terrain` block draws: an imported part's, or the ZIP
    *  of `--terrain`. */
   terrain?: Survey;
+  glb?: { name: string; bytes: Uint8Array };
 }
 
 /** The survey in the ZIP `--terrain` names. Nothing of it is printed. */
@@ -298,7 +336,9 @@ async function readScene(
   const { cwd } = deps;
   let script: string;
   try {
-    script = await readFile(path.resolve(cwd, options.file), "utf8");
+    script =
+      deps.request?.source ??
+      (await readFile(path.resolve(cwd, options.file), "utf8"));
   } catch (error) {
     throw new CliError(`cannot read ${options.file}: ${messageOf(error)}`);
   }
@@ -361,6 +401,21 @@ async function readScene(
         { width, height, data: blank.subarray(0, width * height * 4) },
       ]),
     );
+  }
+  if (options.model !== undefined) {
+    if (options.replayHtml)
+      throw new CliError("Replay HTML cannot embed --model");
+    const file = path.resolve(deps.cwd, options.model),
+      name = path.basename(file);
+    if (!/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.glb$/i.test(name))
+      throw new CliError("Expected a local .glb filename for --model");
+    const { loadGlb, MAX_GLB_BYTES } = await import("../shapescript/glb");
+    const info = await stat(file);
+    if (!info.isFile() || info.size > MAX_GLB_BYTES)
+      throw new CliError("Expected a static GLB file of at most 12 MB");
+    const bytes = await readFile(file);
+    scene.localModel = [name, await loadGlb(bytes, false)];
+    scene.glb = { name, bytes };
   }
   if (linked?.terrain && options.terrain !== undefined)
     throw new CliError(
@@ -433,6 +488,7 @@ const frameOptions = (
   ...(options.supersample ? { supersample: options.supersample } : {}),
   ...(scene.fonts ? { fonts: scene.fonts } : {}),
   ...(scene.texture ? { texture: scene.texture } : {}),
+  ...(scene.glb ? { glb: scene.glb } : {}),
   ...(scene.terrain ? { terrain: scene.terrain } : {}),
   ...(scene.vertexCache !== undefined
     ? { vertexCache: scene.vertexCache }
@@ -463,6 +519,7 @@ async function check(
     scene.terrain,
     !options.legacy,
     scene.vertexCache,
+    scene.localModel,
   );
   if (result.ok && options.bundleGeometry) {
     const bytes = new TextEncoder().encode(scene.source);
@@ -510,6 +567,7 @@ function replayInfo(scene: Scene) {
             input,
             text,
           ),
+    scene.localModel,
   );
   if (scene.volumeCache) bindPlume(result.info.volumes, scene.volumeCache);
   result.duration = Math.max(result.duration, scene.vertexDuration ?? 0);
@@ -647,7 +705,8 @@ async function render(
   const shown = options.out as string;
   const out = path.resolve(deps.cwd, shown);
   // A script that does not build says where, before a browser is started.
-  replayInfo(scene);
+  // (A session's browser may have this very model built: it builds.)
+  if (!deps.request?.held?.(frameOptions(options, scene))) replayInfo(scene);
   if (options.replayHtml) {
     if (scene.terrain) throw new CliError("Replay HTML cannot embed terrain");
     await refuseExisting(out, shown);
@@ -739,6 +798,7 @@ async function render(
         sidecar(label),
         new TextEncoder().encode(JSON.stringify(record, null, 2) + "\n"),
       );
+      deps.request?.wrote?.(sidecar(label));
     }
   };
   if (options.times === undefined) {
@@ -1694,6 +1754,8 @@ export async function run(
     // (Looked up when it is called: nothing is, for a script with no import.)
     fetch: (url, init) => globalThis.fetch(url, init),
     env: process.env,
+    session: browserSession,
+    lines: stdinLines,
     ...given,
   };
   let options: CliOptions | undefined;
@@ -1768,6 +1830,13 @@ export async function run(
           : 0;
       }
     }
+    if (word === "render-server") {
+      if (argv.includes("--help") || argv.includes("-h")) {
+        deps.stdout(SESSION_HELP);
+        return 0;
+      }
+      return await serveSession(argv.slice(1), deps, run);
+    }
     if (word === "gi" && !argv.includes("--help") && !argv.includes("-h")) {
       deps.stdout((await gi(argv, deps.cwd)) + "\n");
       return 0;
@@ -1834,6 +1903,7 @@ export async function run(
           offset = start;
           return { paths: [], impacts: [], dropped: 0 };
         },
+        scene.localModel,
       );
       if (offset === undefined) throw new CliError("Expected a physics block");
       const start = offset;
@@ -1870,6 +1940,7 @@ export async function run(
     }
     return await RUN[parsed.command](parsed, scene, deps);
   } catch (error) {
+    deps.request?.failed?.(error);
     if (error instanceof UsageError) {
       deps.stderr(`mulmo3d: ${error.message}\nRun mulmo3d --help for usage.\n`);
       return 2;

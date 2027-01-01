@@ -163,7 +163,7 @@ For fine distant patterns, try `render --supersample 2` (4× internal pixels, co
 
 Check cuts, fast motion and focus changes within `duration`. Compare mesh counts, triangles and estimated memory after edits. Diagnose with `render --pass` using `depth` (16-bit, bright near, fix `--depth-range near,far` across frames), `normals`, `object-id`, `shadows` (requires `shadow true` on a light) or `lighting`. Name key objects. Use `inspect --time T --json` and each object's `name`, `pixels`, `coverage`, `visible` and `bbox` to spot hidden or small parts.
 
-Run `benchmark` before simplifying. Compare on one machine. Follow `bottleneck` and `advice`. Batch frames to amortize `startup` or `firstFrame`. For high `frames` cost reduce resolution or geometry. A missing browser yields only build timing (exit 1, `ok=false`, null `render` and `bottleneck`). Read `renderError`, install the browser and retry.
+Run `benchmark` before simplifying. Compare on one machine. Follow `bottleneck` and `advice`. Batch frames or use `render-server` to amortize `startup` or `firstFrame`. For high `frames` cost reduce resolution or geometry. A missing browser yields only build timing (exit 1, `ok=false`, null `render` and `bottleneck`). Read `renderError`, install the browser and retry.
 
 ## Review in pictures
 

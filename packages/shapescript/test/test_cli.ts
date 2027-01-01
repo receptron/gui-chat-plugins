@@ -13,6 +13,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough, Writable } from "node:stream";
+import { shapeScriptToGlb } from "../src/core/index";
 import { samples } from "../src/core/samples";
 import { HELP, UsageError, parseArgs } from "../src/cli/args";
 import type { FrameViews } from "../src/cli/frames";
@@ -351,6 +352,29 @@ describe("mulmo3d: the command line", () => {
     assert.equal(fonts.code, 1);
     assert.match(fonts.err, /--fonts nowhere is not a directory/);
   });
+});
+
+it("loads only an explicitly supplied static GLB and forwards its bytes for rendering", async () => {
+  const file = scene('model "prop.glb" {}');
+  const data = await shapeScriptToGlb("cube");
+  writeFileSync(path.join(dir, "prop.glb"), data);
+  const args = [file, "--model", "prop.glb"];
+  assert.match((await cli(["check", file])).err, /No GLB/);
+  assert.equal((await cli(["check", ...args])).code, 0);
+  const asked: Parameters<WithFrames>[0][] = [];
+  const result = await cli(["render", ...args, "-o", "test.png"], {
+    frames: fakeFrames(asked),
+  });
+  assert.equal(result.code, 0, result.err);
+  assert.equal(asked[0]?.glb?.name, "prop.glb");
+  assert.deepEqual(
+    new Uint8Array(asked[0]?.glb?.bytes ?? []),
+    new Uint8Array(data),
+  );
+  scene('model "other.glb" {}');
+  assert.match((await cli(["check", ...args])).err, /No GLB/);
+  writeFileSync(path.join(dir, "prop.glb"), data.slice(0, 15));
+  assert.match((await cli(["check", ...args])).err, /Invalid or oversized GLB/);
 });
 
 describe("mulmo3d check", () => {

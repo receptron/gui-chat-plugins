@@ -58,13 +58,20 @@ export function jsonOf(
 }
 
 /** Refuse `bytes` unless it is a self-contained VRM 1.0 of a sensible size. */
-export function checkVrm(name: string, bytes: ArrayBuffer): void {
+export function checkVrm(
+  name: string,
+  bytes: ArrayBuffer,
+  allowLegacy = false,
+): void {
   const fail = (why: string): never => {
     throw new Error(`VRM "${name}" was not loaded: ${why}`);
   };
   const json = jsonOf(bytes, fail);
   const spec = json.extensions?.VRMC_vrm?.specVersion;
-  if (spec !== "1.0")
+  if (
+    spec !== "1.0" &&
+    !(allowLegacy && !json.extensions?.VRMC_vrm && json.extensions?.VRM)
+  )
     fail(
       json.extensions?.VRM
         ? "it is a VRM 0.x file — export it as VRM 1.0"

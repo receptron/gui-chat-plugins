@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.111.0
+
+- Build the offline Yui expression study and export a static pose. CLI check, render and movie accept one explicit local GLB via `--model` on both rendering paths.
+
+- [Local character study](docs/portrait-vrm.md) compares a built-in rig with VRM avatars, including a reference overlay and PNG export. WebGPU hosts can pass an MToon material class. VRM 0.x loading requires explicit experimental opt-in.
+
 ## 8.110.0
 
 - [Anime portraits](docs/portrait.md) add optional cheek, jaw, pupil, skin gloss and build controls.
@@ -32,6 +38,8 @@ with `strands surface` in WebGPU and WebGL. WebGPU temporal filtering now reproj
 views and rejects stale depth. The local fracture baker accepts simple concave
 slab outlines. See [CrownFall](demos/physics/CrownFall.shape) and the
 [impact sound and particle example](demos/physics/Ricochet.shape).
+
+Draw again and again without starting a browser each time: `mulmo3d render-server` keeps one browser and reads a `render` request a line, as JSON. A script that has not changed is not built again, a failed request is answered and the next is read, and its frames are the bytes `render` writes.
 
 ## 8.106.0
 
