@@ -356,6 +356,22 @@ def bake():
     smooth = weight * ramp(abs(y - arc), 16, 7) * groups[1]
     for _ in range(5):
         P[1] += 0.46 * smooth[:, None] * (neighbor_mean(P[1]) - P[1])
+    # Arch the upper lip above the central incisors and round the
+    # corners into the cheeks without stretching the dental opening.
+    x, y, z = P[1].T.copy()
+    lateral = abs(x + 2)
+    front = ramp(z, 39, 69)
+    smile = np.exp(-(((y + 54) / 18) ** 2) - ((lateral - 28) / 16) ** 2) * front
+    cheek = np.exp(-(((y + 27) / 20) ** 2) - ((lateral - 34) / 20) ** 2) * front
+    lip = np.exp(-(((y + 52) / 10) ** 2) - (lateral / 17) ** 2) * front
+    P[1, :, 1] += 3.3 * lip - 0.64 * smile + 2.0 * cheek
+    lower = np.exp(-(((y + 73) / 11) ** 2) - (lateral / 17) ** 2) * front
+    P[1, :, 1] -= 2.55 * lower
+    P[1, :, 2] += 1.3 * cheek + 0.7 * lower
+    P[1, :, 0] += 0.046 * (x + 2) * np.exp(-(((y + 80) / 19) ** 2)) * front
+
+    P[1, :, 0] -= 0.057 * (x + 2) * smile
+    P[1, :, 1] += 1.3 * ramp(-y, 76, 103) * front
     # Continue the GNM surface down to the shirt. Blend into an elliptical
     # section below the jaw so there is no second neck crossing the chin.
     x, y, z = V[0].T
@@ -409,18 +425,24 @@ def bake():
     im = np.asarray(Image.open(args.references / refs[0]).convert("RGB"), float)
     q = sample(uv[0])
     x, y, z = sample(V[0]).T
+
     # The left brow in the frontal painting is covered by the fringe.
     # Transfer the unobstructed brow in the same atlas, below the hairline.
-    mirror = ramp(q[:, 1], 117, 111) * ramp(q[:, 0], 157, 147)
-    q[:, 0] += mirror * (293 - 2 * q[:, 0])
-    q[:, 1] -= mirror * 2
-    rgb = np.stack(
-        [
-            map_coordinates(ch, [q[:, 1] - 0.5, q[:, 0] - 0.5], order=1, mode="nearest")
-            for ch in im.transpose(2, 0, 1)
-        ],
-        1,
-    )
+    # Blend sampled colours, never coordinates. Interpolating UVs here
+    # dragged a strip of the fringe through the moving upper eyelid.
+    def frontal(u, v):
+        return np.stack(
+            [
+                map_coordinates(ch, [v - 0.5, u - 0.5], order=1, mode="nearest")
+                for ch in im.transpose(2, 0, 1)
+            ],
+            1,
+        )
+
+    fx, fy = q.T
+    mirror = ramp(fy, 121, 115) * ramp(fx, 150, 140)
+    rgb = frontal(fx, fy)
+    rgb += (frontal(293 - fx, fy - 2) - rgb) * mirror[:, None]
     sock, tongue, gums, teeth, eyes, bottom = sample(groups[[7, 8, 9, 10, 13, 12]].T).T
     alpha = ramp(z, 36, 68) * ramp(abs(x), 71, 51) * ramp(y, 69, 31)
     alpha *= 1 - ramp(y, 16, 40) * ramp(17 - x, 5, 38)
@@ -433,12 +455,12 @@ def bake():
     alpha *= ramp(q[:, 1], 85, 97)
     alpha *= 1 - ramp(q[:, 0], 192, 201) * ramp(q[:, 1], 127, 99)
     alpha *= 1 - ramp(abs(x), 42, 54) * ramp(y, -9, 8)
-    alpha *= 1 - ramp(q[:, 1], 119, 114) * ramp(q[:, 0], 160, 151) * ramp(
-        rgb[:, 0], 165, 104
-    )
+    alpha *= 1 - (1 - mirror) * ramp(q[:, 1], 119, 114) * ramp(
+        q[:, 0], 160, 151
+    ) * ramp(rgb[:, 0], 165, 104)
     alpha *= 1 - ramp(y, 6, 15) * ramp(abs(x), 15, 8)
     alpha *= 1 - ramp(abs(x), 21, 12) * ramp(y, 15, 23)
-    alpha *= 1 - ramp(q[:, 1], 104, 95) * ramp(q[:, 0], 166, 159)
+    alpha *= 1 - (1 - mirror) * ramp(q[:, 1], 104, 95) * ramp(q[:, 0], 166, 159)
     base = np.tile([220.0, 159, 122], (len(X), 1))
     base[teeth > 0.4] = [239, 221, 205]
     base[gums > 0.4] = [156, 75, 62]
@@ -449,7 +471,7 @@ def bake():
     alpha *= 1 - ramp(-y, 67, 95) * ramp(abs(x), 16, 43)
     pixels = base + (rgb - base) * alpha[:, None]
     pixels[(sock > 0.25) | (gums > 0.25) | (bottom > 0.25)] = [58, 19, 19]
-    pixels[tongue > 0.25] = [90, 33, 33]
+    pixels[tongue > 0.25] = [115, 43, 40]
     mask *= 1 - ramp(u, 156, 177) * ramp(v, 148, 126)
     ear_surface = sample(groups[22, :, None])[:, 0]
     mask *= 1 - ramp(u, 146, 157) * (1 - ear_surface)
@@ -473,6 +495,10 @@ def bake():
         * ramp(abs(px), 20, 40)
     )
     pixels += (np.array([243, 180, 141]) - pixels) * cheek[:, None] * 0.31
+    blush = np.exp(-(((abs(px) - 37) / 17) ** 2) - ((py + 21) / 12) ** 2) * ramp(
+        pz, 46, 70
+    )
+    pixels += (np.array([242, 124, 103]) - pixels) * (0.17 * blush[:, None])
     throat = sample(neck[:, None])[:, 0]
     pixels += (
         np.array([224, 165, 126]) * (1 - 0.19 * ramp(v, 260, 211)[:, None]) - pixels

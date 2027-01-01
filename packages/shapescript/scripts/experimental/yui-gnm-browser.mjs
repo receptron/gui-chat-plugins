@@ -54,10 +54,12 @@ function upperArch() {
 // eye and carry its contour from the open lid into the smiling arc.
 function lashLine(head, side) {
   const geometry = new T.BufferGeometry();
-  const n = 38,
+  const hairs = 11,
+    rings = 5,
+    n = 38,
     k = 8;
   const pos = new T.Float32BufferAttribute(
-    new Float32Array((n + 1) * k * 3),
+    new Float32Array((n + 1 + hairs * rings) * k * 3),
     3,
   );
   geometry.setAttribute("position", pos);
@@ -68,6 +70,16 @@ function lashLine(head, side) {
         b = i * k + ((j + 1) % k);
       triangles.push(a, b, a + k, b, b + k, a + k);
     }
+  // Taper each lash away from its own point on the lid.
+  for (let h = 0; h < hairs; h++) {
+    const first = (n + 1 + h * rings) * k;
+    for (let r = 0; r < rings - 1; r++)
+      for (let j = 0; j < k; j++) {
+        const a = first + r * k + j,
+          b = first + r * k + ((j + 1) % k);
+        triangles.push(a, b, a + k, b, b + k, a + k);
+      }
+  }
   geometry.setIndex(triangles);
   const mesh = new T.Mesh(
     geometry,
@@ -88,8 +100,13 @@ function lashLine(head, side) {
         2.95 - 0.032 * (x - 30) ** 2,
         t,
       );
-      const z = 78.4 - 0.047 * (x - 27) ** 2 + 0.35 * t;
-      const width = (0.16 + 1.14 * t) * Math.sin(Math.PI * u) ** 0.53;
+      const z =
+        78.4 -
+        0.047 * (x - 27) ** 2 +
+        0.35 * t +
+        1.7 * t * T.MathUtils.smoothstep(u, 0.65, 0.94);
+      const width =
+        (0.16 + 1.58 * t) * Math.sin(Math.PI * u) ** 0.55 * (0.65 + 0.72 * u);
       for (let j = 0; j < k; j++) {
         const a = (j * Math.PI * 2) / k;
         pos.setXYZ(
@@ -98,6 +115,27 @@ function lashLine(head, side) {
           y + width * Math.cos(a),
           z + width * Math.sin(a),
         );
+      }
+    }
+    for (let h = 0; h < hairs; h++) {
+      const u = h / (hairs - 1);
+      const anchor = Math.round(n * (0.39 + 0.46 * u)) * k;
+      const x = pos.getX(anchor),
+        y = pos.getY(anchor + k / 2) * 0.42 + pos.getY(anchor) * 0.58,
+        z = pos.getZ(anchor);
+      const length = (0.7 + 0.46 * t) * (0.8 + 0.2 * Math.cos(2.4 * h));
+      for (let r = 0; r < rings; r++) {
+        const v = r / (rings - 1),
+          radius = (0.36 + 0.29 * u) * (1 - v ** 1.4);
+        for (let j = 0; j < k; j++) {
+          const a = (j * Math.PI * 2) / k;
+          pos.setXYZ(
+            (n + 1 + h * rings + r) * k + j,
+            x + side * (length * v * (0.45 + 5.1 * u) + radius * Math.cos(a)),
+            y + length * (2.3 * v * v + 0.64 * v) + radius * Math.sin(a),
+            z + length * v * 3.8,
+          );
+        }
       }
     }
     pos.needsUpdate = true;
@@ -235,7 +273,7 @@ async function start() {
       updateNormals();
       g.computeBoundingSphere();
       lashes.forEach((update) => update(t));
-      arch.position.set(-1.7 * t, -60.4 + 2.4 * t, 81 - 5.3 * t);
+      arch.position.set(-1.7 * t, -60.4 + 3.25 * t * t, 81 - 5.3 * t);
       last = poseKey;
     }
     const a = T.MathUtils.degToRad(+$("yaw").value);
