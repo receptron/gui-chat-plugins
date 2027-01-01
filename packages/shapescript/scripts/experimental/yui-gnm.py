@@ -1653,6 +1653,117 @@ def bake():
             * ramp(z, 35, 59)
             * (ramp(-x, 0, 14) * 3.2 + 0.7 * np.exp(-(((x - 0.6) / 1.6) ** 2)))
         )
+        # Soften the labial shelf and ease the turn across the lower teeth.
+        x, y, z = P[1].T.copy()
+        zone = groups[0] * ramp(z, 49, 67)
+        P[1, :, 2] += (
+            zone
+            * ramp(-x, 5, 18)
+            * ramp(-x, 30, 23)
+            * np.exp(-(((y + 57) / 12) ** 2))
+            * 1.45
+        )
+        P[1, :, 1] -= zone * np.exp(-(((x - 17) / 9) ** 2) - ((y + 65) / 6) ** 2) * 1.7
+        P[1, :, 2] -= zone * np.exp(-(((x - 25) / 6) ** 2) - ((y + 56) / 6) ** 2) * 1.54
+        for _ in range(5):
+            P[1] += (
+                zone * 0.45 * np.exp(-(((y + 74) / 7) ** 2) - ((x - 3) / 20) ** 4)
+            )[:, None] * (neighbor_mean(P[1]) - P[1])
+        for pose in P:
+            x, y, z = pose.T.copy()
+            lobe = auricle * ramp(-y, 31, 44)
+            pose[:, 1] -= lobe * 2.05
+            pose[:, 2] += lobe * 1.45
+            pose[:, 0] += np.sign(x) * lobe * 1.17
+            neck = ramp(-y, 96, 116) * ramp(z, 43, 28) * ramp(-y, 149, 130)
+            pose[:, 2] -= neck * 2.2
+        for pose in P:
+            x, y, z = pose.T.copy()
+            edge = (
+                ramp(abs(x), 44, 56)
+                * ramp(-y, 34, 48)
+                * ramp(-y, 61, 53)
+                * ramp(z, 23, 14)
+                * ramp(z, -16, -3)
+            )
+            for _ in range(8):
+                pose += 0.49 * edge[:, None] * (neighbor_mean(pose) - pose)
+        x, y, z = P[1].T.copy()
+        P[1, :, 2] -= (
+            ramp(-x, 29, 39)
+            * ramp(z, 34, 53)
+            * (
+                1.34 * np.exp(-(((y + 50) / 10) ** 2))
+                + 0.61 * np.exp(-(((y + 16) / 9) ** 2))
+            )
+        )
+        P[1, :, 2] += (
+            groups[0]
+            * ramp(-x, 6, 15)
+            * ramp(-x, 27, 22)
+            * ramp(z, 54, 71)
+            * np.exp(-(((y + 51) / 6) ** 2))
+            * 2.5
+        )
+        for pose in P:
+            x, y, z = pose.T.copy()
+            earTip = auricle * ramp(-y, 37, 48) * np.exp(-(((z - 12) / 10) ** 2))
+            pose[:, 1] -= earTip * 1.14
+            pose[:, 0] += earTip * np.sign(x) * 1.42
+        x, y, z = P[1].T.copy()
+        P[1, :, 2] += (
+            groups[0]
+            * np.exp(-(((y + 52) / 5) ** 2) - ((x + 24) / 5) ** 2)
+            * ramp(z, 48, 69)
+            * 1.9
+        )
+        P[1, :, 1] -= groups[8] * ramp(z, 65, 49) * 0.78
+        # Preserve the neck width in front while moving the nape beneath the skull.
+        for pose in P:
+            x, y, z = pose.T.copy()
+            support = ramp(-y, 99, 131) * ramp(-y, 161, 135) * ramp(z, 64, 25)
+            pose[:, 2] += support * (5 + 8 * ramp(z, 5, -23))
+            earball = auricle * np.exp(-(((z - 13) / 8) ** 2) - ((y + 44) / 7) ** 2)
+            pose[:, 0] += np.sign(x) * earball * 3
+            pose[:, 1] -= earball * 0.55
+        x, y, z = P[1].T.copy()
+        returnLip = (
+            groups[0]
+            * ramp(z, 51, 70)
+            * np.exp(-(((x + 23) / 5) ** 2) - ((y + 51) / 7) ** 2)
+        )
+        P[1, :, 0] += returnLip * 1.05
+        P[1, :, 2] += returnLip * 0.54
+        # Soften the upper lip tubercle without closing the inner rim.
+        x, y, z = P[1].T.copy()
+        P[1, :, 2] -= (
+            np.exp(-(((y + 44) / 4) ** 2) - ((x - 2) / 7) ** 2) * ramp(z, 84, 92) * 1.3
+        )
+        P[1, :, 2] += (
+            ramp(z, 39, 62) * ramp(-x, 29, 37) * np.exp(-(((y + 16) / 8) ** 2)) * 0.46
+        )
+        # Fill the small concavity between the cheek and the back of the jaw.
+        for pose in P:
+            x, y, z = pose.T.copy()
+            fullness = (
+                np.exp(-(((y + 66 + 0.55 * z) / 14) ** 2))
+                * ramp(z, -21, 1)
+                * ramp(z, 55, 36)
+                * ramp(abs(x), 16, 42)
+            )
+            pose[:, 0] += np.sign(x) * fullness * 2.65
+        # Tuck the back of the shoulder under the ribbed collar.
+        for pose in P:
+            x, y, z = pose.T.copy()
+            tuck = ramp(-y, 102, 150) * ramp(z, 8, -38)
+            pose[:, 2] += tuck * 16
+            pose[:, 0] -= x * tuck * 0.11
+        # Smooth the transition into the trapezius across the coarse posterior rings.
+        for pose in P:
+            x, y, z = pose.T.copy()
+            nape = ramp(-y, 100, 118) * ramp(-y, 171, 146) * ramp(z, 14, -14)
+            for _ in range(10):
+                pose += 0.47 * nape[:, None] * (neighbor_mean(pose) - pose)
 
     fit_three_quarter_contours()
 
@@ -1712,7 +1823,7 @@ def bake():
     # Darken the median groove, retain warm bounce around the tip.
     groove = np.exp(-(((px[inside] - 0.6) / 1.04) ** 2)) * ramp(pz[inside], 72, 56)
     pixels[inside] = (
-        (1 - 0.29 * groove[:, None])
+        (1 - 0.15 * groove[:, None])
         * np.array([194, 103, 92])
         * (0.21 + 0.79 * ramp(pz[inside], 47, 68)[:, None])
     )
@@ -1857,6 +1968,18 @@ def bake():
     )
     vermilion = np.array([129, 46, 43]) + ramp(drop, -1.4, 2.9)[:, None] * [87, 77, 64]
     pixels += lip[:, None] * 0.88 * (vermilion - pixels)
+    # Carry the vermilion out around the arch, including the far corner.
+    turn = sample(groups[6, :, None])[:, 0] * ramp(lz, 56, 69)
+    distance = -ly - 70.3 + 0.015 * r * r
+    red = np.array([153, 61, 56]) + ramp(distance, -0.2, 4.8)[:, None] * [59, 57, 50]
+    pixels += (red - pixels) * turn[:, None] * 0.57 * ramp(distance, 6.2, 3)[:, None]
+    corner = (
+        ramp(-lx, 15, 23)
+        * ramp(-lx, 33, 26)
+        * ramp(lz, 59, 68)
+        * np.exp(-(((ly + 52) / 5) ** 2))
+    )
+    pixels += (np.array([194, 95, 77]) - pixels) * corner[:, None] * 0.29
     # Taper reflected light across the curved lower lip.
     glint = np.exp(-(((drop - 3.65) / 0.76) ** 2) - ((lx - 7) / 5.7) ** 2) * lip
     pixels += glint[:, None] * [11, 12, 11]
@@ -1915,7 +2038,7 @@ def bake():
             * ramp(z, 99, 94)
             * np.exp(-(((abs(x) - 7) / 6) ** 4) - ((y - center) / 5.5) ** 2)
         )
-        pose[:, 1] -= 0.76 * ala * (y - center)
+        pose[:, 1] -= 0.86 * ala * (y - center)
     # Bake recessed warm walls and occlusion into the shared atlas.
     depth = sample(passage[:, None])[:, 0]
     shade = ramp(depth, 0, 0.37)
@@ -1979,7 +2102,7 @@ def bake():
             * ramp(ty, 274, 260)
             * ramp(lz, 55, 67)
         )
-        pixels += (brow - pixels) * region[:, None] * 0.88
+        pixels += (brow - pixels) * region[:, None] * 0.93
         cheek = (
             ramp(lz, 51, 66)
             * ramp(tx, 180, 215)
@@ -1995,6 +2118,42 @@ def bake():
         )
         pixels += (np.array([205, 117, 94]) - pixels) * roll[:, None] * 0.31
 
+        # Recover fine pigment variation while preserving the underlying lighting.
+        from scipy.ndimage import gaussian_filter
+
+        smooth = gaussian_filter(sheet, (3, 3, 0))
+        sheet -= smooth
+        pigment = detail_at(tx, ty)
+        grain = (
+            ramp(ty, 330, 354)
+            * ramp(ty, 658, 576)
+            * ramp(tx, 118, 172)
+            * ramp(tx, 449, 392)
+            * ramp(lz, 28, 55)
+        )
+        grain *= (
+            ramp(ty, 419, 450) * ramp(tx, 269, 292)
+            + ramp(ty, 450, 419)
+            + ramp(ty, 605, 635) * ramp(tx, 292, 269)
+        )
+        pixels += np.clip(pigment, -13, 9) * grain[:, None] * 0.57
+        # Wrap a warm shadow beneath the lobe, into the mandibular angle.
+        under = (
+            ramp(abs(lx), 23, 43)
+            * ramp(lz, -15, 0)
+            * ramp(lz, 53, 36)
+            * np.exp(-(((ly + 56 + 0.54 * lz) / 10) ** 2))
+            * (1 - ear_surface)
+        )
+        pixels -= under[:, None] * [5, 4, 2]
+        around = (
+            ramp(abs(lx), 42, 51)
+            * ramp(lz, 23, 10)
+            * ramp(lz, -12, 1)
+            * np.exp(-(((ly + 51) / 6) ** 2))
+            * (1 - ear_surface)
+        )
+        pixels -= around[:, None] * [44, 39, 32]
     atlas = np.zeros((size, size, 3), np.uint8)
     atlas[Y, X] = np.clip(pixels, 0, 255)
     # Some template triangles at the tear ducts have zero area before
@@ -2014,7 +2173,7 @@ def bake():
     atlas[:, size + 4 :] = [86, 42, 34]
     keys[:, 1] *= size / (size + pad)
     keys[tear, 1:] = [(size + 10) / (size + pad), 0.5]
-    atlas[:, size + 20 :] = np.linspace([75, 28, 23], [179, 91, 72], 20)
+    atlas[:, size + 20 :] = np.linspace([75, 28, 23], [182, 89, 68], 20)
     keys[seam, 1] = (size + 22 + 15 * ramp(P[1, ids[seam], 2], 57, 72)) / (size + pad)
     keys[seam, 2] = 0.5
     Image.fromarray(atlas).save("skin.png")

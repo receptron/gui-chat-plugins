@@ -65,12 +65,12 @@ function upperArch() {
       );
       for (let k = 0; k < position.count; k++) {
         const shade =
-          1 - 0.56 * T.MathUtils.smoothstep(position.getY(k), -3.75, 2.6);
+          1 - 0.69 * T.MathUtils.smoothstep(position.getY(k), -3.75, 2.6);
         enamel.setXYZ(k, shade, shade, shade);
       }
       geo.setAttribute("color", enamel);
       geo.computeVertexNormals();
-      const tone = [0xfff2e2, 0xffecd8, 0xe8cbb2, 0xc7a48d, 0x886049, 0x41231f][
+      const tone = [0xf3d6bc, 0xeed0b8, 0xdfb898, 0xc7a48d, 0x886049, 0x41231f][
         i
       ];
       const material = new T.MeshStandardMaterial({
@@ -100,8 +100,9 @@ function closedLidOffset(side, x, t) {
     (side < 0
       ? -1.54 * T.MathUtils.smoothstep(x, 17, 27) -
         0.94 * Math.exp(-(((x - 23) / 6) ** 2))
-      : 0.83 +
+      : 1.01 +
         1.25 * T.MathUtils.smoothstep(x, 25, 38) +
+        0.77 * T.MathUtils.smoothstep(x, 34, 43) +
         0.27 * (1 - T.MathUtils.smoothstep(x, 24, 32)))
   );
 }
@@ -170,9 +171,10 @@ function lashLine(head, side) {
         1.9 * t * (1 - T.MathUtils.smoothstep(u, 0, 0.23)) +
         2.4 * t * T.MathUtils.smoothstep(u, 0.65, 0.94);
       const width =
-        (0.16 + 1.41 * t) *
+        (0.15 + 1.49 * t) *
         Math.sin(Math.PI * u) ** (0.55 + 0.14 * t) *
-        (1.14 + 0.27 * u);
+        (1.14 + 0.27 * u) *
+        (0.66 + 0.34 * T.MathUtils.smoothstep(u, 0, 0.33));
       for (let j = 0; j < k; j++) {
         const a = (j * Math.PI * 2) / k;
         pos.setXYZ(
@@ -192,7 +194,7 @@ function lashLine(head, side) {
       const length = (0.7 + 0.58 * t) * (0.8 + 0.2 * Math.cos(2.4 * h));
       for (let r = 0; r < rings; r++) {
         const v = r / (rings - 1),
-          radius = (0.19 + 0.18 * u) * (1 - v ** 1.4);
+          radius = (0.25 + 0.18 * u) * (1 - v ** 1.4);
         for (let j = 0; j < k; j++) {
           const a = (j * Math.PI * 2) / k;
           pos.setXYZ(
@@ -504,7 +506,7 @@ async function start() {
   const bead = new T.SphereGeometry(3.08, 24, 16);
   for (const side of [-1, 1]) {
     const stud = new T.Mesh(bead, gold);
-    stud.position.set(side * 63.9 + 0.55, -44.4, 12.9);
+    stud.position.set(side * 67.3 + 0.55, -44.4, 16.6);
     head.add(stud);
   }
   const bendHair = addHair(hair, true);
@@ -619,13 +621,13 @@ async function start() {
       T.MathUtils.smoothstep(z, -8, 12) *
       (1 - T.MathUtils.smoothstep(z, 46, 70));
     const light =
-      -0.16 * throat -
-      0.49 * lidShadow -
-      0.34 * smileCrease -
+      -0.06 * throat -
+      0.37 * lidShadow -
+      0.04 * smileCrease -
       chinShade -
-      0.28 * cornerShade +
+      0.26 * cornerShade +
       front *
-        (0.15 * bell((x - 34) / 20) * bell((y + 41) / 27) +
+        (0.21 * bell((x - 34) / 20) * bell((y + 41) / 27) +
           0.12 * bell((y + 78) / 17) * bell(x / 30) +
           0.25 * bell((y + 50) / 6) * bell(x / 20) +
           0.09 * bell((y + 31) / 14) * bell(x / 17));
@@ -633,14 +635,14 @@ async function start() {
       -0.07 * inner +
       light -
       0.08 * lip +
-      0.32 * recess +
+      0.91 * recess +
       0.03 * upper -
       0.24 * fold;
     tint[k + 1] =
       -0.54 * inner +
       light -
       0.08 * lip +
-      0.34 * recess -
+      0.93 * recess -
       0.035 * upper -
       0.045 * blush -
       0.44 * fold;
@@ -648,7 +650,7 @@ async function start() {
       -0.54 * inner +
       light -
       0.03 * lip +
-      0.31 * recess -
+      0.91 * recess -
       0.025 * upper -
       0.03 * blush -
       0.46 * fold;
@@ -657,7 +659,7 @@ async function start() {
   for (const i of tongueIds) {
     const k = 3 * i;
     const occlusion =
-      0.74 *
+      0.55 *
       (1 -
         bell((poses[1][k] - 2) / 10) *
           T.MathUtils.smoothstep(poses[1][k + 2], 48, 67) *
@@ -665,7 +667,8 @@ async function start() {
     for (let j = k; j < k + 3; j++)
       tint[j] = (1 + tint[j]) * (1 - occlusion) - 1;
   }
-  const skin = new T.MeshStandardMaterial({
+  const skin = new T.MeshPhysicalMaterial({
+    specularIntensity: 0.12,
     map,
     roughness: 0.95,
     vertexColors: true,
@@ -1002,6 +1005,37 @@ async function start() {
       draw();
     }
   };
+  // Unobstructed presentation. Drag to rotate, tap to reveal controls.
+  if (location.hash === "#exhibit") {
+    const panels = document.querySelectorAll("header,footer");
+    let clean = false;
+    const togglePanels = () => {
+      clean = !clean;
+      panels.forEach((panel) => {
+        panel.style.display = clean ? "none" : "";
+      });
+      resize();
+    };
+    $("yaw").value = 45;
+    $("amount").value = 100;
+    togglePanels();
+    let start;
+    main.addEventListener("pointerdown", (e) => {
+      start = [e.clientX, e.clientY];
+    });
+    main.addEventListener("pointerup", (e) => {
+      if (start && Math.hypot(e.clientX - start[0], e.clientY - start[1]) < 4)
+        togglePanels();
+      start = undefined;
+    });
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && clean) togglePanels();
+      if (e.code === "Space" && clean && !e.repeat) {
+        e.preventDefault();
+        $("play").click();
+      }
+    });
+  }
   window.onresize = resize;
   resize();
   if (["#skin", "#nape", "#ear", "#lids"].includes(location.hash)) {

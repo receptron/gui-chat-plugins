@@ -174,7 +174,7 @@ export function addHair(head, animate = false) {
             (0.65 + 0.35 * sin(t * PI) + 0.18 * sin(10 * t + phase)) *
             (1 + 0.2 * a);
           shape(pt);
-          uv.push((j + a * 0.1) / count, t);
+          uv.push(((j || 0.1) + a * 0.1) / count, t);
           c.push(base.r * val, base.g * val, base.b * val);
         }
         if (t > 0) idx.push(id - 2, id - 1, id, id - 1, id + 1, id);
@@ -3031,6 +3031,43 @@ export function addHair(head, animate = false) {
         );
       }
     }
+    // Lift a few strands off the temple and let them curl back under
+    // the pin. Their roots ride the same guide surface as the fringe.
+    for (let i = 0; i < 14; ++i) {
+      const u = i / 13,
+        w = sin(3.78 * i);
+      wisp(
+        [
+          [32 + 6 * u, 65, 80],
+          [49 + 6 * u, 33, 72],
+          [61 + 6 * u, 9, 60 + 3 * w],
+          [69 + 5 * u, -9 - 5 * u, 48 + 2 * w],
+          [72 + 8 * u, -15 - 4 * u + 3 * w, 30 + 5 * u],
+          [82, -4 + 7 * u, 10],
+        ],
+        0.29 + 0.18 * w,
+        1.21 + 0.51 * w,
+        31,
+      );
+    }
+    // The short underside curls turn back up toward the jawline.
+    for (let i = 0; i < 13; i++) {
+      const u = i / 12,
+        w = cos(i * 2.61);
+      wisp(
+        [
+          [90, -15, -19],
+          [87 - 4 * u, -42, -10 - 10 * u],
+          [76 - 7 * u, -66 - 9 * u, -4 - 7 * u],
+          [59 - 4 * u, -81 - 14 * u + 4 * w, 8 - 6 * u],
+          [42 + 5 * w, -91 - 13 * u + 6 * w, 10 - 3 * u],
+          [38 - 7 * w, -74 - 22 * u + 9 * w, 8 - 4 * u],
+        ],
+        0.54 + 0.31 * w,
+        1.13 + 0.42 * w,
+        21,
+      );
+    }
     // Small loose curls following the far cheek.
     for (let k = 0; k < 14; k++) {
       const u = k / 13,
@@ -3164,7 +3201,7 @@ export function addHair(head, animate = false) {
               at.y - 0.38 * w * cos(2 * PI * v),
               at.z + 0.63 * w * sin(2 * PI * v),
             ),
-            (0.89 + 0.34 * cos(3 * k)) * (0.62 + 0.35 * sin(2 * PI * v)),
+            (1.1 + 0.25 * cos(3 * k)) * (0.62 + 0.35 * sin(2 * PI * v)),
           ];
         },
         true,
@@ -3181,6 +3218,12 @@ export function addHair(head, animate = false) {
         y = p[i + 1],
         z = p[i + 2],
         side = Math.sign(x);
+      // Bury the smooth cap under the part and break up the crown highlight.
+      const top = T.MathUtils.smoothstep(y, 88, 121);
+      const shell = i < locks[2].start;
+      p[i + 1] -= top * (shell ? 5.5 : 2.8 + 1.6 * sin(0.28 * x + 0.07 * z));
+      for (let channel = 0; channel < 3; channel++)
+        c[i + channel] *= 1 - top * (shell ? 0.74 : 0.34);
       const ends =
         T.MathUtils.smoothstep(Math.abs(x), 48, 80) * falloff((y + 42) / 44, 0);
       const sweep =
@@ -3190,6 +3233,23 @@ export function addHair(head, animate = false) {
         side * ends * (6 + 3 * Math.sin(0.066 * z + 0.045 * y)) + 5 * sweep;
       p[i + 1] -= 6 * sweep + ends * 3 * Math.sin(0.096 * z);
       p[i + 2] += sweep * 4 + ends * 4;
+      const curlUnder =
+        T.MathUtils.smoothstep(-y, 49, 82) *
+        T.MathUtils.smoothstep(x, 20, 48) *
+        T.MathUtils.smoothstep(z, -44, -5);
+      p[i + 1] -= curlUnder * (1 + 3 * cos(0.12 * z));
+      p[i + 2] -= curlUnder * 7;
+      p[i + 1] -= curlUnder * (2 + 5 * sin(z * 0.08));
+      const fringeArch =
+        falloff((x + 18) / 22, (y - 19) / 24) *
+        T.MathUtils.smoothstep(z, 76, 91);
+      p[i + 1] -= 1.5 * fringeArch;
+      p[i] += 9 * fringeArch;
+      const atEar =
+        falloff((x - 73) / 19, (y + 5) / 18) *
+        T.MathUtils.smoothstep(z, 10, 35);
+      p[i + 2] += 3 * atEar;
+      p[i + 1] += 1.7 * atEar;
     }
   }
   const g = new T.BufferGeometry();
@@ -3198,7 +3258,7 @@ export function addHair(head, animate = false) {
   g.setAttribute(
     "color",
     new T.Uint8BufferAttribute(
-      c.map((v) => Math.min(255, Math.round(v * 955))),
+      c.map((v) => Math.min(255, Math.round(v * 1060))),
       3,
       true,
     ),
@@ -3223,14 +3283,14 @@ export function addHair(head, animate = false) {
       map,
       color: new T.Color(0.32, 0.32, 0.32),
       vertexColors: true,
-      roughness: 0.69,
+      roughness: 0.83,
       side: T.DoubleSide,
     }),
   );
   hair.name = "Bob";
   head.add(hair);
   const clip = new T.Mesh(
-    new T.CapsuleGeometry(3.32, 34, 6, 12),
+    new T.CapsuleGeometry(3.32, 34, 6, animate ? 24 : 12, animate ? 15 : 1),
     new T.MeshStandardMaterial({
       color: 0xffce80,
       metalness: 0.28,
@@ -3248,6 +3308,22 @@ export function addHair(head, animate = false) {
       y = pin.getY(i);
     pin.setZ(i, pin.getZ(i) * 0.52);
     pin.setX(i, x * (1 + 0.0005 * y * y) + 4.3 - 0.003 * y * y);
+  }
+  if (animate) {
+    // Hammered gold with two raised edges around a stippled inset.
+    const colors = [];
+    for (let i = 0; i < pin.count; i++) {
+      const u = pin.getY(i) / 20;
+      const edge = Math.abs(pin.getX(i) - 4.3 + 0.003 * pin.getY(i) ** 2);
+      const brightness =
+        0.79 + 0.14 * cos(edge * 3) + 0.07 * sin(23 * u + 9 * i);
+      colors.push(brightness, brightness * 0.94, brightness * 0.81);
+    }
+    clip.geometry.setAttribute(
+      "color",
+      new T.Float32BufferAttribute(colors, 3),
+    );
+    clip.material.vertexColors = true;
   }
   clip.updateMatrix();
   clip.geometry.applyMatrix4(clip.matrix);

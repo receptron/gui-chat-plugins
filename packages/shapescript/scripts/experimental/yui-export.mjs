@@ -11,6 +11,24 @@ export async function yuiGlb(head, body) {
     if (!mesh.isMesh || !mesh.geometry.hasAttribute("uv")) return;
     const materials = [].concat(mesh.material);
     if (materials.some((m) => Object.values(m).some((v) => v?.isTexture))) {
+      // Fine hair uses a dense grid. Store unit-square texture coordinates
+      // at 16-bit precision on the snapshot and preserve any tiling UVs.
+      const uv = mesh.geometry.getAttribute("uv");
+      if (
+        mesh.name === "Bob" &&
+        uv.array instanceof Float32Array &&
+        uv.array.every((v) => v >= 0 && v <= 1)
+      ) {
+        mesh.geometry = mesh.geometry.clone();
+        mesh.geometry.setAttribute(
+          "uv",
+          new T.Uint16BufferAttribute(
+            Uint16Array.from(uv.array, (v) => Math.round(v * 65535)),
+            2,
+            true,
+          ),
+        );
+      }
       // The live portrait uses local fill light above unity. glTF COLOR_0
       // must be normalized. Clamp on a private snapshot only.
       const color = mesh.geometry.getAttribute("color");

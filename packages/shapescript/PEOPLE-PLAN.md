@@ -450,3 +450,8 @@ node "$scripts/yui-gnm.mjs" "$work" "$work/YuiIII.html"
 - 比較用画像は同じカメラ、笑顔100%、右45度、無風で撮る。720×950 CSS px、deviceScaleFactor 1.5、左115・上108から490×552 CSS pxを切り出して735×828に揃える。
 - `node scripts/experimental/yui-gnm-contours.mjs YuiIII-Right45-Side.png previous.png revised.png YuiIII-Contours.html` で比較ページを作る。3Dを開くリンクは隣の `YuiIII.html#right45` を指す。
 - ガイドは手描きの近似。線を消し、スライダーで原画と切り替えて、目頭、目尻、下唇と口角を結ぶ弧、耳たぶの下、顎から襟までを見る。髪と肌の境界、舌と唇の境界は陰影による誤検出があるため、画像上の距離だけで合格にしない。
+
+#### Yui の発表用表示
+
+- `YuiIII.html#exhibit` は右45度の笑顔から開始する。ドラッグで回転、クリックまたはタップで操作パネルを切り替える。パネルを隠した状態ではスペースキーで表情を再生し、Escでパネルを戻す。
+- 拡大比較に加えて頭頂から襟まで確認する。特に頭頂の下地の露出、襟の貫通、舌の縁の反射、風を止めた後の毛先を見る。発表用HTMLには表情と風の操作を含める。静止GLBは別途読み戻して検査する。

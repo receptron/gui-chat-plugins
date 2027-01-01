@@ -59,6 +59,7 @@ export function addBody(group, { continuousNeck = false } = {}) {
   knit.map = swatch(false);
   trim.map = swatch(true);
   const neck = skin.clone();
+  if (continuousNeck) neck.color.multiply(new T.Color(0xe5c9bc));
   neck.vertexColors = true;
 
   // Carry the shoulder girdle behind the head, fading to zero at the
@@ -239,7 +240,20 @@ export function addBody(group, { continuousNeck = false } = {}) {
     add(geo, mat);
     return edges;
   }
-  if (!continuousNeck)
+  // Close the space between the cropped scan and the inside of the ribbing.
+  if (continuousNeck)
+    loft(
+      neck,
+      [
+        [-118, 1, 26, 21, -3],
+        [-130, 1, 31, 20, -9],
+        [-142, 1, 38, 24, -12],
+        [-154, 1, 44, 26, -16],
+        [-169, 0, 50, 31, -16],
+      ],
+      { columns: 48 },
+    );
+  else
     loft(
       neck,
       [
