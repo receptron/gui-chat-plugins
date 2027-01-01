@@ -39,7 +39,7 @@ function upperArch() {
             2.1 * depth * section(Math.sin(phase)) + 0.9 * (1 - height / 10);
           const x = 0.5 * width * span * u;
           const rise =
-            (i === 2 ? 1.04 : i === 0 ? 0.33 : 0.56) * u * u + 0.16 * side * u;
+            (i === 2 ? 0.79 : i === 0 ? 0.33 : 0.46) * u * u + 0.16 * side * u;
           points.push(
             x * (1 + z / radius),
             height - 5 + rise * (1 - height / 10),
@@ -65,12 +65,12 @@ function upperArch() {
       );
       for (let k = 0; k < position.count; k++) {
         const shade =
-          1 - 0.69 * T.MathUtils.smoothstep(position.getY(k), -3.75, 2.6);
+          1 - 0.6 * T.MathUtils.smoothstep(position.getY(k), -3.75, 2.6);
         enamel.setXYZ(k, shade, shade, shade);
       }
       geo.setAttribute("color", enamel);
       geo.computeVertexNormals();
-      const tone = [0xf3d6bc, 0xeed0b8, 0xdfb898, 0xc7a48d, 0x886049, 0x41231f][
+      const tone = [0xffe6d7, 0xffdfcd, 0xecc5a9, 0xc7a48d, 0x886049, 0x41231f][
         i
       ];
       const material = new T.MeshStandardMaterial({
@@ -81,7 +81,7 @@ function upperArch() {
       const tooth = new T.Mesh(geo, material);
       tooth.position.set(
         side * radius * Math.sin(a),
-        5 + [0, 1.41, 1.48, 2.12, 3.2, 3.5][i],
+        5.21 + [0, 0.86, 1.02, 1.81, 3.2, 3.5][i],
         radius * (Math.cos(a) - 1) - 2.15,
       );
       tooth.rotation.y = side * a;
@@ -89,7 +89,7 @@ function upperArch() {
       s += width;
     });
   }
-  arch.scale.x = 0.947;
+  arch.scale.x = 0.984;
   return arch;
 }
 
@@ -98,9 +98,9 @@ function closedLidOffset(side, x, t) {
   return (
     t *
     (side < 0
-      ? -1.54 * T.MathUtils.smoothstep(x, 17, 27) -
+      ? -0.53 * T.MathUtils.smoothstep(x, 17, 27) -
         0.94 * Math.exp(-(((x - 23) / 6) ** 2))
-      : 1.01 +
+      : 1.33 +
         1.25 * T.MathUtils.smoothstep(x, 25, 38) +
         0.77 * T.MathUtils.smoothstep(x, 34, 43) +
         0.27 * (1 - T.MathUtils.smoothstep(x, 24, 32)))
@@ -109,7 +109,7 @@ function closedLidOffset(side, x, t) {
 
 // Anchor the lashes to the fitted upper lid. Reuse a single geometry per
 // eye and carry its contour from the open lid into the smiling arc.
-function lashLine(head, side) {
+function lashLine(head, side, depth) {
   const geometry = new T.BufferGeometry();
   const hairs = 21,
     rings = 5,
@@ -141,7 +141,7 @@ function lashLine(head, side) {
   const mesh = new T.Mesh(
     geometry,
     new T.MeshStandardMaterial({
-      color: 0x200c07,
+      color: 0x2d160e,
       roughness: 0.84,
       side: T.DoubleSide,
     }),
@@ -157,7 +157,7 @@ function lashLine(head, side) {
         0.4 + 6.7 * curve,
         2.8 -
           0.024 * (x - 30) ** 2 +
-          side * 1.36 +
+          side * 0.68 +
           closedLidOffset(side, x, t) -
           1.47 +
           1.26 * Math.exp(-(((x - 30) / 9.5) ** 2)),
@@ -165,24 +165,44 @@ function lashLine(head, side) {
       );
       const z =
         78.4 -
-        (side < 0 ? 0.51 * t * T.MathUtils.smoothstep(x, 12, 29) : 0) -
+        (side < 0 ? 0.22 * t * T.MathUtils.smoothstep(x, 12, 29) : 0) -
         0.046 * (x - 27) ** 2 +
         1.68 * t +
         1.9 * t * (1 - T.MathUtils.smoothstep(u, 0, 0.23)) +
         2.4 * t * T.MathUtils.smoothstep(u, 0.65, 0.94);
       const width =
-        (0.15 + 1.49 * t) *
+        (0.17 + 1.39 * t) *
         Math.sin(Math.PI * u) ** (0.55 + 0.14 * t) *
         (1.14 + 0.27 * u) *
         (0.66 + 0.34 * T.MathUtils.smoothstep(u, 0, 0.33));
+      // Follow the lid as it rounds forward over the globe.
+      const rootX = side * x - 0.95 * t + 0.75 * outer;
+      const rootY = y - 1.12 * outer;
+      const contact = t > 0.42 ? depth(rootX, rootY) : 0;
+      const baseZ = z - 2.1 * outer;
+      const rootZ =
+        baseZ +
+        T.MathUtils.smoothstep(t, 0.42, 0.85) *
+          Math.max(0, contact + 0.17 - baseZ);
       for (let j = 0; j < k; j++) {
         const a = (j * Math.PI * 2) / k;
         pos.setXYZ(
           i * k + j,
-          side * x - 0.95 * t + 0.75 * outer,
-          y + width * Math.cos(a) - 1.12 * outer,
-          z + width * Math.sin(a) - 2.1 * outer,
+          rootX,
+          rootY + width * Math.cos(a),
+          rootZ + width * Math.sin(a),
         );
+      }
+    }
+    // Fair the lash spine over the lid triangles before planting hairs.
+    for (let pass = 0; pass < 5; pass++) {
+      for (let j = 0; j < k; j++) {
+        let prev = pos.getZ(j);
+        for (let index = k + j; index < n * k; index += k) {
+          const mid = pos.getZ(index);
+          pos.setZ(index, mid + 0.3 * (prev + pos.getZ(index + k) - 2 * mid));
+          prev = mid;
+        }
       }
     }
     for (let h = 0; h < hairs; h++) {
@@ -191,19 +211,25 @@ function lashLine(head, side) {
       const x = pos.getX(anchor),
         y = pos.getY(anchor + k / 2) * 0.42 + pos.getY(anchor) * 0.58,
         z = pos.getZ(anchor);
-      const length = (0.7 + 0.58 * t) * (0.8 + 0.2 * Math.cos(2.4 * h));
+      const length =
+        (0.7 + 0.58 * t) *
+        (0.81 + 0.21 * Math.cos(2.4 * h) + 0.11 * Math.sin(1.35 * h));
       for (let r = 0; r < rings; r++) {
         const v = r / (rings - 1),
-          radius = (0.25 + 0.18 * u) * (1 - v ** 1.4);
+          radius = (0.16 + 0.2 * u) * (1 - v ** 1.4);
         for (let j = 0; j < k; j++) {
           const a = (j * Math.PI * 2) / k;
           pos.setXYZ(
             (n + 1 + h * rings + r) * k + j,
             x +
               side *
-                (length * v * (0.45 + (5.1 + 2.15 * t) * u) +
+                (length *
+                  v *
+                  (0.45 + 0.7 * Math.sin(1.51 * h) + (5.1 + 2.15 * t) * u) +
                   radius * Math.cos(a)),
-            y + length * (2.7 * v * v + 0.64 * v) + radius * Math.sin(a),
+            y +
+              length * ((2.5 + 0.52 * Math.cos(h * 1.94)) * v * v + 0.55 * v) +
+              radius * Math.sin(a),
             z + length * v * 3.8,
           );
         }
@@ -266,7 +292,9 @@ function lidCrease(head, side, poses, tri, pos) {
     }
     return z;
   }
+  const lash = lashLine(head, side, depth);
   return (t) => {
+    lash(t);
     const f = T.MathUtils.smoothstep(t, 0.46, 0.98);
     mesh.visible = f > 0;
     if (!mesh.visible) return;
@@ -276,7 +304,7 @@ function lidCrease(head, side, poses, tri, pos) {
         arc = Math.sin(Math.PI * u);
       const y =
         3.0 +
-        side * 1.36 +
+        side * 0.68 +
         closedLidOffset(side, x, t) -
         1.47 -
         0.022 * (x - 30) ** 2 +
@@ -495,7 +523,7 @@ async function start() {
     light.position.set(x, y, z);
     scene.add(light);
   }
-  const lashes = [-1, 1].map((side) => lashLine(head, side));
+  const lashes = [];
   head.add(arch);
   // Round studs stay on the lobes as the view crosses the profile.
   const gold = new T.MeshStandardMaterial({
@@ -514,7 +542,7 @@ async function start() {
   const clasp = hair.children.find(
     (mesh) => mesh.geometry?.type === "CapsuleGeometry",
   );
-  if (clasp) clasp.position.set(4, -6.8, 6.2);
+  if (clasp) clasp.position.set(2.3, -7.2, 6.8);
   head.add(hair);
   addBody(body, { continuousNeck: true });
   const g = new T.BufferGeometry(),
@@ -622,8 +650,8 @@ async function start() {
       (1 - T.MathUtils.smoothstep(z, 46, 70));
     const light =
       -0.06 * throat -
-      0.37 * lidShadow -
-      0.04 * smileCrease -
+      0.42 * lidShadow -
+      0.21 * smileCrease -
       chinShade -
       0.26 * cornerShade +
       front *
@@ -659,7 +687,7 @@ async function start() {
   for (const i of tongueIds) {
     const k = 3 * i;
     const occlusion =
-      0.55 *
+      0.58 *
       (1 -
         bell((poses[1][k] - 2) / 10) *
           T.MathUtils.smoothstep(poses[1][k + 2], 48, 67) *

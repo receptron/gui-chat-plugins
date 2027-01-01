@@ -1764,6 +1764,121 @@ def bake():
             nape = ramp(-y, 100, 118) * ramp(-y, 171, 146) * ramp(z, 14, -14)
             for _ in range(10):
                 pose += 0.47 * nape[:, None] * (neighbor_mean(pose) - pose)
+        # Seat the tongue below the arch, keeping its sides against the molars.
+        x, y, z = P[1].T.copy()
+        P[1, :, 1] -= groups[8] * (1.82 + 2.16 * ramp(z, 69, 54))
+        P[1, :, 2] += groups[8] * ramp(z, 53, 67) * 2.35
+        # Fair the jaw line at the masseter, preserving the menton and the lip seam.
+        for pose in P:
+            x, y, z = pose.T.copy()
+            jaw = (
+                ramp(-y, 46, 66)
+                * ramp(-y, 100, 84)
+                * ramp(abs(x), 25, 39)
+                * ramp(z, -12, 12)
+                * (1 - auricle)
+            )
+            for _ in range(11):
+                pose += 0.51 * jaw[:, None] * (neighbor_mean(pose) - pose)
+            pose[:, 0] -= np.sign(x) * jaw * 0.08
+        # The lip rolls over the front incisors as a continuous shallow arch.
+        x, y, z = P[1].T.copy()
+        dx = x - 1.4
+        front = groups[0] * ramp(z, 62, 81)
+        P[1, :, 1] += (
+            front
+            * np.exp(-(((y + 47) / 4.1) ** 2))
+            * (
+                0.79 * np.exp(-((dx / 5.6) ** 2))
+                - 0.42 * np.exp(-(((abs(dx) - 12) / 6) ** 2))
+            )
+        )
+        P[1, :, 1] += front * np.exp(-(((y + 71) / 7) ** 2)) * 1.45
+        P[1, :, 2] += front * np.exp(-(((y + 73) / 6) ** 2)) * 1.2
+        # Spread the lower facial mass around the mandible. Ease both cheeks
+        # forward at the lip corners, away from the commissure itself.
+        x, y, z = P[1].T.copy()
+        rounding = (
+            groups[0]
+            * ramp(z, 6, 31)
+            * ramp(abs(x), 9, 32)
+            * np.exp(-(((y + 81) / 14) ** 2))
+        )
+        P[1, :, 0] += np.sign(x) * rounding * 2.7
+        P[1, :, 2] += rounding * 0.46
+        P[1, :, 1] += ramp(z, 26, 58) * np.exp(-(((y + 94) / 17) ** 2)) * 0.22
+        P[1, :, 1] += (
+            groups[0] * ramp(z, 51, 69) * np.exp(-(((y + 69) / 10) ** 2)) * 0.56
+        )
+        P[1, :, 0] += (
+            groups[0]
+            * np.sign(x)
+            * ramp(z, 41, 61)
+            * np.exp(-(((y + 53) / 12) ** 2) - ((abs(x) - 25) / 9) ** 2)
+            * 1.8
+        )
+        # Round the visible cornea while keeping its contact with both lids.
+        for pose in P:
+            x, y, z = pose.T.copy()
+            d2 = (x - np.where(x > 0, 29.4, -30.1)) ** 2 + (y - 0.95) ** 2
+            cap = 77.25 + np.sqrt(np.maximum(0, 14**2 - d2)) - 14
+            pose[:, 2] += (
+                groups[13] * ramp(z, 63, 71) * ramp(d2, 155, 30) * 0.73 * (cap - z)
+            )
+        x, y, z = P[1].T.copy()
+        P[1, :, 2] -= (
+            ramp(-x, 8, 21) * ramp(z, 36, 58) * np.exp(-(((y + 83) / 8) ** 2)) * 1.54
+        )
+        # Plump the outside of the rolled lip up to its insertion into the cheek.
+        x, y, z = P[1].T.copy()
+        arch = -y - 68.5 + 0.018 * (x - 1.4) ** 2
+        P[1, :, 2] += (
+            groups[0] * ramp(z, 60, 74) * np.exp(-(((arch - 3.8) / 4) ** 2)) * 1.36
+        )
+        P[1, :, 2] += groups[8] * ramp(z, 49, 68) * 1.02
+        P[1, :, 1] += groups[8] * ramp(z, 69, 53) * 1.48
+        P[1, :, 2] += (
+            ramp(z, 41, 65)
+            * ramp(abs(x), 15, 30)
+            * np.exp(-(((y + 12) / 11) ** 2))
+            * 0.53
+        )
+        # Taper the underside into the floor of the mouth. Only the dorsal
+        # surface can project over the lower dental arch.
+        x, y, z = P[1].T.copy()
+        floor = groups[8] * ramp(-y, 66, 78)
+        P[1, :, 2] -= floor * 9
+        P[1, :, 1] += floor * 2.6
+        # Keep the closed lids on the outside of the rounded corneas.
+        x, y, z = P[1].T.copy()
+        rad = (x - np.where(x > 0, 29.4, -30.1)) ** 2 + (y - 0.95) ** 2
+        shell = 63.25 + np.sqrt(np.maximum(0, 14**2 - rad))
+        lid = (groups[32] + groups[33]) * ramp(z, 61, 71) * ramp(rad, 168, 74)
+        P[1, :, 2] += lid * np.logaddexp(0, (shell + 0.93 - z) * 2.5) / 2.5
+        # Keep a round chin in profile without pushing the cheek past the far lip.
+        x, y, z = P[1].T.copy()
+        P[1, :, 2] -= (
+            ramp(-x, 10, 20)
+            * ramp(z, 40, 59)
+            * (
+                0.85 * np.exp(-(((y + 81) / 8) ** 2))
+                + 0.67 * np.exp(-(((y + 21) / 23) ** 2))
+            )
+        )
+        P[1, :, 1] -= (
+            groups[0]
+            * ramp(z, 65, 80)
+            * np.exp(-(((y + 47) / 3.5) ** 2))
+            * (
+                0.53 * np.exp(-(((x - 1) / 6) ** 2))
+                - 0.31 * np.exp(-(((x - 15) / 5) ** 2))
+            )
+        )
+        # Lift the dorsal surface toward the molars with a soft central groove.
+        x, y, z = P[1].T.copy()
+        dorsum = groups[8] * ramp(-y, 71, 63) * ramp(z, 34, 51)
+        P[1, :, 1] += dorsum * (1.55 + 0.78 * ramp(x, -5, 10))
+        P[1, :, 2] += dorsum * 1.2
 
     fit_three_quarter_contours()
 
@@ -1825,8 +1940,29 @@ def bake():
     pixels[inside] = (
         (1 - 0.15 * groove[:, None])
         * np.array([194, 103, 92])
-        * (0.21 + 0.79 * ramp(pz[inside], 47, 68)[:, None])
+        * (0.21 + 0.73 * ramp(pz[inside], 51, 70)[:, None])
     )
+    # Radial iris detail belongs to the globe, independent of lid motion.
+    globe = eyes > 0.5
+    ix = px[globe] - np.where(px[globe] > 0, 29.4, -30.1)
+    iy = py[globe] - 0.95
+    radius = np.hypot(ix, iy)
+    angle = np.arctan2(iy, ix)
+    fibers = 0.12 * np.sin(29 * angle + radius) + 0.09 * np.cos(
+        51 * angle - 0.7 * radius
+    )
+    amber = (
+        ramp(radius, 2.8, 4.2)
+        * ramp(radius, 7.1, 5.3)
+        * (0.34 + 0.66 * ramp(iy, 3, -5) + fibers)
+    )
+    iris = np.array([31, 16, 12]) + amber[:, None] * [99, 56, 26]
+    iris += (np.array([16, 10, 10]) - iris) * ramp(radius, 3.25, 2.7)[:, None]
+    gleam = np.exp(-(((ix - 2.1) / 1.06) ** 2) - ((iy - 1.84) / 0.96) ** 2)
+    gleam += 0.63 * np.exp(-(((ix - 3.6) / 0.56) ** 2) - ((iy - 1.42) / 0.52) ** 2)
+    gleam += 0.28 * np.exp(-(((ix + 2.9) / 1.07) ** 2) - ((iy + 3.65) / 0.52) ** 2)
+    iris += (255 - iris) * gleam[:, None]
+    pixels[globe] += (iris - pixels[globe]) * ramp(radius, 7.65, 6.35)[:, None] * 0.76
     # Projected eye pigment must stay on the eyeball. The foreground
     # lower lid travels across the iris and needs its own warm skin tone.
     orbit = sample((groups[32] + groups[33])[:, None])[:, 0]
@@ -1844,6 +1980,12 @@ def bake():
     # Soften the two dots left by the painted inner corner below the fold.
     corner = np.exp(-(((abs(px) - 16.1) / 2.1) ** 2) - ((py + 5.4) / 2.4) ** 2) * lid
     pixels += (np.array([208, 138, 105]) - pixels) * corner[:, None]
+    lower = (
+        orbit
+        * ramp(pz, 54, 66)
+        * np.exp(-(((py + 8) / 3.9) ** 2) - ((abs(px) - 31) / 14) ** 4)
+    )
+    pixels += (np.array([208, 138, 106]) - pixels) * lower[:, None] * 0.57
     # Use local relief for the folds, not a projected photograph of
     # unrelated folds, earrings and sideburns on both sides of the head.
     ear_surface = sample(auricle[:, None])[:, 0]
@@ -1959,7 +2101,7 @@ def bake():
     # mouth. Replace it with a gradient around the inner lower rim.
     lx, ly, lz = sample(P[1]).T
     r = abs(lx - 1.4)
-    drop = -ly - 70.2 + 0.020 * r * r + 0.033 * (lx - 1.4)
+    drop = -ly - 68.2 + 0.020 * r * r + 0.033 * (lx - 1.4)
     lip = (
         sample(groups[6, :, None])[:, 0]
         * ramp(r, 25, 14)
@@ -1980,9 +2122,25 @@ def bake():
         * np.exp(-(((ly + 52) / 5) ** 2))
     )
     pixels += (np.array([194, 95, 77]) - pixels) * corner[:, None] * 0.29
+    # Shade the rolling edge all the way around both corners.
+    band = -ly - 68.5 + 0.018 * (lx - 1.4) ** 2
+    edge = sample(groups[0, :, None])[:, 0] * ramp(r, 30, 24) * ramp(lz, 57, 71)
+    gloss = np.exp(-(((band - 3.1) / 0.89) ** 2) - ((lx - 8) / 6) ** 2)
+    pigment = np.array([164, 58, 51]) + ramp(band, 0, 5)[:, None] * [53, 55, 41]
+    pixels += (
+        (pigment - pixels)
+        * (edge * ramp(band, -1, 1) * ramp(band, 8, 4))[:, None]
+        * 0.49
+    )
+    pixels += (edge * gloss)[:, None] * [39, 39, 35]
+    pixels += (
+        np.exp(-(((ly + 65) / 1.8) ** 2) - ((lx - 4) / 7) ** 2)
+        * ramp(lz, 62, 72)
+        * tongue
+    )[:, None] * [27, 23, 20]
     # Taper reflected light across the curved lower lip.
     glint = np.exp(-(((drop - 3.65) / 0.76) ** 2) - ((lx - 7) / 5.7) ** 2) * lip
-    pixels += glint[:, None] * [11, 12, 11]
+    pixels += glint[:, None] * [31, 31, 26]
     # Continue the brow beyond the soft end of the frontal crop with
     # a tapered arc. Its coordinates live in the atlas for both poses.
     arch = abs(lx)

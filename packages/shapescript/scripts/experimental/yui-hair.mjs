@@ -3221,7 +3221,7 @@ export function addHair(head, animate = false) {
       // Bury the smooth cap under the part and break up the crown highlight.
       const top = T.MathUtils.smoothstep(y, 88, 121);
       const shell = i < locks[2].start;
-      p[i + 1] -= top * (shell ? 5.5 : 2.8 + 1.6 * sin(0.28 * x + 0.07 * z));
+      p[i + 1] -= top * (shell ? 7.0 : 2.8 + 1.6 * sin(0.28 * x + 0.07 * z));
       for (let channel = 0; channel < 3; channel++)
         c[i + channel] *= 1 - top * (shell ? 0.74 : 0.34);
       const ends =
@@ -3250,6 +3250,137 @@ export function addHair(head, animate = false) {
         T.MathUtils.smoothstep(z, 10, 35);
       p[i + 2] += 3 * atEar;
       p[i + 1] += 1.7 * atEar;
+    }
+  }
+  if (animate) {
+    // Sweep the long flicks back into the bob and separate the ends
+    // of the short wisps below the ear.
+    const smooth = T.MathUtils.smoothstep;
+    for (let i = 0; i < p.length; i += 3) {
+      const x = p[i],
+        y = p[i + 1],
+        z = p[i + 2];
+      const flick = smooth(Math.abs(x) - z, 150, 211) * smooth(-y, 10, 52);
+      p[i] -= Math.sign(x) * 20 * flick;
+      p[i + 1] -= 18 * flick;
+      p[i + 2] += 19 * flick;
+      const lift = smooth(-y, 52, 91) * smooth(x, 32, 59) * smooth(z, -46, 1);
+      p[i] -= lift * 3;
+      p[i + 1] += lift * (7 + 3 * sin(0.17 * z));
+      p[i + 2] += lift * 2;
+    }
+    // Fair the guide centers independently of the cross sections.
+    for (let pass = 0; pass < 3; pass++) {
+      const samples = Float32Array.from(p);
+      for (const { start, m, n } of fibers) {
+        if (n > 20) continue;
+        const stride = 3 * n;
+        for (let j = start + stride; j < start + m * stride; j++) {
+          p[j] +=
+            0.18 * (samples[j - stride] + samples[j + stride] - 2 * samples[j]);
+        }
+      }
+    }
+    // A curved comb of loose hairs hides the broad cut above the nape.
+    for (let i = 0; i < 32; i++) {
+      const u = i / 31,
+        drift = sin(i * 2.11),
+        z = 2 - 51 * u;
+      const start = p.length;
+      const path = new T.CatmullRomCurve3([
+        new V(77, 1, z - 6),
+        new V(93 + 6 * drift, -28, z),
+        new V(86 + 4 * drift, -55, z + 9),
+        new V(68 + 8 * drift, -74 - 10 * u, z + 12),
+        new V(43 + 11 * drift, -75 - 17 * u + 9 * sin(i), z + 5),
+      ]);
+      grid(
+        22,
+        2,
+        (t) => {
+          const at = path.getPoint(t);
+          const width =
+            (1.28 + 0.84 * cos(1.4 * i)) * Math.pow(sin(PI * t), 0.81);
+          return (v) => [
+            new V(
+              at.x,
+              at.y + 4 * (v - 0.25) * t * width,
+              at.z + 4 * (v - 0.25) * width,
+            ),
+            (1.46 + 0.54 * sin(i)) * (0.72 + 0.7 * v),
+          ];
+        },
+        false,
+        true,
+      );
+      fibers.push({ start, m: 22, n: 2 });
+    }
+    // Sweep behind the ear, over the inset between the nape and the bob.
+    for (let i = 0; i < 10; i++) {
+      const u = i / 9,
+        start = p.length;
+      const path = new T.CatmullRomCurve3([
+        new V(62, 5, -21 - 16 * u),
+        new V(68 + 8 * u, -26, -15 - 14 * u),
+        new V(65 + 15 * u, -48, -5 - 18 * u),
+        new V(61 + 14 * u, -68, -4 - 19 * u),
+        new V(47 + 13 * u, -90 + 9 * sin(i * 2), 9 - 31 * u),
+      ]);
+      grid(
+        20,
+        4,
+        (t) => {
+          const at = path.getPoint(t),
+            w = (3 + 0.7 * cos(i)) * Math.pow(sin(PI * t), 0.68);
+          return (v) => [
+            new V(
+              at.x + 0.55 * w * sin(2 * PI * v),
+              at.y + w * t * cos(2 * PI * v),
+              at.z + w * cos(2 * PI * v),
+            ),
+            0.73 + 0.21 * sin(i * 2.3) + 0.17 * cos(2 * PI * v),
+          ];
+        },
+        true,
+        true,
+      );
+      fibers.push({ start, m: 20, n: 4 });
+    }
+    // Short arched fibers fan out across the part, following the crown.
+    for (let i = 0; i < 75; i++) {
+      const u = i / 74;
+      const z = -25 + 70 * u;
+      const drift = sin(4.31 * i);
+      const lift = 2.1 * drift - 0.0038 * z * z;
+      const start = p.length;
+      const path = new T.CatmullRomCurve3([
+        new V(-29, 91, z + 15),
+        new V(-10, 111 + lift, z + 6),
+        new V(14, 114 + lift, z),
+        new V(36, 108 + lift, z + 5),
+        new V(55, 91 + lift, z + 9),
+        new V(73, 72 + lift, z + 2),
+      ]);
+      grid(
+        23,
+        2,
+        (t) => {
+          const at = path.getPoint(t);
+          const width =
+            (0.77 + 0.45 * cos(1.34 * i)) * Math.pow(sin(PI * t), 0.45);
+          return (v) => [
+            new V(
+              at.x,
+              at.y + (v - 0.25) * width,
+              at.z + 4 * (v - 0.25) * width,
+            ),
+            (0.91 + 0.34 * sin(1.67 * i)) * (0.8 + 0.7 * v),
+          ];
+        },
+        false,
+        true,
+      );
+      fibers.push({ start, m: 23, n: 2 });
     }
   }
   const g = new T.BufferGeometry();
@@ -3283,7 +3414,7 @@ export function addHair(head, animate = false) {
       map,
       color: new T.Color(0.32, 0.32, 0.32),
       vertexColors: true,
-      roughness: 0.83,
+      roughness: animate ? 0.91 : 0.83,
       side: T.DoubleSide,
     }),
   );
