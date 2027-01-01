@@ -1962,7 +1962,7 @@ def bake():
     gleam += 0.63 * np.exp(-(((ix - 3.6) / 0.56) ** 2) - ((iy - 1.42) / 0.52) ** 2)
     gleam += 0.28 * np.exp(-(((ix + 2.9) / 1.07) ** 2) - ((iy + 3.65) / 0.52) ** 2)
     iris += (255 - iris) * gleam[:, None]
-    pixels[globe] += (iris - pixels[globe]) * ramp(radius, 7.65, 6.35)[:, None] * 0.76
+    pixels[globe] += (iris - pixels[globe]) * ramp(radius, 7.27, 6.1)[:, None] * 0.94
     # Projected eye pigment must stay on the eyeball. The foreground
     # lower lid travels across the iris and needs its own warm skin tone.
     orbit = sample((groups[32] + groups[33])[:, None])[:, 0]
@@ -2196,7 +2196,7 @@ def bake():
             * ramp(z, 99, 94)
             * np.exp(-(((abs(x) - 7) / 6) ** 4) - ((y - center) / 5.5) ** 2)
         )
-        pose[:, 1] -= 0.86 * ala * (y - center)
+        pose[:, 1] -= (0.54 if center == -38.5 else 0.86) * ala * (y - center)
     # Bake recessed warm walls and occlusion into the shared atlas.
     depth = sample(passage[:, None])[:, 0]
     shade = ramp(depth, 0, 0.37)
@@ -2356,6 +2356,7 @@ def bake():
     json.dump(
         dict(
             weld=ids.tolist(),
+            eyeIds=np.flatnonzero(groups[13, ids] > 0.5).tolist(),
             tongueIds=np.flatnonzero(groups[8, ids] > 0.5).tolist(),
             poses=P[:, ids].reshape(2, -1).round(4).tolist(),
             tri=rev.reshape(-1, 3)[keep].ravel().tolist(),

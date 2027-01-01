@@ -147,14 +147,14 @@ function lashLine(head, side, depth) {
     }),
   );
   head.add(mesh);
-  return (t) => {
+  return (t, winking) => {
     for (let i = 0; i <= n; i++) {
       const u = i / n,
         x = 18 + 26 * u + t * (3.2 * u - 1.4),
         curve = 4 * u * (1 - u);
       const outer = side < 0 ? t * T.MathUtils.smoothstep(x, 20, 39) : 0;
       const y = T.MathUtils.lerp(
-        0.4 + 6.7 * curve,
+        0.25 + 6.45 * curve + 1.1 * u,
         2.8 -
           0.024 * (x - 30) ** 2 +
           side * 0.68 +
@@ -171,19 +171,20 @@ function lashLine(head, side, depth) {
         1.9 * t * (1 - T.MathUtils.smoothstep(u, 0, 0.23)) +
         2.4 * t * T.MathUtils.smoothstep(u, 0.65, 0.94);
       const width =
-        (0.17 + 1.39 * t) *
+        (0.68 + (winking ? 0.45 : 0.88) * t) *
         Math.sin(Math.PI * u) ** (0.55 + 0.14 * t) *
         (1.14 + 0.27 * u) *
         (0.66 + 0.34 * T.MathUtils.smoothstep(u, 0, 0.33));
       // Follow the lid as it rounds forward over the globe.
       const rootX = side * x - 0.95 * t + 0.75 * outer;
       const rootY = y - 1.12 * outer;
-      const contact = t > 0.42 ? depth(rootX, rootY) : 0;
+      const contact = depth(rootX, rootY);
       const baseZ = z - 2.1 * outer;
-      const rootZ =
-        baseZ +
-        T.MathUtils.smoothstep(t, 0.42, 0.85) *
-          Math.max(0, contact + 0.17 - baseZ);
+      const rootZ = T.MathUtils.lerp(
+        contact > 0 ? contact + 0.18 : baseZ,
+        winking ? contact + 0.17 : Math.max(baseZ, contact + 0.17),
+        T.MathUtils.smoothstep(t, 0, 0.85),
+      );
       for (let j = 0; j < k; j++) {
         const a = (j * Math.PI * 2) / k;
         pos.setXYZ(
@@ -212,11 +213,12 @@ function lashLine(head, side, depth) {
         y = pos.getY(anchor + k / 2) * 0.42 + pos.getY(anchor) * 0.58,
         z = pos.getZ(anchor);
       const length =
-        (0.7 + 0.58 * t) *
+        (1.21 + 0.07 * t) *
+        (1 - (1 - t) * 0.72 * (1 - T.MathUtils.smoothstep(u, 0, 0.55))) *
         (0.81 + 0.21 * Math.cos(2.4 * h) + 0.11 * Math.sin(1.35 * h));
       for (let r = 0; r < rings; r++) {
         const v = r / (rings - 1),
-          radius = (0.16 + 0.2 * u) * (1 - v ** 1.4);
+          radius = (0.16 + 0.2 * u + 0.065 * (1 - t)) * (1 - v ** 1.4);
         for (let j = 0; j < k; j++) {
           const a = (j * Math.PI * 2) / k;
           pos.setXYZ(
@@ -225,7 +227,10 @@ function lashLine(head, side, depth) {
               side *
                 (length *
                   v *
-                  (0.45 + 0.7 * Math.sin(1.51 * h) + (5.1 + 2.15 * t) * u) +
+                  (0.45 +
+                    0.7 * Math.sin(1.51 * h) +
+                    (4.25 + 3 * t) * u -
+                    (1 - t) * 1.1) +
                   radius * Math.cos(a)),
             y +
               length * ((2.5 + 0.52 * Math.cos(h * 1.94)) * v * v + 0.55 * v) +
@@ -293,8 +298,8 @@ function lidCrease(head, side, poses, tri, pos) {
     return z;
   }
   const lash = lashLine(head, side, depth);
-  return (t) => {
-    lash(t);
+  return (t, winking) => {
+    lash(t, winking);
     const f = T.MathUtils.smoothstep(t, 0.46, 0.98);
     mesh.visible = f > 0;
     if (!mesh.visible) return;
@@ -328,6 +333,7 @@ function lidCrease(head, side, poses, tri, pos) {
 }
 // Polar guide in head space, in degrees from the brow centre and mm up.
 // A higher part on the pinned side exposes the right temple.
+
 const pinnedEdge = [
   [0, 63],
   [12, 58],
@@ -502,7 +508,15 @@ function addRoots(hair, face) {
   );
 }
 async function start() {
-  const { atlas, poses, tri, uv, weld, tongueIds = [] } = process.env.GNM;
+  const {
+    atlas,
+    poses,
+    tri,
+    uv,
+    weld,
+    eyeIds = [],
+    tongueIds = [],
+  } = process.env.GNM;
   const map = await new T.TextureLoader().loadAsync(atlas);
   const arch = upperArch();
   map.flipY = false;
@@ -559,6 +573,7 @@ async function start() {
     3,
   );
   g.setAttribute("color", colour);
+  const underEye = new Float32Array(pos.count);
   const tint = new Float32Array(pos.count * 3);
   const rootShade = new Float32Array(pos.count);
   const lidWeight = new Float32Array(pos.count);
@@ -581,6 +596,11 @@ async function start() {
     const rx = Math.abs(poses[0][k]),
       ry = poses[0][k + 1],
       rz = poses[0][k + 2];
+    underEye[i] =
+      T.MathUtils.smoothstep(rz, 50, 66) *
+      bell((rx - 33) / 16) *
+      bell((ry + 10) / 6) *
+      (poses[0][k] < 0 ? 0.36 : 0.16);
     lidWeight[i] =
       T.MathUtils.smoothstep(ry, -32, -12) * T.MathUtils.smoothstep(rz, 30, 53);
     jawWeight[i] =
@@ -754,11 +774,77 @@ async function start() {
   let last = -1,
     tilt = 0,
     portrait = false;
+  let expression = "";
+  // Soft tissue corrections in local millimetres, independent of camera yaw.
+  const { smoothstep } = T.MathUtils;
+  const corrections = new Map();
+  function sculpt(mode) {
+    if (corrections.has(mode)) return corrections.get(mode);
+    const delta = new Float32Array(pos.array.length);
+    const wonder = mode === "wonder",
+      wink = mode === "wink",
+      glance = mode === "glance";
+    for (let k = 0; k < delta.length; k += 3) {
+      const x = poses[0][k],
+        u = Math.abs(x),
+        y = poses[0][k + 1],
+        z = poses[0][k + 2];
+      const skinWeight = smoothstep(z, 40, 68);
+      if (!skinWeight) continue;
+      const mouth = smoothstep(z, 25, 55) * bell((y + 60) / 21) * bell(u / 44);
+      const corner = mouth * bell((u - 21) / 10);
+      const cheek = skinWeight * bell((u - 35) / 18) * bell((y + 25) / 17);
+      const brow = skinWeight * bell((u - 28) / 19) * bell((y - 22) / 10);
+      const lower = skinWeight * bell((u - 30) / 14) * bell((y + 6) / 5);
+      const asym = Math.tanh(x / 16);
+      delta[k + 1] =
+        corner * (1.67 + 0.42 * asym) +
+        cheek * 0.6 +
+        lower * 0.52 -
+        brow * 0.72;
+      delta[k + 2] = cheek * 0.68;
+      if (wonder) {
+        delta[k] = -x * 0.38 * mouth * bell(u / 34);
+        delta[k + 1] +=
+          brow * (4.6 - 0.13 * (u - 28)) -
+          corner * 3.94 -
+          0.25 * cheek -
+          0.44 * lower +
+          skinWeight * bell((u - 30) / 13) * bell((y - 8) / 5) * 1.1;
+        delta[k + 2] +=
+          mouth * bell(u / 20) * 0.35 +
+          skinWeight * bell((u - 30) / 21) * bell((y + 44) / 17) * 1.52;
+      } else if (wink || glance) {
+        delta[k + 1] +=
+          corner * (0.85 + 1.05 * asym) +
+          cheek * (0.84 + asym) +
+          brow * (wink ? -2.72 * asym : 1.95 * asym);
+        delta[k] += mouth * 0.84;
+        delta[k + 1] += glance
+          ? lower * 0.82
+          : x > 0
+            ? cheek * 1.65 + lower * 0.91
+            : 0;
+      }
+    }
+    // Keep the eyeballs rigid while shaping the lids.
+    for (const i of eyeIds) delta.fill(0, i * 3, i * 3 + 3);
+    corrections.set(mode, delta);
+    return delta;
+  }
   function draw() {
     const t = +$("amount").value / 100;
-    if (portrait) {
-      const lift = T.MathUtils.smoothstep(t, 0.43, 1);
-      head.rotation.set(-0.142 * lift, 0.148 * t, 0.2 * t);
+    const wink = expression === "wink",
+      glance = expression === "glance",
+      wonder = expression === "wonder";
+    const roll = wink ? -0.16 : glance ? 0.115 : wonder ? 0.065 : 0;
+    if (portrait || expression) {
+      const lift = portrait ? T.MathUtils.smoothstep(t, 0.43, 1) : 0;
+      head.rotation.set(
+        portrait ? -0.142 * lift : wonder ? -0.075 : 0.045,
+        portrait ? 0.148 * t : glance ? -0.145 : 0,
+        portrait ? 0.2 * t : roll,
+      );
       // Lift one shoulder into the laugh and pivot at the collar.
       body.position.y = 8.1 * lift;
       body.rotation.z = -0.17 * lift;
@@ -774,33 +860,65 @@ async function start() {
       head.rotation.set(0, 0, 0);
       head.position.set(0, 0, 0);
     }
-    const poseKey = (portrait ? t + 2 : t) + (hair.visible ? 0 : 4);
+    const poseKey = [portrait, t, hair.visible, expression].join("/");
     if (last !== poseKey) {
       // Raise the cheeks before the jaw opens. Keep the tongue under
       // the lower lip during the half smile.
       const onset = t * (1 - t);
-      const eyes = T.MathUtils.smoothstep(t, 0.46, 0.79);
+      const eyes = wonder ? 0 : T.MathUtils.smoothstep(t, 0.37, 0.79);
+      const delta = sculpt(expression);
+      const strength = 1 - smoothstep(eyes, 0, 1);
       const jaw = T.MathUtils.smoothstep(t, 0.435, 1);
       const part =
         T.MathUtils.smoothstep(t, 0.36, 0.61) *
         (1 - T.MathUtils.smoothstep(t, 0.61, 0.88));
       for (let k = 0; k < pos.array.length; k += 3) {
-        const blink = T.MathUtils.lerp(t, eyes, lidWeight[k / 3]);
-        const opening = T.MathUtils.lerp(blink, jaw, jawWeight[k / 3]);
+        const blink = T.MathUtils.lerp(
+          wonder ? t * (0.12 + 0.88 * smoothstep(-poses[0][k + 1], 62, 92)) : t,
+          wink ? smoothstep(poses[0][k], -9, 10) : eyes,
+          lidWeight[k / 3],
+        );
+        // Broad falloff around the jaw for a relaxed, parted mouth.
+        const drop = wonder
+          ? smoothstep(-poses[0][k + 1], 30, 61) *
+            smoothstep(poses[0][k + 2], 24, 59) *
+            (1 - smoothstep(Math.abs(poses[0][k]), 14, 54))
+          : jawWeight[k / 3];
+        const opening = T.MathUtils.lerp(blink, jaw, drop);
         for (let j = k; j < k + 3; j++)
-          pos.array[j] = T.MathUtils.lerp(
-            poses[0][j],
-            poses[1][j],
-            j === k ? blink : opening,
-          );
+          pos.array[j] =
+            T.MathUtils.lerp(
+              poses[0][j],
+              poses[1][j],
+              j === k ? blink : opening,
+            ) +
+            strength * delta[j];
         pos.array[k + 1] +=
-          onset * cheekLift[k / 3] + part * 3.05 * lipLead[k / 3];
+          (wonder ? 0 : onset) * cheekLift[k / 3] +
+          part * 3.05 * lipLead[k / 3];
+      }
+      // Turn the corneas around their own centres, never slide the irises.
+      if (glance || wonder) {
+        const turn = new T.Quaternion().setFromEuler(
+          new T.Euler(wonder ? -0.105 : -0.015, glance ? -0.22 : 0.14, 0),
+        );
+        const v = new T.Vector3(),
+          center = new T.Vector3();
+        for (const i of eyeIds) {
+          v.fromBufferAttribute(pos, i);
+          center.set(v.x > 0 ? 29.4 : -30.1, 0.95, 63.25);
+          v.sub(center)
+            .applyQuaternion(turn)
+            .add(center)
+            .toArray(pos.array, i * 3);
+        }
       }
       // Draw the tongue down as the lips part and release it at full laugh.
-      for (const i of tongueIds) pos.array[3 * i + 1] -= part * 8.0;
+      for (const i of tongueIds)
+        pos.array[3 * i + 1] -= part * (wonder ? 6.3 : 8.0);
       // Counter-rotate the neck base into torso space, fading to rigid
       // head motion above the throat. Recompute from rest on every seek.
-      if (portrait) {
+      if (portrait || expression) {
         const inverse = head.quaternion.clone().invert();
         const v = new T.Vector3(),
           fixed = new T.Vector3();
@@ -821,17 +939,21 @@ async function start() {
       for (let i = 0; i < tint.length; i++)
         colour.array[i] = Math.max(
           0.02,
-          (1 + t * t * tint[i]) *
+          (1 +
+            (wonder ? 0.14 : t * t) * tint[i] +
+            strength * underEye[Math.floor(i / 3)]) *
             (hair.visible ? 1 - rootShade[Math.floor(i / 3)] : 1),
         );
       colour.needsUpdate = true;
       pos.needsUpdate = true;
       updateNormals();
       g.computeBoundingSphere();
-      lashes.forEach((update) => update(eyes));
+      lashes.forEach((update, index) =>
+        update(wink ? index : eyes, wink && index === 1),
+      );
       arch.position.set(
         1.3 * t,
-        -60.4 + 0.7 * t + 3.29 * t * t + 3.35 * jaw,
+        -60.4 + 0.7 * t + 3.29 * t * t + 3.35 * jaw + (wonder ? 1.52 : 0),
         81 + 2.86 * t,
       );
       last = poseKey;
@@ -962,6 +1084,30 @@ async function start() {
   };
   for (const id of ["rest", "joy", "portrait", "save"])
     $(id).addEventListener("click", stopPreview);
+  for (const id of ["rest", "joy", "portrait", "side", "play", "amount"]) {
+    $(id).addEventListener(
+      id === "amount" ? "input" : "click",
+      () => {
+        expression = "";
+      },
+      true,
+    );
+  }
+  for (const [name, amount] of Object.entries({
+    glance: 36,
+    wink: 41,
+    wonder: 69,
+  })) {
+    $(name).onclick = () => {
+      stopPreview();
+      portrait = false;
+      tilt = 0;
+      expression = name;
+      $("amount").value = amount;
+      $("yaw").value = 0;
+      draw();
+    };
+  }
   $("rest").onclick = () => {
     portrait = false;
     tilt = 0;
@@ -1077,6 +1223,8 @@ async function start() {
     $("yaw").value = location.hash === "#nose" ? 0 : 43;
     draw();
   }
+  if (["#glance", "#wonder", "#wink"].includes(location.hash))
+    $(location.hash.slice(1)).click();
   if (location.hash === "#gentle") {
     $("amount").value = 40;
     draw();
