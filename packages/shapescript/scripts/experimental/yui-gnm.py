@@ -471,6 +471,28 @@ def bake():
     )
     for _ in range(6):
         P += (neighbor_mean(P[0]) - P[0]) * nape_side[:, None] * 0.40
+    # Shallow paired sternocleidomastoid ridges converge at the base of
+    # the neck. Use rest coordinates to preserve the folds through smiles.
+    cx, cy, cz = P[0].T.copy()
+    height = -cy
+    across = abs(cx - 2)
+    anterior = ramp(cz, -24, 12) * ramp(height, 94, 110) * ramp(cz, 52, 36)
+
+    def neck_landmarks(x, h):
+        # Both detail scales follow the same curved muscle and bone paths.
+        center = x - 2
+        lateral = abs(center)
+        tendon = 30 - 0.47 * (h - 98) + 0.0018 * (h - 117) ** 2 + 0.026 * center
+        clavicle = 155 - 0.15 * lateral - 0.0012 * lateral**2 + 0.021 * center
+        return lateral - tendon, h - clavicle
+
+    line, offset = neck_landmarks(cx, height)
+    band = np.exp(-(((line) / 7.8) ** 2)) * ramp(height, 157, 139)
+    notch = np.exp(-(((height - 149) / 8) ** 2) - (across / 8) ** 2)
+    clavicle = np.exp(-(((offset) / 4.4) ** 2)) * ramp(across, 4, 16)
+    rise = anterior * (2.0 * band - 2.6 * notch + 1.85 * clavicle)
+    P[:, :, 2] += rise
+    P[:, :, 0] += rise * (cx - 2) / 48
     px, py, pz = sample(P[0]).T
     u, v = 149 - pz, 119 - py
     jaw = edge(np.clip(u, 75, 155))
@@ -574,12 +596,46 @@ def bake():
         pz, 46, 70
     )
     pixels += (np.array([242, 124, 103]) - pixels) * (0.17 * blush[:, None])
+    # A warm occlusion gradient beneath the jaw and the neckline.
+    # Object-space detail crosses UV seams and is shared by both poses.
     throat = sample(neck[:, None])[:, 0]
-    pixels += (
-        np.array([224, 165, 126]) * (1 - 0.19 * ramp(v, 260, 211)[:, None]) - pixels
-    ) * throat[:, None]
-    # A soft collar shadow beneath the sweater opening.
-    pixels *= 1 - 0.20 * ramp(-py, 141, 169)[:, None] * throat[:, None]
+    h = -py
+    side = abs(px - 2)
+    front = ramp(pz, -26, 15)
+    shade = ramp(h + 0.36 * side, 131, 99) * front
+    shade *= 0.68 + 0.32 * np.exp(-((side / 24) ** 2))
+    hem = ramp(h + 0.19 * side, 154, 165)
+    colour = (
+        np.array([228, 168, 130])
+        - shade[:, None] * [61, 55, 40]
+        - hem[:, None] * [27, 29, 24]
+    )
+    # Mild occlusion beside the muscle and above the clavicles.
+    line, offset = neck_landmarks(px, h)
+    muscle = np.exp(-((line / 6.6) ** 2)) - 1.25 * np.exp(-(((line - 9) / 7.5) ** 2))
+    hollow = np.exp(-(((h - 148) / 6.7) ** 2) - (side / 8.8) ** 2)
+    bone = np.exp(-((offset / 3.6) ** 2)) - 0.88 * np.exp(-(((offset + 6) / 5.4) ** 2))
+    relief = (
+        7 * muscle * ramp(h, 98, 117) * ramp(h, 155, 139)
+        + 10 * bone * ramp(side, 4, 15)
+        - 19 * hollow
+    )
+    colour += (relief * front)[:, None] * [0.86, 1, 0.92]
+    # Keep a soft reflected colour along the underside of the jaw.
+    bounce = np.exp(-(((h - 109) / 14) ** 2) - ((side - 27) / 17) ** 2) * front
+    colour += bounce[:, None] * [6, 1, 0]
+    region = throat > 0
+    coords = np.array([px[region], py[region], pz[region]])
+    rng = np.random.default_rng(302)
+
+    def variation(scale):
+        field = rng.standard_normal((48, 48, 48))
+        return map_coordinates(field, coords / scale, order=1, mode="grid-wrap")
+
+    warmth = variation(11) * 2.0 + variation(3.5) * 1.3
+    fine = variation(0.82) * 2.1 + variation(1.58) * 0.95
+    colour[region] += warmth[:, None] * [0.5, 1, 1.2] + fine[:, None]
+    pixels += (colour - pixels) * throat[:, None]
     atlas = np.zeros((size, size, 3), np.uint8)
     atlas[Y, X] = np.clip(pixels, 0, 255)
     # Some template triangles at the tear ducts have zero area before
