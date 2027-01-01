@@ -331,10 +331,44 @@ def bake():
     for _ in range(5):
         rest += 0.6 * relax[:, None] * (neighbor_mean(rest) - rest)
     P += rest - P[0]
-    # Retain the lobe as the jaw turns under the ear.
-    lobe = np.exp(-(((z + 7) / 10) ** 2) - ((y + 43) / 9) ** 2) * ramp(abs(x), 47, 61)
-    P[:, :, 0] += 1.7 * np.sign(x) * lobe
-    P[:, :, 1] -= 1.9 * lobe
+    # Preserve the helix and concha as a unit. Blend the attachment
+    # through adjacent scalp vertices instead of stretching the lobe
+    # with the mandibular cross-section.
+    auricle = groups[22].copy().astype(float)
+    for _ in range(6):
+        auricle = np.maximum(auricle, neighbor_mean(auricle[:, None])[:, 0] * 0.85)
+    local = np.column_stack(
+        [
+            np.sign(rx) * (60.8 + (abs(rx) - 71) * 0.55),
+            (ry + 31) * 0.78 - 23,
+            (rz - 1) * 1.02 - 9 + 0.085 * (ry + 31),
+        ]
+    )
+    P += (local - P[0]) * auricle[:, None]
+    # Round the free edge of the lobule, easing into the cheek below
+    # the attachment. Do not smooth the ridges of the upper ear.
+    ax, ay, az = P[0].T.copy()
+    lobe = ramp(-ay, 30, 44) * auricle
+    P[:, :, 2] -= 3.2 * lobe
+    P[:, :, 1] -= 3.4 * lobe * ramp(az, 2, -9)
+    join = (
+        ramp(-ay, 32, 45)
+        * ramp(-ay, 58, 49)
+        * ramp(abs(ax), 44, 56)
+        * ramp(az, -28, -16)
+        * ramp(az, 17, 5)
+    )
+    for _ in range(5):
+        P += 0.45 * join[:, None] * (neighbor_mean(P[0]) - P[0])
+    # A small tragus in front of the bowl and a raised antihelix.
+    ex, ey, ez = P[0].T.copy()
+    tragus = np.exp(-(((ey + 26) / 4.2) ** 2) - ((ez + 1) / 3.7) ** 2)
+    ridge = np.exp(-(((ey + 19) / 9) ** 2) - ((ez + 15 + 0.18 * (ey + 19)) / 3.3) ** 2)
+    P[:, :, 0] += np.sign(ex) * auricle * (2.6 * tragus + 1.8 * ridge)
+    # Tuck the upper pinna against the skull while keeping the lobe free.
+    P[:, :, 0] -= (
+        np.sign(ex) * auricle * ramp(ey, -43, -17) * ramp(abs(ex), 56, 74) * 5.2
+    )
     # Round the turn below the lower lip into the chin.
     P[:, :, 2] -= (
         1.35 * np.exp(-(((sy + 94) / 5) ** 2) - (sx / 17) ** 2) * ramp(sz, 60, 79)
@@ -351,7 +385,9 @@ def bake():
     weight = ramp(abs(x), 10, 19) * ramp(abs(x), 50, 40) * ramp(z, 54, 69)
     lid = 0.93 * ramp(abs(y - arc), 15, 3) * weight * groups[0]
     P[1, :, 1] += (arc - y) * lid
-    P[1, :, 2] -= groups[13] * 5
+    # Keep iris and sclera fixed while the eyelids close over them.
+    eyeball = groups[13] > 0.5
+    P[1, eyeball] = P[0, eyeball]
     # Relax closed-lid creases without relaxing the open eye.
     smooth = weight * ramp(abs(y - arc), 16, 7) * groups[1]
     for _ in range(5):
@@ -397,31 +433,40 @@ def bake():
     relax = ramp(h, 94, 122) * ramp(h, 174, 160) * ramp(z, 75, 43) * groups[0]
     for _ in range(5):
         P += (neighbor_mean(P[0]) - P[0]) * relax[:, None] * 0.55
-    # Side reference in the same portrait-space registration as the jaw.
-    # Blend the ear and preauricular region into the UVs of the rest pose.
+    # Fill the hollow at the nape and carry the back of the skull
+    # into a gentle slope towards the shoulders. Lock the anterior jaw.
+    nx, ny, nz = P[0].T.copy()
+    depth = -ny
+    back = ramp(nz, 18, -30) * ramp(depth, 33, 62) * ramp(depth, 138, 110)
+    shift = PchipInterpolator(
+        [33, 45, 55, 65, 75, 83, 90, 100, 110, 125, 138],
+        [0, 2, 6, 11, 15, 17, 16, 9, 4, 1, 0],
+    )(np.clip(depth, 33, 138))
+    P[:, :, 2] -= shift * back
+    P[:, :, 0] += nx * 0.16 * np.exp(-(((depth - 86) / 15) ** 2)) * ramp(nz, 25, -5)
+    nape = ramp(nz, 12, -16) * ramp(depth, 40, 65) * ramp(depth, 145, 112)
+    for _ in range(8):
+        P += (neighbor_mean(P[0]) - P[0]) * nape[:, None] * 0.52
+    # Smooth the lateral neck silhouette through the mastoid region.
+    nape_side = (
+        ramp(abs(nx), 14, 26)
+        * ramp(nz, 36, 13)
+        * ramp(depth, 49, 66)
+        * ramp(depth, 139, 116)
+    )
+    P[:, :, 0] += (
+        np.sign(nx)
+        * nape_side
+        * (
+            2.8 * np.exp(-(((depth - 80) / 10) ** 2))
+            - 1.6 * np.exp(-(((depth - 103) / 12) ** 2))
+        )
+    )
+    for _ in range(6):
+        P += (neighbor_mean(P[0]) - P[0]) * nape_side[:, None] * 0.40
     px, py, pz = sample(P[0]).T
     u, v = 149 - pz, 119 - py
-    side = np.asarray(Image.open(args.references / "YuiSide.png").convert("RGB"), float)
-    lateral = np.stack(
-        [
-            map_coordinates(ch, [v - 0.5, u - 0.5], order=1, mode="nearest")
-            for ch in side.transpose(2, 0, 1)
-        ],
-        1,
-    )
     jaw = edge(np.clip(u, 75, 155))
-    mask = (
-        ramp(abs(px), 14, 44)
-        * ramp(u, 86, 133)
-        * ramp(u, 192, 177)
-        * ramp(v, 87, 130)
-        * ramp(v, jaw + 22, jaw + 6)
-    )
-    # Exclude hair above the ear and the narrow sideburn in the side photo.
-    mask *= ramp(v, 117, 144) * ramp(u, 135, 149) + (1 - ramp(u, 135, 149)) * ramp(
-        v, 150, 171
-    )
-    mask *= 1 - ramp(u, 148, 157) * ramp(v, 164, 169)
     im = np.asarray(Image.open(args.references / refs[0]).convert("RGB"), float)
     q = sample(uv[0])
     x, y, z = sample(V[0]).T
@@ -472,12 +517,29 @@ def bake():
     pixels = base + (rgb - base) * alpha[:, None]
     pixels[(sock > 0.25) | (gums > 0.25) | (bottom > 0.25)] = [58, 19, 19]
     pixels[tongue > 0.25] = [115, 43, 40]
-    mask *= 1 - ramp(u, 156, 177) * ramp(v, 148, 126)
-    ear_surface = sample(groups[22, :, None])[:, 0]
-    mask *= 1 - ramp(u, 146, 157) * (1 - ear_surface)
-    mask *= ramp(lateral[:, 0], 77, 116)
-    mask *= 1 - ramp(u, 182, 186)
-    pixels += (lateral - pixels) * mask[:, None] * 0.90
+    # Projected eye pigment must stay on the eyeball. The foreground
+    # lower lid travels across the iris and needs its own warm skin tone.
+    orbit = sample((groups[32] + groups[33])[:, None])[:, 0]
+    lid = orbit * ramp(abs(px), 13, 18) * ramp(abs(px), 47, 42) * ramp(pz, 59, 68)
+    margin = -5.2 + 0.018 * (abs(px) - 28) ** 2
+    lower_lid = lid * ramp(py, margin - 5, margin - 1.2) * ramp(py, 4, 0)
+    rim = ramp(py, margin - 1.7, margin + 0.65)
+    pigment = np.array([210, 143, 111]) - rim[:, None] * [54, 55, 38]
+    pixels += (pigment - pixels) * lower_lid[:, None]
+    # Soften the two dots left by the painted inner corner below the fold.
+    corner = np.exp(-(((abs(px) - 16.1) / 2.1) ** 2) - ((py + 5.4) / 2.4) ** 2) * lid
+    pixels += (np.array([208, 138, 105]) - pixels) * corner[:, None]
+    # Use local relief for the folds, not a projected photograph of
+    # unrelated folds, earrings and sideburns on both sides of the head.
+    ear_surface = sample(auricle[:, None])[:, 0]
+    smooth = P[0].copy()
+    for _ in range(10):
+        smooth += 0.55 * (neighbor_mean(smooth) - smooth)
+    fold = sample((abs(P[0, :, 0]) - abs(smooth[:, 0]))[:, None])[:, 0]
+    tone = np.array([221, 149, 115]) + np.clip(fold, -2.5, 1.5)[:, None] * [14, 18, 14]
+    bowl = np.exp(-(((pz + 7) / 6) ** 2) - ((py + 24) / 8) ** 2)
+    tone -= bowl[:, None] * [38, 41, 35]
+    pixels += (tone - pixels) * ear_surface[:, None]
     # Feather the transition below the jaw into the neck.
     under = (
         ramp(v, jaw - 3, jaw + 6)
@@ -507,7 +569,19 @@ def bake():
     pixels *= 1 - 0.20 * ramp(-py, 141, 169)[:, None] * throat[:, None]
     atlas = np.zeros((size, size, 3), np.uint8)
     atlas[Y, X] = np.clip(pixels, 0, 255)
-    Image.fromarray(atlas[tuple(indices)]).save("skin.png")
+    # Some template triangles at the tear ducts have zero area before
+    # fitting. xatlas maps them to (0,0), shared with the oral cavity.
+    # Give the fitted eye corners their own padded texel strip.
+    atlas = atlas[tuple(indices)]
+    tear = (
+        (keys[:, 1:] == 0).all(axis=1) & (P[0, ids, 1] > -15) & (groups[0, ids] > 0.5)
+    )
+    pad = 16
+    atlas = np.pad(atlas, ((0, 0), (0, pad), (0, 0)), mode="edge")
+    atlas[:, size + 4 :] = [163, 88, 68]
+    keys[:, 1] *= size / (size + pad)
+    keys[tear, 1:] = [(size + 10) / (size + pad), 0.5]
+    Image.fromarray(atlas).save("skin.png")
     keep = V[0, tri, 1].min(1) > -211
     keep &= ~np.any(groups[11, tri] > 0.5, axis=1)
     if not np.isfinite(P).all() or len(P) != 2:
@@ -535,7 +609,7 @@ if __name__ == "__main__":
     check(
         "head.npz", "89bfb586614cf9baf7afbbe552877d6e96ea9d1877117fb8d01ebca0b0a2fc44"
     )
-    for name, height in zip([*refs, "YuiSide.png"], [319, 318, 319]):
+    for name, height in zip(refs, [319, 318]):
         with Image.open(args.references / name) as im:
             if im.size != (290, height):
                 raise ValueError("Expected original Yui crop: " + name)

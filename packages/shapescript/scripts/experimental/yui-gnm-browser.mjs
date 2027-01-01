@@ -168,6 +168,18 @@ async function start() {
   }
   const lashes = [-1, 1].map((side) => lashLine(head, side));
   head.add(arch);
+  // Round studs stay on the lobes as the view crosses the profile.
+  const gold = new T.MeshStandardMaterial({
+    color: 0xfabc58,
+    roughness: 0.24,
+    metalness: 0.36,
+  });
+  const bead = new T.SphereGeometry(2.65, 24, 16);
+  for (const side of [-1, 1]) {
+    const stud = new T.Mesh(bead, gold);
+    stud.position.set(side * 64.6 + 0.55, -40, -8.2);
+    head.add(stud);
+  }
   addHair(hair);
   // Align the clasp with the exposed temple in the side sheet.
   const clasp = hair.children.find(
@@ -395,7 +407,12 @@ async function start() {
   };
   window.onresize = resize;
   resize();
-  if (location.hash === "#skin") $("hair").click();
+  if (["#skin", "#nape", "#ear", "#lids"].includes(location.hash)) {
+    if (location.hash === "#nape") $("yaw").value = 135;
+    if (location.hash === "#ear") $("yaw").value = 90;
+    $("hair").click();
+    if (location.hash === "#lids") $("play").click();
+  }
   if (location.hash === "#joy") $("portrait").click();
   if (location.hash === "#profile") $("side").click();
   if (location.hash === "#skull") {
