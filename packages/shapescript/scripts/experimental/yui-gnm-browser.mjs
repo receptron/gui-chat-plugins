@@ -150,11 +150,11 @@ function lashLine(head, side, depth) {
   return (t, winking) => {
     for (let i = 0; i <= n; i++) {
       const u = i / n,
-        x = 18 + 26 * u + t * (3.2 * u - 1.4),
+        x = 18 + 26 * u + t * (3.2 * u - 1.4) + (1 - t) * (3.25 * u - 1.76),
         curve = 4 * u * (1 - u);
       const outer = side < 0 ? t * T.MathUtils.smoothstep(x, 20, 39) : 0;
       const y = T.MathUtils.lerp(
-        0.25 + 6.45 * curve + 1.1 * u,
+        -0.43 + 7.02 * curve + 1.72 * u - 2.74 * (1 - u) ** 5,
         2.8 -
           0.024 * (x - 30) ** 2 +
           side * 0.68 +
@@ -171,13 +171,15 @@ function lashLine(head, side, depth) {
         1.9 * t * (1 - T.MathUtils.smoothstep(u, 0, 0.23)) +
         2.4 * t * T.MathUtils.smoothstep(u, 0.65, 0.94);
       const width =
-        (0.68 + (winking ? 0.45 : 0.88) * t) *
-        Math.sin(Math.PI * u) ** (0.55 + 0.14 * t) *
+        (0.68 + (winking ? 0.33 : 0.88) * t + (1 - t) * (0.15 + 0.88 * u * u)) *
+        Math.sin(Math.PI * u) ** (0.55 + 0.14 * t - 0.24 * (1 - t) * u) *
         (1.14 + 0.27 * u) *
         (0.66 + 0.34 * T.MathUtils.smoothstep(u, 0, 0.33));
       // Follow the lid as it rounds forward over the globe.
       const rootX = side * x - 0.95 * t + 0.75 * outer;
-      const rootY = y - 1.12 * outer;
+      const relax =
+        side < 0 ? (1 - t) * T.MathUtils.smoothstep(u, 0.2, 0.88) : 0;
+      const rootY = y - 1.12 * outer - 0.54 * relax;
       const contact = depth(rootX, rootY);
       const baseZ = z - 2.1 * outer;
       const rootZ = T.MathUtils.lerp(
@@ -208,17 +210,20 @@ function lashLine(head, side, depth) {
     }
     for (let h = 0; h < hairs; h++) {
       const u = h / (hairs - 1);
-      const anchor = Math.round(n * (0.09 + 0.84 * u)) * k;
+      const fan = winking ? 1 : 1 - t;
+      const clump = fan * Math.sin(2.09 * h);
+      const anchor = Math.round(n * (0.09 + 0.84 * u + 0.013 * clump)) * k;
       const x = pos.getX(anchor),
         y = pos.getY(anchor + k / 2) * 0.42 + pos.getY(anchor) * 0.58,
         z = pos.getZ(anchor);
       const length =
         (1.21 + 0.07 * t) *
+        (1 - 0.29 * fan - 0.23 * fan * (1 - u) ** 2) *
         (1 - (1 - t) * 0.72 * (1 - T.MathUtils.smoothstep(u, 0, 0.55))) *
         (0.81 + 0.21 * Math.cos(2.4 * h) + 0.11 * Math.sin(1.35 * h));
       for (let r = 0; r < rings; r++) {
         const v = r / (rings - 1),
-          radius = (0.16 + 0.2 * u + 0.065 * (1 - t)) * (1 - v ** 1.4);
+          radius = (0.16 + 0.2 * u + 0.006 * (1 - t)) * (1 - v ** 1.4);
         for (let j = 0; j < k; j++) {
           const a = (j * Math.PI * 2) / k;
           pos.setXYZ(
@@ -228,8 +233,9 @@ function lashLine(head, side, depth) {
                 (length *
                   v *
                   (0.45 +
-                    0.7 * Math.sin(1.51 * h) +
-                    (4.25 + 3 * t) * u -
+                    0.7 * Math.sin(1.51 * h) -
+                    0.88 * clump +
+                    (4.25 + 3 * t + 0.91 * (1 - t)) * u -
                     (1 - t) * 1.1) +
                   radius * Math.cos(a)),
             y +
@@ -313,10 +319,10 @@ function lidCrease(head, side, poses, tri, pos) {
         closedLidOffset(side, x, t) -
         1.47 -
         0.022 * (x - 30) ** 2 +
-        4.13 * arc +
+        (winking ? 3.5 : 4.13) * arc +
         4.5 * (1 - t);
       for (let j = 0; j < 2; j++) {
-        const h = y + (j - 0.5) * 0.55 * arc * f;
+        const h = y + (j - 0.5) * (winking ? 0.29 : 0.55) * arc * f;
         const px = side * x - 0.95 * t;
         const z = depth(px, h);
         if (z <= 0) {
@@ -573,6 +579,8 @@ async function start() {
     3,
   );
   g.setAttribute("color", colour);
+  const contactShade = new Float32Array(pos.count);
+  const lipTint = new Float32Array(pos.array.length);
   const underEye = new Float32Array(pos.count);
   const tint = new Float32Array(pos.count * 3);
   const rootShade = new Float32Array(pos.count);
@@ -596,6 +604,21 @@ async function start() {
     const rx = Math.abs(poses[0][k]),
       ry = poses[0][k + 1],
       rz = poses[0][k + 2];
+    // The relaxed lip seam separates as the jaw opens. Keep its
+    // occlusion independent of the open-mouth texture.
+    const dx = poses[0][k] - 0.8;
+    const distance = ry + 60.62 - 0.0037 * dx * dx;
+    const rim =
+      T.MathUtils.smoothstep(rz, 69, 79) *
+      (1 - T.MathUtils.smoothstep(rx, 16, 23));
+    contactShade[i] =
+      rim * bell(distance / 0.96) * (0.73 - 0.105 * Math.tanh(dx / 10));
+    const bounce = rim * 0.112 * bell((distance + 9.7) / 2.55);
+    const rose = rim * bell((distance + 3.8) / 3.2);
+    const sheen = rose * bell((dx - 6) / 3.2) * bell((distance + 3.2) / 1.18);
+    lipTint[k] = bounce - 0.035 * rose + 0.25 * sheen;
+    lipTint[k + 1] = bounce + 0.15 * rose + 0.39 * sheen;
+    lipTint[k + 2] = bounce + 0.06 * rose + 0.42 * sheen;
     underEye[i] =
       T.MathUtils.smoothstep(rz, 50, 66) *
       bell((rx - 33) / 16) *
@@ -798,11 +821,31 @@ async function start() {
       const lower = skinWeight * bell((u - 30) / 14) * bell((y + 6) / 5);
       const asym = Math.tanh(x / 16);
       delta[k + 1] =
-        corner * (1.67 + 0.42 * asym) +
+        corner * (1.59 + 0.58 * asym) +
         cheek * 0.6 +
-        lower * 0.52 -
+        lower * 0.24 -
         brow * 0.72;
       delta[k + 2] = cheek * 0.68;
+      if (x < 0)
+        delta[k + 1] -=
+          0.51 * skinWeight * bell((u - 40) / 10) * bell((y - 6) / 4);
+      if (!wink || x < 0) {
+        // Broaden the outer corner, easing into the lower lid.
+        delta[k] +=
+          Math.sign(x) * skinWeight * 1.05 * bell((u - 43) / 6) * bell(y / 6);
+        delta[k + 1] +=
+          skinWeight *
+          (0.64 * bell((u - 32) / 7) - 0.65 * bell((u - 20) / 4)) *
+          bell((y + 5) / 4);
+      }
+      // Round the centre without changing the commissures or jaw.
+      if (!wonder) {
+        delta[k + 1] +=
+          mouth *
+          (0.45 * asym * bell((u - 17) / 8) +
+            0.89 * bell((x - 1.7) / 10) +
+            0.58 * bell((x - 13) / 5));
+      }
       if (wonder) {
         delta[k] = -x * 0.38 * mouth * bell(u / 34);
         delta[k + 1] +=
@@ -944,6 +987,14 @@ async function start() {
             strength * underEye[Math.floor(i / 3)]) *
             (hair.visible ? 1 - rootShade[Math.floor(i / 3)] : 1),
         );
+      const closed = 1 - smoothstep(t, 0.43, 0.62);
+      if (closed > 0) {
+        for (let i = 0; i < pos.count; i++) {
+          const occlusion = closed * contactShade[i];
+          for (let j = i * 3; j < i * 3 + 3; j++)
+            colour.array[j] *= (1 - occlusion) * (1 + closed * lipTint[j]);
+        }
+      }
       colour.needsUpdate = true;
       pos.needsUpdate = true;
       updateNormals();

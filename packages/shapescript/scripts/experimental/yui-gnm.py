@@ -12,6 +12,7 @@ from scipy.interpolate import PchipInterpolator
 from scipy.linalg import solve
 from scipy.ndimage import distance_transform_edt, gaussian_filter, map_coordinates
 from scipy.optimize import least_squares
+from scipy.spatial import cKDTree
 from scipy.spatial.transform import Rotation
 
 # These targets and the final art direction are specific to the Yui reference sheet.
@@ -38,9 +39,10 @@ def infer():
     i = Interpreter(model_path="model.tflite")
     i.allocate_tensors()
     f = i.get_input_details()[0]
-    idx = json.load(open("metadata.json"))["signatures"][0]["tasks"][0]["landmarks"][
-        "landmark_indices"
-    ]
+    with open("metadata.json") as metadata:
+        idx = json.load(metadata)["signatures"][0]["tasks"][0]["landmarks"][
+            "landmark_indices"
+        ]
 
     out = []
     for name, x, y in [("FrontRef", 148, 143), ("Laugh", 160, 138)]:
@@ -1956,9 +1958,9 @@ def bake():
     globe = eyes > 0.5
     ix = px[globe] - np.where(px[globe] > 0, 29.4, -30.1)
     iy = py[globe] - 0.95
-    radius = np.hypot(ix, iy)
+    radius = np.hypot(ix, iy) * 1.033
     angle = np.arctan2(iy, ix)
-    fibers = 0.12 * np.sin(29 * angle + radius) + 0.09 * np.cos(
+    fibers = 0.071 * np.sin(29 * angle + radius) + 0.055 * np.cos(
         51 * angle - 0.7 * radius
     )
     amber = (
@@ -1966,13 +1968,15 @@ def bake():
         * ramp(radius, 7.1, 5.3)
         * (0.34 + 0.66 * ramp(iy, 3, -5) + fibers)
     )
-    iris = np.array([31, 16, 12]) + amber[:, None] * [99, 56, 26]
+    iris = np.array([31, 16, 12]) + amber[:, None] * [82, 49, 25]
     iris += (np.array([16, 10, 10]) - iris) * ramp(radius, 3.25, 2.7)[:, None]
-    gleam = np.exp(-(((ix - 2.1) / 1.06) ** 2) - ((iy - 1.84) / 0.96) ** 2)
-    gleam += 0.63 * np.exp(-(((ix - 3.6) / 0.56) ** 2) - ((iy - 1.42) / 0.52) ** 2)
-    gleam += 0.28 * np.exp(-(((ix + 2.9) / 1.07) ** 2) - ((iy + 3.65) / 0.52) ** 2)
-    iris += (255 - iris) * gleam[:, None]
-    pixels[globe] += (iris - pixels[globe]) * ramp(radius, 7.27, 6.1)[:, None] * 0.94
+    # A compact window reflection with a softer surrounding bloom.
+    reflection = ((ix - 2.25) / 0.96) ** 2 + ((iy - 1.79) / 0.78) ** 2
+    gleam = 0.33 * np.exp(-0.46 * reflection) + 0.96 * np.exp(-1.5 * reflection)
+    gleam += 0.70 * np.exp(-(((ix - 3.61) / 0.45) ** 2) - ((iy - 1.80) / 0.44) ** 2)
+    gleam += 0.18 * np.exp(-(((ix + 2.9) / 1.07) ** 2) - ((iy + 3.65) / 0.52) ** 2)
+    iris += (255 - iris) * np.minimum(gleam, 1)[:, None]
+    pixels[globe] += (iris - pixels[globe]) * ramp(radius, 7.64, 6.9)[:, None] * 0.94
     # Projected eye pigment must stay on the eyeball. The foreground
     # lower lid travels across the iris and needs its own warm skin tone.
     orbit = sample((groups[32] + groups[33])[:, None])[:, 0]
@@ -1996,6 +2000,10 @@ def bake():
         * np.exp(-(((py + 8) / 3.9) ** 2) - ((abs(px) - 31) / 14) ** 4)
     )
     pixels += (np.array([208, 138, 106]) - pixels) * lower[:, None] * 0.57
+    # Soften the tear duct while retaining its narrow rim.
+    duct = np.exp(-(((abs(px) - 19) / 2.4) ** 2) - ((py + 2.6) / 1.94) ** 2)
+    duct *= ramp(pz, 56, 70) * ramp(pixels[:, 0], 170, 83) * (1 - ramp(eyes, 0.1, 0.5))
+    pixels += (np.array([189, 114, 92]) - pixels) * duct[:, None] * 0.63
     # Use local relief for the folds, not a projected photograph of
     # unrelated folds, earrings and sideburns on both sides of the head.
     ear_surface = sample(auricle[:, None])[:, 0]
@@ -2320,6 +2328,22 @@ def bake():
             * (1 - ear_surface)
         )
         pixels -= around[:, None] * [44, 39, 32]
+    # Soften the painted V-shaped reflection, preserving the lip roll.
+    bow = py + 60.6 - 0.0048 * px**2
+    lower = (
+        ramp(pz, 75, 81)
+        * ramp(abs(px), 19, 10)
+        * ramp(bow, -0.25, -2.7)
+        * ramp(bow, -10, -6.2)
+    )
+    pixels += (np.array([208, 114, 92]) - pixels) * (0.64 * lower)[:, None]
+    dew = np.exp(-(((px - 7.8) / 1.83) ** 2) - ((bow + 3.65) / 0.57) ** 2)
+    pixels += (lower * dew)[:, None] * [42, 42, 48]
+    # Even out dark flecks near the cupid's bow left by the original UV seam.
+    cupid = (
+        ramp(pz, 75, 81) * ramp(abs(px), 18, 10) * ramp(bow, 0, 1.8) * ramp(bow, 6, 3)
+    )
+    pixels += (np.array([177, 92, 70]) - pixels) * (0.42 * cupid)[:, None]
     atlas = np.zeros((size, size, 3), np.uint8)
     atlas[Y, X] = np.clip(pixels, 0, 255)
     # Some template triangles at the tear ducts have zero area before
@@ -2336,13 +2360,12 @@ def bake():
     )
     pad = 40
     atlas = np.pad(atlas, ((0, 0), (0, pad), (0, 0)), mode="edge")
-    atlas[:, size + 4 :] = [86, 42, 34]
+    atlas[:, size + 4 :] = [165, 105, 89]
     keys[:, 1] *= size / (size + pad)
     keys[tear, 1:] = [(size + 10) / (size + pad), 0.5]
     atlas[:, size + 20 :] = np.linspace([75, 28, 23], [182, 89, 68], 20)
     keys[seam, 1] = (size + 22 + 15 * ramp(P[1, ids[seam], 2], 57, 72)) / (size + pad)
     keys[seam, 2] = 0.5
-    Image.fromarray(atlas).save("skin.png")
     # Open the lower lid in the relaxed pose without moving the iris
     # or transferring its painted edge to the moving skin.
     x, y, z = P[0].T.copy()
@@ -2355,23 +2378,69 @@ def bake():
     )
     P[0, :, 1] -= 1.28 * aperture
     P[0, :, 2] -= 0.6 * aperture
+    # The template UV unwrap fragments the two lips across many islands.
+    # Give the outer vermilion a continuous planar chart between poses.
+    # Reuse the sampled pigments on both sides of the cuts; the internal
+    # mouth, corners and all other facial features retain their original UVs.
+    # Interpolate at the midpoint of the two poses so the lip rims
+    # stay separate. Resolve overlapping samples by depth.
+    mesh = rev.reshape(-1, 3).copy()
+    lip_faces = (
+        (abs(x) < 18) & (abs(y + 61) < 11) & (groups[0] > 0.5) & (z > 85 - 0.028 * x**2)
+    )[tri].all(1)
+    chart = np.column_stack((96.5 + 4 * x, 96.5 + 2 * (y + P[1, :, 1] + 124)))
+    rows, cols, face_id, weights = raster(chart[tri[lip_faces]] - 0.5)
+    query = np.einsum("ij,ijk->ik", weights, P[0, tri[lip_faces][face_id]])
+    visible = np.argsort(query[:, 2], kind="stable")
+    exterior = (
+        (abs(px) < 22) & (abs(py + 61) < 15) & (sample(groups[0, :, None])[:, 0] > 0.45)
+    )
+    smile_y = np.einsum("ij,ij->i", weights, P[1, tri[lip_faces][face_id], 1])
+    field = np.column_stack((px, py, pz, 0.52 * ly))[exterior]
+    dist, near = cKDTree(field).query(np.column_stack((query, 0.52 * smile_y)), k=6)
+    kernel = np.exp(-(dist**2 - dist[:, :1] ** 2) / 0.49**2)
+    kernel /= kernel.sum(1, keepdims=True)
+    patch = np.zeros((192, 192, 3))
+    patch[rows[visible], cols[visible]] = np.einsum(
+        "ij,ijk->ik", kernel, pixels[exterior][near]
+    )[visible]
+    _, nearest = distance_transform_edt(patch[:, :, 0] == 0, return_indices=True)
+    patch = patch[tuple(nearest)]
+    # The recess of the mouth folds behind the outer corners when open.
+    # Dilate exterior colour only; padding from the recess makes dark seams.
+    _, xx = np.indices(patch.shape[:2])
+    bleed = (abs(xx - 96) > 58) & (patch[:, :, 0] < 120)
+    _, fill = distance_transform_edt(bleed, return_indices=True)
+    patch = patch[tuple(fill)]
+    extra, local = np.unique(mesh[lip_faces], return_inverse=True)
+    mesh[lip_faces] = (local + len(ids)).reshape(-1, 3)
+    extra_ids = ids[extra]
+    lip_uv = np.column_stack((extra_ids, chart[extra_ids] + [0, size]))
+    ids = np.concatenate([ids, extra_ids])
+    keys[:, 1:] *= [size + pad, size]
+    keys = np.vstack([keys, lip_uv])
+    keys[:, 1:] /= [size + pad, size + 192]
+    atlas = np.pad(atlas, ((0, 192), (0, 0), (0, 0)), mode="edge")
+    atlas[size:, :192] = np.clip(patch, 0, 255)
+    Image.fromarray(atlas).save("skin.png")
     keep = V[0, tri, 1].min(1) > -211
     # Replace the template upper arch and omit the lower teeth that
     # intersect the inner cheek in this upper-teeth-only expression.
     keep &= ~np.any((groups[11, tri] + groups[12, tri]) > 0.5, axis=1)
     if not np.isfinite(P).all() or len(P) != 2:
         raise ValueError("Invalid portrait coordinates")
-    json.dump(
-        dict(
-            weld=ids.tolist(),
-            eyeIds=np.flatnonzero(groups[13, ids] > 0.5).tolist(),
-            tongueIds=np.flatnonzero(groups[8, ids] > 0.5).tolist(),
-            poses=P[:, ids].reshape(2, -1).round(4).tolist(),
-            tri=rev.reshape(-1, 3)[keep].ravel().tolist(),
-            uv=keys[:, 1:].ravel().tolist(),
-        ),
-        open("head.json", "w"),
-    )
+    with open("head.json", "w") as output:
+        json.dump(
+            {
+                "weld": ids.tolist(),
+                "eyeIds": np.flatnonzero(groups[13, ids] > 0.5).tolist(),
+                "tongueIds": np.flatnonzero(groups[8, ids] > 0.5).tolist(),
+                "poses": P[:, ids].reshape(2, -1).round(4).tolist(),
+                "tri": mesh[keep].ravel().tolist(),
+                "uv": keys[:, 1:].ravel().tolist(),
+            },
+            output,
+        )
 
 
 if __name__ == "__main__":
