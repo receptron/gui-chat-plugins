@@ -1119,6 +1119,7 @@ export async function draftPartMaps(
   script: string,
 ): Promise<
   | { partMaps: Record<string, string> }
+  | { modelUrl: string }
   | { script: string; stream: StreamPlan }
   | undefined
 > {
@@ -1130,11 +1131,15 @@ export async function draftPartMaps(
   const {
     image,
     images,
+    terrain,
     stream,
     script: expanded,
   } = await resolveParts(db, source, draftNames(script));
   if (stream && expanded === script)
     return { script: stream.script, stream: { ...stream, origin } };
+  // A terrain part's archive is public and the scene's one file: the page a
+  // draft's bare link opens has nothing else to learn its address from.
+  if (terrain) return { modelUrl: terrainUrl(origin, terrain.id, terrain.key) };
   if (image) images.set("texture.png", image);
   if (!images.size) return;
   return {

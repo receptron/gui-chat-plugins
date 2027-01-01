@@ -113,7 +113,9 @@ export async function browserModel() {
     source: model.source,
     ...(model.stream ? { stream: model.stream } : {}),
     textures,
-    modelUrl,
+    // (An imported terrain part's archive, as the draft's pinned version
+    // names it: a link with no fragment carries no address of its own.)
+    modelUrl: model.modelUrl ?? modelUrl,
     mapAsset,
     mapsUrl,
     partMaps: model.partMaps ?? partMaps,
