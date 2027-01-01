@@ -415,6 +415,75 @@ def bake():
 
     P[1, :, 0] -= 0.057 * (x + 2) * smile
     P[1, :, 1] += 1.3 * ramp(-y, 76, 103) * front
+    # Keep the corners high while the jaw drops. Let the lower lip arc
+    # around a recessed tongue rather than flattening against its tip.
+    x, y, z = P[1].T.copy()
+    span = abs(x + 1.6)
+    front = ramp(z, 42, 69)
+    mouth = front * np.exp(-(((y + 59) / 22) ** 2))
+    center = np.exp(-((span / 18) ** 2))
+    P[1, :, 1] += mouth * (1.6 * ramp(span, 12, 29) - 2.82 * center * ramp(-y, 56, 71))
+    P[1, :, 2] += mouth * (1.35 * center * ramp(-y, 56, 71) - 0.1 * ramp(span, 12, 29))
+    P[1, :, 0] -= 0.019 * (x + 1.6) * mouth
+    P[1, :, 1] -= groups[8] * 6.75
+    P[1, :, 2] -= groups[8] * 3.0
+    # Soften the lower cheek and keep the chin round as it descends.
+    P[1, :, 0] += 0.092 * (x + 2) * front * np.exp(-(((y + 86) / 15) ** 2))
+    P[1, :, 1] -= 2.3 * ramp(-y, 69, 90) * front
+    apple = np.exp(-(((span - 37) / 16) ** 2) - ((y + 24) / 18) ** 2) * front
+    P[1, :, 1] += 1.7 * apple
+    P[1, :, 2] += 1.1 * apple
+    # Turn out the lower lip at its centre and lift the upper lip.
+    roll = np.exp(-(((y + 76) / 4.8) ** 2)) * center * front
+    P[1, :, 2] += 2.12 * roll
+    P[1, :, 1] += 0.9 * roll + 0.95 * np.exp(-(((y + 51) / 6) ** 2)) * center * front
+    # Relax the moving fold beside the mouth, protecting the lip edges.
+    soften = (
+        front
+        * ramp(span, 26, 35)
+        * ramp(span, 60, 49)
+        * np.exp(-(((y + 49) / 25) ** 2))
+        * groups[1]
+    )
+    for _ in range(9):
+        P[1] += 0.42 * soften[:, None] * (neighbor_mean(P[1]) - P[1])
+    # Ease the mental crease and the chin point, leaving the neck anchored.
+    x, y, z = P[1].T.copy()
+    chin = np.exp(-(((y + 97) / 11) ** 2) - ((x + 3) / 20) ** 2) * ramp(z, 43, 66)
+    P[1, :, 1] += 2.1 * chin
+    P[1, :, 0] += 0.085 * (x + 3) * chin
+    P[1, :, 2] += 1.25 * chin
+    # Let one corner of the smile lead slightly.
+    P[1, :, 1] += (
+        0.029
+        * (x + 1.6)
+        * np.exp(-(((y + 55) / 15) ** 2) - ((abs(x) - 28) / 16) ** 2)
+        * ramp(z, 44, 68)
+    )
+    P[1, :, 1] += (
+        1.4
+        * np.exp(-(((y - 18) / 8) ** 2) - ((abs(x) - 29) / 14) ** 2)
+        * ramp(z, 45, 68)
+    )
+    # Carry cheek volume down into the jaw on the open pose.
+    x, y, z = P[1].T.copy()
+    side = abs(x + 2)
+    jawline = (
+        ramp(side, 21, 38)
+        * ramp(z, -12, 23)
+        * ramp(-y, 29, 57)
+        * ramp(-y, 103, 87)
+        * groups[1]
+    )
+    P[1, :, 0] += (
+        0.045
+        * (x + 2)
+        * np.exp(-(((y + 74) / 19) ** 2))
+        * ramp(z, 9, 40)
+        * ramp(side, 16, 30)
+    )
+    for _ in range(12):
+        P[1] += 0.38 * jawline[:, None] * (neighbor_mean(P[1]) - P[1])
     # Continue the GNM surface down to the shirt. Blend into an elliptical
     # section below the jaw so there is no second neck crossing the chin.
     x, y, z = V[0].T
@@ -544,8 +613,11 @@ def bake():
     alpha *= ramp(-y, 110, 95)
     alpha *= 1 - ramp(-y, 67, 95) * ramp(abs(x), 16, 43)
     pixels = base + (rgb - base) * alpha[:, None]
-    pixels[(sock > 0.25) | (gums > 0.25) | (bottom > 0.25)] = [58, 19, 19]
-    pixels[tongue > 0.25] = [115, 43, 40]
+    pixels[(sock > 0.25) | (gums > 0.25) | (bottom > 0.25)] = [45, 15, 14]
+    inside = tongue > 0.25
+    pixels[inside] = np.array([148, 61, 54]) * (
+        0.28 + 0.72 * ramp(pz[inside], 37, 70)[:, None]
+    )
     # Projected eye pigment must stay on the eyeball. The foreground
     # lower lid travels across the iris and needs its own warm skin tone.
     orbit = sample((groups[32] + groups[33])[:, None])[:, 0]
