@@ -3,12 +3,12 @@ import * as T from "three";
 
 // Rounded locks following the part, with a finer comb of highlights along
 // each crest. Bake the strands into one indexed mesh for both renderers.
-export function addHair(head) {
+export function addHair(head, animate = false) {
   const p = [],
     c = [],
     uv = [],
     idx = [];
-  const base = new T.Color(0x4a2d1d);
+  const base = new T.Color(0x492c20);
   const V = T.Vector3,
     { sin, cos, PI } = Math;
   const falloff = (a, b) => Math.exp(-a * a - b * b);
@@ -37,7 +37,8 @@ export function addHair(head) {
       z + fringe * 10 - temple - 3 * falloff((z + 88) / 57, (y - 4) / 69),
     );
   }
-  const locks = [];
+  const locks = [],
+    ribbons = [];
   function grid(m, n, point, closed = true, headSpace = false) {
     locks.push({ start: p.length, m, n });
     for (let i = 0; i <= m; i++) {
@@ -148,6 +149,7 @@ export function addHair(head) {
       const kink = (rand() - 0.5) * (fly ? 9 : 3.4);
       const length = (rand() - 0.4) * (near ? 9 : 10);
       const light = (0.85 + Math.pow(rand(), 2) * 0.78) * shade;
+      ribbons.push({ start: p.length, m: frames.length - 1, n: 2 });
       for (const { t, center, side, up, h, dir } of frames) {
         const tip = t ** 5;
         const x = v + 0.086 * sin(8 * t + phase);
@@ -653,11 +655,12 @@ export function addHair(head) {
       const phase = rand() * 6.28,
         spread = (2 * j) / count - 1;
       const lift = rand() * 7;
-      const brightness = (0.38 + rand() ** 2 * 3.6) * light;
+      const brightness = (0.55 + rand() ** 2 * 2.45) * light;
       const wander = (rand() - 0.5) * 12,
         tail = (rand() - 0.4) * 18;
       const glintCenter = 0.3 + 0.21 * sin(phase);
-      const radius = 0.071 + rand() ** 1.8 * 0.34;
+      const radius = 0.059 + rand() ** 1.8 * 0.25;
+      ribbons.push({ start: p.length, m: frames.length - 1, n: 2 });
       for (const { t, center, side, dir } of frames) {
         const h = sin(PI * t) ** 0.47;
         const id = p.length / 3;
@@ -1440,8 +1443,8 @@ export function addHair(head) {
           104 +
             67 * n +
             18 * sin(a * 37) +
-            65 * sin(a * 6 + sin(b)) +
-            glint * 72,
+            39 * sin(a * 6 + sin(b)) +
+            glint * 42,
         ),
       );
       const encoded = Math.round(
@@ -2491,7 +2494,7 @@ export function addHair(head) {
     const side = T.MathUtils.smoothstep(Math.abs(x), 59, 92);
     const envelope = side * falloff((y - 14) / 67, (z + 21) / 69);
     p[i] += Math.sign(x) * envelope * 1.8 * rib;
-    const shade = 1 + envelope * (0.72 + 0.68 * rib + 0.32 * cos(phase * 6));
+    const shade = 1 + envelope * (0.32 + 0.32 * rib + 0.14 * cos(phase * 6));
     c[i] *= shade;
     c[i + 1] *= shade;
     c[i + 2] *= shade;
@@ -2924,6 +2927,72 @@ export function addHair(head) {
     3.2,
     0.83,
   );
+  const fibers = [
+    ...locks,
+    ...ribbons,
+    ...strands.map(([start, end]) => ({
+      start,
+      m: (end - start) / 6 - 1,
+      n: 2,
+    })),
+  ];
+  // Smooth the last silhouette corrections along each lock without
+  // averaging across the part, joining tips or changing root positions.
+  for (let pass = 0; pass < 4; pass++) {
+    const snapshot = Float32Array.from(p);
+    for (const { start, m, n } of fibers) {
+      if (n > 20) continue;
+      const stride = 3 * n;
+      for (let j = start + stride; j < start + m * stride; j++) {
+        p[j] +=
+          0.21 *
+          (snapshot[j - stride] + snapshot[j + stride] - 2 * snapshot[j]);
+      }
+    }
+  }
+  // Recess the two continuous shells behind the outer comb. Keep
+  // enough overlap to hide the scalp when the ends fan apart.
+  for (const { start, m, n } of locks.slice(0, 2)) {
+    for (let j = start; j < start + (m + 1) * n * 3; j += 3) {
+      const back = T.MathUtils.smoothstep(-p[j + 2], 28, 94);
+      const down = T.MathUtils.smoothstep(118 - p[j + 1], 0, 63);
+      p[j + 2] += back * down * (n === 52 ? 22 : 19);
+    }
+  }
+  // Vary the fall of the twelve locks over the occiput, moving each
+  // combed ribbon with its parent lock.
+  for (let i = 0; i < 12; i++) {
+    const start = locks[i + 2].start,
+      end = locks[i + 3].start;
+    for (let j = start; j < end; j += 3) {
+      const back = T.MathUtils.smoothstep(-p[j + 2], 30, 86);
+      const u = T.MathUtils.clamp((100 - p[j + 1]) / 192, 0, 1);
+      const h = back * sin(PI * u);
+      p[j] += h * (10 * sin(5 * u + 0.68 * i) + 6 * cos(9 * u + 0.3 * i));
+      p[j + 2] -= h * (10 + 6 * sin(10 * u + i));
+      const light =
+        1 +
+        back * (0.14 + 0.22 * cos(12 * u + 0.67 * i) + 0.24 * sin(6 * u + i));
+      for (let k = 0; k < 3; k++) c[j + k] *= light;
+    }
+  }
+  // Feather the ends of the broad locks before lighting the strands.
+  for (const { start, m, n } of locks) {
+    if (n > 20 || n < 5) continue;
+    for (let i = Math.ceil(m * 0.76); i <= m; i++) {
+      const offset = start + i * n * 3;
+      const center = new V();
+      for (let j = 0; j < n; j++)
+        center.add(new V().fromArray(p, offset + 3 * j));
+      center.divideScalar(n);
+      const mix = 0.85 * T.MathUtils.smoothstep(i / m, 0.76, 1);
+      for (let j = 0; j < n; j++)
+        new V()
+          .fromArray(p, offset + 3 * j)
+          .lerp(center, mix)
+          .toArray(p, offset + 3 * j);
+    }
+  }
   const g = new T.BufferGeometry();
   g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
   g.setAttribute("position", new T.Float32BufferAttribute(p, 3));
@@ -2946,16 +3015,16 @@ export function addHair(head) {
     radial.fromArray(p, i * 3);
     radial.y = Math.max(0, radial.y - 8);
     radial.normalize();
-    n.lerp(radial.multiplyScalar(n.dot(radial) < 0 ? -1 : 1), 0.28).normalize();
+    n.lerp(radial.multiplyScalar(n.dot(radial) < 0 ? -1 : 1), 0.55).normalize();
     normals.setXYZ(i, n.x, n.y, n.z);
   }
   const hair = new T.Mesh(
     g,
     new T.MeshStandardMaterial({
       map,
-      color: new T.Color(0.3, 0.3, 0.3),
+      color: new T.Color(0.32, 0.32, 0.32),
       vertexColors: true,
-      roughness: 0.53,
+      roughness: 0.69,
       side: T.DoubleSide,
     }),
   );
@@ -2992,4 +3061,139 @@ export function addHair(head) {
   }
   clip.geometry.computeVertexNormals();
   head.add(clip);
+  if (animate) return hairMotion(g, fibers);
+}
+
+// Bend each guide from its rest shape, preserving segment lengths. The
+// roots and clasp stay fixed while the inner layers follow the wind.
+export function hairMotion(geometry, guides) {
+  const { position, normal } = geometry.attributes;
+  const rest = position.array.slice(),
+    normals = normal.array.slice();
+  const { smoothstep } = T.MathUtils;
+  const rows = [];
+  // The wide mantle follows columns from crown to nape.
+  const paths = guides.flatMap(({ start, m, n }) =>
+    n > 20
+      ? Array.from({ length: n }, (_, j) => ({
+          start: start + 3 * j,
+          m,
+          n: 1,
+          stride: n * 3,
+        }))
+      : [{ start, m, n, stride: n * 3 }],
+  );
+  for (const { start, m, n, stride } of paths) {
+    let previous;
+    const first = rows.length;
+    let total = 0;
+    for (let i = 0; i <= m; i++) {
+      const offset = start + i * stride;
+      const center = new T.Vector3();
+      for (let j = offset; j < offset + n * 3; j += 3) {
+        center.x += rest[j];
+        center.y += rest[j + 1];
+        center.z += rest[j + 2];
+      }
+      center.divideScalar(n);
+      if (i) {
+        const tangent = center.clone().sub(previous);
+        const length = tangent.length();
+        total += length;
+        rows.push({
+          offset,
+          n,
+          center,
+          tangent: tangent.normalize(),
+          length,
+          travel: total,
+        });
+      }
+      previous = center;
+    }
+    const tip = previous;
+    const fringe = smoothstep(tip.z, 45, 88);
+    const flex =
+      n === 1
+        ? 0.54
+        : (n === 2 ? 1.03 : 0.9) *
+          (0.88 + 0.12 * Math.sin(start * 1.618)) *
+          (1 - 0.55 * fringe);
+    // Start bending beyond the last section under the barrette.
+    let pin = 0;
+    for (let k = first; k < rows.length; k++) {
+      const { center: c, travel } = rows[k];
+      if (n !== 1 && c.x > 55 && c.y > 23 && c.y < 50 && c.z > 0 && c.z < 57)
+        pin = travel;
+    }
+    const free = Math.max(1, total - pin);
+    for (let k = first; k < rows.length; k++) {
+      const row = rows[k],
+        c = row.center;
+      const u = (row.travel - pin) / free;
+      row.reset = k === first;
+      row.gain =
+        flex *
+        smoothstep(u, 0.09, 1) *
+        smoothstep(93 - c.y, 0, 65) *
+        Math.min(1, 110 / free);
+      row.phase = 0.021 * tip.z + 0.013 * tip.x;
+      row.lag = (n === 1 ? 0.15 : 0) + u * (0.17 + free * 0.0015);
+      row.front = fringe;
+    }
+  }
+  geometry.computeBoundingSphere();
+  geometry.boundingSphere.radius += 75;
+  const shift = new T.Vector3(),
+    dir = new T.Vector3(),
+    v = new T.Vector3(),
+    q = new T.Quaternion();
+  let still = true;
+  return (time, strength) => {
+    if (strength === 0) {
+      if (still) return;
+      position.array.set(rest);
+      normal.array.set(normals);
+      still = true;
+    } else {
+      still = false;
+      const sign = Math.sign(strength);
+      for (const row of rows) {
+        const { offset, n, center, tangent, length, gain, lag, phase, front } =
+          row;
+        if (row.reset) shift.set(0, 0, 0);
+        if (!gain && shift.lengthSq() === 0) continue;
+        const t = time - lag - sign * center.x * 0.002;
+        const wave = Math.sin(2.1 * t + phase * 0.27);
+        const gust =
+          0.63 +
+          0.23 * wave +
+          0.15 * Math.sin(3.7 * t + phase) +
+          0.065 * Math.sin(7.6 * t + phase * 2.3);
+        const force = gain * Math.abs(strength) * gust;
+        // A windward lock slides along the cheek instead of through it.
+        const inward = smoothstep(-sign * center.x, 30, 66) * (1 - front);
+        const clearance = smoothstep(Math.hypot(center.x, center.z), 65, 99);
+        dir.set(
+          sign * (1 - inward * (1 - 0.45 * clearance)),
+          0.31 + 0.12 * wave,
+          0.25 * front - 0.28 * inward + 0.13 * Math.sin(4 * t + phase),
+        );
+        dir.multiplyScalar(force).add(tangent).normalize();
+        q.setFromUnitVectors(tangent, dir);
+        shift.addScaledVector(dir, length).addScaledVector(tangent, -length);
+        for (let j = offset; j < offset + n * 3; j += 3) {
+          v.fromArray(rest, j)
+            .sub(center)
+            .applyQuaternion(q)
+            .add(center)
+            .add(shift)
+            .toArray(position.array, j);
+          v.fromArray(normals, j).applyQuaternion(q).toArray(normal.array, j);
+        }
+      }
+    }
+    position.needsUpdate = true;
+    normal.needsUpdate = true;
+  };
 }

@@ -451,7 +451,7 @@ async function start() {
     stud.position.set(side * 62.2 + 0.55, -44.6, -7.1);
     head.add(stud);
   }
-  addHair(hair);
+  const bendHair = addHair(hair, true);
   // Align the clasp with the exposed temple in the side sheet.
   const clasp = hair.children.find(
     (mesh) => mesh.geometry?.type === "CapsuleGeometry",
@@ -652,7 +652,10 @@ async function start() {
       1000 * Math.cos(a) * Math.cos(tilt),
     );
     camera.lookAt(0, -21, 0);
+    if (hair.visible) bendHair(windTime, flow);
     renderer.render(scene, camera);
+    if (!playing && !blowing()) previousTime = undefined;
+    requestTick();
   }
   function resize() {
     const w = main.clientWidth,
@@ -667,26 +670,93 @@ async function start() {
     camera.updateProjectionMatrix();
     draw();
   }
-  let frame = 0;
-  function stopPreview() {
-    cancelAnimationFrame(frame);
+  let frame = 0,
+    playing = false,
+    previousTime,
+    elapsed = 0,
+    windTime = 0,
+    paused = false,
+    sway = false,
+    flow = 0;
+  const wind = $("wind");
+  const blowing = () =>
+    hair.visible && !paused && (sway || Number(wind.value) !== 0);
+  function requestTick() {
+    if (!frame && (playing || blowing())) frame = requestAnimationFrame(tick);
+  }
+  function tick(now) {
     frame = 0;
+    const dt =
+      previousTime === undefined
+        ? 0
+        : Math.min(0.1, (now - previousTime) / 1000);
+    previousTime = now;
+    if (playing) {
+      elapsed += dt;
+      $("amount").value = 50 - 50 * Math.cos((elapsed * Math.PI * 2) / 4.2);
+    }
+    if (blowing()) {
+      windTime += dt;
+      const target = sway
+        ? 0.122 * Math.sin(windTime * 2.85) + 0.048 * Math.sin(windTime * 5.2)
+        : Number(wind.value) * 0.006;
+      flow = T.MathUtils.damp(flow, target, sway ? 8 : 5, dt);
+    }
+    draw();
+  }
+  function stopPreview() {
+    playing = false;
     $("play").textContent = "表情を再生";
   }
   $("play").onclick = () => {
-    if (frame) {
+    if (playing) {
       stopPreview();
       return;
     }
-    $("play").textContent = "停止";
-    const start = performance.now();
-    function tick(now) {
-      const phase = ((now - start) / 4200) % 1;
-      $("amount").value = 50 - 50 * Math.cos(phase * Math.PI * 2);
-      draw();
-      frame = requestAnimationFrame(tick);
-    }
-    frame = requestAnimationFrame(tick);
+    playing = true;
+    elapsed =
+      (Math.acos(1 - Number($("amount").value) / 50) * 4.2) / (2 * Math.PI);
+    $("play").textContent = "表情停止";
+    requestTick();
+  };
+  function windControls() {
+    const value = Number(wind.value);
+    if (!sway && !value) flow = 0;
+    $("speed").textContent = sway
+      ? "ゆらぎ"
+      : value === 0
+        ? "無風"
+        : (value < 0 ? "← " : "→ ") + Math.abs(value);
+    $("pauseWind").textContent = paused ? "風を再開" : "風を一時停止";
+    $("pauseWind").disabled = !sway && value === 0;
+    draw();
+  }
+  wind.oninput = () => {
+    sway = false;
+    if (paused) flow = Number(wind.value) * 0.006;
+    windControls();
+  };
+  $("sway").onclick = () => {
+    sway = true;
+    wind.value = 0;
+    paused = false;
+    windControls();
+  };
+  $("pauseWind").onclick = () => {
+    paused = !paused;
+    windControls();
+  };
+  $("still").onclick = () => {
+    sway = false;
+    wind.value = 0;
+    paused = false;
+    windControls();
+  };
+  $("breeze").onclick = () => {
+    sway = false;
+    wind.value = 48;
+    paused = false;
+    windControls();
   };
   $("yaw").oninput = draw;
   $("amount").oninput = () => {
@@ -737,6 +807,10 @@ async function start() {
     draw();
   };
   $("save").onclick = async () => {
+    if (blowing()) {
+      paused = true;
+      windControls();
+    }
     $("save").disabled = true;
     try {
       const buf = await yuiGlb(head, body);
@@ -782,6 +856,8 @@ async function start() {
     $("side").click();
   }
   if (location.hash === "#smile") $("play").click();
+  if (location.hash === "#sway") $("sway").click();
+  if (location.hash === "#wind") $("breeze").click();
   window.ready = true;
 }
 start().catch((e) => {
