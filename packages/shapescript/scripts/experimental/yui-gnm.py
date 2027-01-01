@@ -765,8 +765,113 @@ def bake():
         P[1, :, 0] += a * roundness * 0.065
         P[1, :, 2] += roundness * 1.6
 
+    def sculpt_lips():
+        # Solve the paired inner rims in the expression mesh; spread the
+        # displacement over the surrounding lip and cheek along mesh edges.
+        X, Y, Z = P[1].T.copy()
+        upper = (groups[5] > 0.5) & (groups[4] < 0.5)
+        lower = (groups[6] > 0.5) & (groups[4] < 0.5)
+        rim = upper | lower
+        delta = np.zeros_like(P[1])
+        center, width = 1.4, 24.8
+
+        def lower_edge(q, v):
+            return -54.1 + 1.05 * q - 13.4 * v**1.15
+
+        for arc in (upper, lower):
+            ids = np.flatnonzero(arc)
+            # Follow connectivity: at the commissures the lip doubles back in X.
+            neighbors = {i: set(dst[(src == i) & arc[dst]]) for i in ids}
+            ends = [i for i in ids if len(neighbors[i]) == 1]
+            if len(ends) != 2:
+                raise ValueError("Expected an open GNM lip curve")
+            order = [min(ends, key=lambda i: X[i])]
+            while len(order) < len(ids):
+                (following,) = neighbors[order[-1]].difference(order)
+                order.append(following)
+            ids = np.array(order)
+            u = np.linspace(-1, 1, len(ids))
+            s = np.sin(1.485 * u)
+            v = np.cos(1.485 * u)
+            target = np.column_stack(
+                [
+                    center + width * s,
+                    -54.1 + 1.05 * s + 3.35 * v if arc is upper else lower_edge(s, v),
+                    60 + (23.5 if arc is upper else 17.7) * v**1.35,
+                ]
+            )
+            delta[ids] = target - P[1, ids]
+        move = groups[0] * ramp(-Y, 41, 48) * ramp(-Y, 89, 74) * ramp(Z, 31, 56)
+        move[rim] = 0
+        for _ in range(70):
+            delta += move[:, None] * (neighbor_mean(delta) - delta) * 0.68
+        P[1] += delta
+        a, h, d = P[1].T.copy()
+        # Keep a rounded lower vermilion below the mouth opening.
+        q = (a - center) / 22
+        roll = ramp(d, 63, 76) * np.exp(-(q**4))
+        P[1, :, 1] -= roll * 1.6 * np.exp(-(((h + 73 - 8 * q * q) / 5) ** 2))
+        P[1, :, 2] += roll * 1.0 * np.exp(-(((h + 71 - 8 * q * q) / 5) ** 2))
+        P[1, :, 1] += roll * 1.15 * np.exp(-(((h + 47 - 1.7 * q * q) / 3.5) ** 2))
+        soften = groups[1] * ramp(d, 48, 71) * ramp(-h, 41, 48) * ramp(-h, 83, 72)
+        soften[rim] = 0
+        for _ in range(10):
+            P[1] += soften[:, None] * 0.35 * (neighbor_mean(P[1]) - P[1])
+        # Smooth the tongue dome and recess the tip behind the lip.
+        for _ in range(9):
+            P[1] += groups[8, :, None] * 0.43 * (neighbor_mean(P[1]) - P[1])
+        a, h, d = P[1].T.copy()
+        tongue = groups[8] * ramp(d, 28, 60)
+        P[1, :, 1] += tongue * (2.25 - 1.8 * ((a - 2) / 13) ** 2)
+        P[1, :, 2] -= tongue * 1.6
+        # Roll the tissue along each of the five lower lip rows.
+        row = lower.copy()
+        visited = row.copy()
+        for drop, bulge in [(0, 0), (1.3, 1.35), (3.3, 2.3), (5.4, 2.1), (7.1, 1.35)]:
+            a, h, d = P[1].T.copy()
+            q = (a - center) / width
+            v = np.sqrt(np.maximum(0, 1 - q * q))
+            w = row * ramp(v, 0.38, 0.86)
+            P[1, :, 1] += w * (lower_edge(q, v) - drop * v - h)
+            P[1, :, 2] += w * (60 + (17.7 + bulge) * v**1.35 - d)
+            row = (
+                (np.bincount(dst[row[src]], minlength=len(row)) > 0)
+                & ~visited
+                & (groups[6] > 0.5)
+            )
+            visited |= row
+        # The corners tuck into the cheek below its raised pad.
+        a, h, d = P[1].T.copy()
+        r = abs(a - center)
+        fold = np.exp(
+            -(((r - 25 + 0.32 * (h + 54)) / 3.8) ** 2) - ((h + 52) / 7.2) ** 2
+        )
+        pad = np.exp(-(((r - 32) / 8) ** 2) - ((h + 45) / 12) ** 2)
+        face = groups[1] * ramp(d, 42, 57)
+        P[1, :, 2] += face * (0.88 * pad - 0.64 * fold)
+        P[1, :, 1] += face * (0.65 * pad + 0.48 * fold)
+
     shape_laugh_profile()
     refine_laugh()
+    sculpt_lips()
+
+    def round_commissures():
+        a, h, d = P[1].T.copy()
+        r = abs(a - 1.4)
+        joint = (
+            groups[0]
+            * ramp(r, 13, 23)
+            * ramp(r, 36, 27)
+            * ramp(d, 42, 58)
+            * ramp(-h, 44, 51)
+            * ramp(-h, 68, 57)
+        )
+        P[1, :, 2] += joint * 2.6
+        for _ in range(8):
+            P[1] += joint[:, None] * 0.41 * (neighbor_mean(P[1]) - P[1])
+
+    round_commissures()
+
     px, py, pz = sample(P[0]).T
     u, v = 149 - pz, 119 - py
     jaw = edge(np.clip(u, 75, 155))
@@ -973,12 +1078,15 @@ def bake():
     P[0, :, 1] -= 1.28 * aperture
     P[0, :, 2] -= 0.6 * aperture
     keep = V[0, tri, 1].min(1) > -211
-    keep &= ~np.any(groups[11, tri] > 0.5, axis=1)
+    # Replace the template upper arch and omit the lower teeth that
+    # intersect the inner cheek in this upper-teeth-only expression.
+    keep &= ~np.any((groups[11, tri] + groups[12, tri]) > 0.5, axis=1)
     if not np.isfinite(P).all() or len(P) != 2:
         raise ValueError("Invalid portrait coordinates")
     json.dump(
         dict(
             weld=ids.tolist(),
+            tongueIds=np.flatnonzero(groups[8, ids] > 0.5).tolist(),
             poses=P[:, ids].reshape(2, -1).round(4).tolist(),
             tri=rev.reshape(-1, 3)[keep].ravel().tolist(),
             uv=keys[:, 1:].ravel().tolist(),
