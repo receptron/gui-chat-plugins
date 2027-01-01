@@ -1,0 +1,278 @@
+"""Offline GNM v4 portrait experiment. Run in a scratch folder (see PEOPLE-PLAN.md)."""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+
+import numpy as np
+import xatlas
+from PIL import Image
+from scipy.linalg import solve
+from scipy.ndimage import distance_transform_edt, map_coordinates
+from scipy.optimize import least_squares
+from scipy.spatial.transform import Rotation
+
+# These targets and the final art direction are specific to the two Yui crops.
+refs = ["YuiFrontRef.png", "YuiLaugh.png"]
+
+
+def check(path, digest):
+    with open(path, "rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
+            raise ValueError(f"Wrong model or metadata: {path}")
+
+
+def infer():
+    from ai_edge_litert.interpreter import Interpreter
+
+    check(
+        "model.tflite",
+        "78a9d416fa61f290d0c1a22be8a60626e0b6ce4befab048b8f8ba0e5039459cc",
+    )
+    check(
+        "metadata.json",
+        "6e3426d4e9d84eeef0fc6fd29b00ed01ce7ea57d7da85e729a00c16bf41102b2",
+    )
+    i = Interpreter(model_path="model.tflite")
+    i.allocate_tensors()
+    f = i.get_input_details()[0]
+    idx = json.load(open("metadata.json"))["signatures"][0]["tasks"][0]["landmarks"][
+        "landmark_indices"
+    ]
+
+    out = []
+    for name, x, y in [("FrontRef", 148, 143), ("Laugh", 160, 138)]:
+        im = Image.open(args.references / ("Yui" + name + ".png")).convert("RGB")
+        targets = []
+        for w in [185, 205, 225]:
+            for dx in [-5, 0, 5]:
+                left = x - w / 2 + dx
+                t = y - w / 2
+                pic = im.resize(
+                    (448, 448), Image.Resampling.BICUBIC, box=(left, t, left + w, t + w)
+                )
+                i.set_tensor(f["index"], np.array(pic, dtype=f["dtype"])[None])
+                i.invoke()
+                pts, _ = [i.get_tensor(z["index"])[0] for z in i.get_output_details()]
+                targets.append(pts * w / 448 + [left, t])
+        out.append(np.median(targets, axis=0))
+    np.savez("targets.npz", pts=out, idx=idx)
+
+
+def fit():
+    a = np.load("head.npz")
+    b = np.load("targets.npz")
+    idx, pts = b["idx"], b["pts"]
+    v = a["template_vertex_positions"].astype(float) * 1000 - [0, 303, 25]
+    identity = a["vertex_identity_basis"] * 1000
+    E = a["expression_basis"] * 1000
+    B = np.concatenate([identity[:, idx], E[:, idx]]).astype(float)
+    ni, ne = len(identity), len(E)
+
+    def proj(c):
+        return Rotation.from_rotvec(c[:3]).as_matrix()[:2].T * [c[3], -c[3]]
+
+    def cam(x, t, c):
+        return least_squares(
+            lambda q: (x @ proj(q) + q[4:] - t).ravel(), c, loss="soft_l1", f_scale=3
+        ).x
+
+    cs = [[0, 0.05, 0, 0.9, 145, 125], [-0.22, 0.21, 0.2, 0.9, 145, 125]]
+    ids = [np.r_[:ni, ni + i * ne : ni + (i + 1) * ne] for i in range(2)]
+    x = np.zeros(ni + 2 * ne)
+    # Alternate weak-perspective cameras and a robust regularized linear fit.
+    # Each view contributes to the same identity block and its own expression block.
+    for _ in range(18):
+        H = np.diag(np.repeat([6.0, 12.0, 4.0], [ni, ne, ne]))
+        r = np.zeros(len(x))
+        for j, s in enumerate(ids):
+            shape = v[idx] + np.einsum("i,ijk->jk", x[s], B)
+            c = cs[j] = cam(shape, pts[j], cs[j])
+            w = (1 + ((shape @ proj(c) + c[4:] - pts[j]) / 6) ** 2) ** (-0.25)
+            A = ((B @ proj(c)) * w).reshape(len(B), -1)
+            y = (pts[j] - c[4:] - v[idx] @ proj(c)) * w
+            H[np.ix_(s, s)] += A @ A.T
+            r[s] += A @ y.ravel()
+        x = solve(H, r, assume_a="pos")
+    V = []
+    for j, s in enumerate(ids):
+        shape = (
+            v
+            + np.einsum("i,ijk->jk", x[:ni], identity)
+            + np.einsum("i,ijk->jk", x[s[ni:]], E)
+        )
+        V.append(shape)
+        uv = shape @ proj(cs[j]) + cs[j][4:]
+        error = np.linalg.norm(uv[idx] - pts[j], axis=1)
+        print(
+            refs[j],
+            "before styling, median and p90 in pixels",
+            np.percentile(error, [50, 90]),
+        )
+        if not np.isfinite(error).all() or np.median(error) > 3:
+            raise ValueError("Landmark fit failed")
+    np.savez(
+        "fit.npz", V=V, cs=cs, x=x, uv=[q @ proj(c) + c[4:] for q, c in zip(V, cs)]
+    )
+
+
+def bake():
+    a = np.load("head.npz")
+    f = np.load("fit.npz")
+    V, uv = f["V"], f["uv"]
+    groups = a["vertex_groups"]
+    tri = a["triangles"]
+    size = 1280
+
+    # Compute atlas texel -> triangle and barycentric coordinates once for both poses.
+    def raster(u):
+        lo = np.floor(u.min(1)).astype(int)
+        w, h = (np.ceil(u.max(1)).astype(int) - lo + 1).T
+        counts = w * h
+        i = np.repeat(np.arange(len(u)), counts)
+        k = np.arange(len(i)) - np.repeat(counts.cumsum() - counts, counts)
+        x, y = lo[i].T + [k % w[i], k // w[i]]
+        d = np.stack([x, y], 1) - u[i, 0]
+        A = u[:, 1:] - u[:, :1]
+        inv = np.linalg.pinv(A)
+        b, c = np.einsum("ij,ijk->ik", d, inv[i]).T
+        weights = np.stack([1 - b - c, b, c], 1)
+        ok = weights.min(1) >= -1e-6
+        return y[ok], x[ok], i[ok], weights[ok]
+
+    remap, faces, coords = xatlas.parametrize(a["template_vertex_positions"], tri)
+    assert np.array_equal(remap[faces], tri)
+    U = coords[faces].astype(float)
+    Y, X, F, W = raster(U * size - 0.5)
+    covered = np.zeros((size, size), bool)
+    covered[Y, X] = True
+    _, indices = distance_transform_edt(~covered, return_indices=True)
+
+    def sample(vals):
+        return np.einsum("ij,ijk->ik", W, vals[tri[F]])
+
+    def ramp(x, left, h):
+        t = np.clip((x - left) / (h - left), 0, 1)
+        return t * t * (3 - 2 * t)
+
+    for j, name in enumerate(["FrontRef", "Laugh"]):
+        im = np.asarray(
+            Image.open(args.references / ("Yui" + name + ".png")).convert("RGB"), float
+        )
+        q = sample(uv[j])
+        x, y, z = sample(V[j]).T
+        rgb = np.stack(
+            [
+                map_coordinates(
+                    ch, [q[:, 1] - 0.5, q[:, 0] - 0.5], order=1, mode="nearest"
+                )
+                for ch in im.transpose(2, 0, 1)
+            ],
+            1,
+        )
+        sock, tongue, gums, teeth, eyes, bottom = sample(
+            groups[[7, 8, 9, 10, 13, 12]].T
+        ).T
+        alpha = ramp(z, 36, 68) * ramp(abs(x), 71, 51) * ramp(y, 69, 31)
+        alpha *= 1 - ramp(y, 16, 40) * ramp(17 - x, 5, 38)
+        base = np.tile([220.0, 159, 122], (len(X), 1))
+        base[teeth > 0.4] = [239, 221, 205]
+        base[gums > 0.4] = [156, 75, 62]
+        base[sock > 0.4] = [74, 26, 21]
+        base[eyes > 0.4] = [219, 198, 181]
+        alpha = np.where((eyes + teeth + sock + gums + tongue) > 0.4, 1, alpha)
+        alpha *= ramp(-y, 110 + j * 15, 95 + j * 15)
+        alpha *= 1 - ramp(-y, 67, 95) * ramp(abs(x), 16, 43)
+        if j:
+            rgb[teeth > 0.5] = [227, 206, 190]
+            rgb[(gums > 0.5) | (sock > 0.5)] = [61, 24, 22]
+            rgb[tongue > 0.5] = [85, 32, 33]
+        pixels = base + (rgb - base) * alpha[:, None]
+        if j:
+            depth = ramp(z, 60, 96) * ramp(abs(x), 35, 18)
+            dental = (teeth > 0.4) | (gums > 0.4)
+            pixels[dental] *= 0.31 + 0.69 * depth[dental, None]
+            pixels[gums > 0.5] = [102, 45, 39]
+            pixels[bottom > 0.5] = [66, 26, 21]
+            pixels[(tongue > 0.4) | (sock > 0.4)] = [68, 24, 22]
+        atlas = np.zeros((size, size, 3), np.uint8)
+        atlas[Y, X] = np.clip(pixels, 0, 255)
+        Image.fromarray(atlas[tuple(indices)]).save("map%d.png" % j)
+    # Split seams by vertex and atlas coordinate.
+    keys, rev = np.unique(
+        np.column_stack([tri.ravel(), U.reshape(-1, 2)]), axis=0, return_inverse=True
+    )
+    ids = keys[:, 0].astype(int)
+    P = V.copy()
+    for j, p in enumerate(P):
+        x, y, z = V[j].T
+        # Compress ears and narrow temples, keep the eyes wide.
+        p[:, 0] = x * (0.89 - 0.085 * ramp(abs(x), 49, 91)) - j * 4 * ramp(
+            -y, 8, 65
+        ) * ramp(z, 25, 75)
+        p[:, 1] = y * 0.89 + 2 + j * 9 * ramp(-y, 62, 100) * ramp(z, 35, 70)
+        nose = np.exp(-(((y + 30) / 22) ** 2) - (x / 18) ** 2)
+        p[:, 2] = z * 0.85 - 10 * nose * ramp(z, 82, 108) + 3
+        p[:, 2] -= groups[11] * j * 6 + groups[12] * j * 4
+        p[:, 0] += j * groups[11] * x * 0.13
+        p[:, 1] += groups[11] * j * 0.26 * (y + 74)
+        p[:, 1] += groups[11] * j * 3.0 - groups[12] * j * 4
+        # Blend the open collar ring inside the existing neck.
+        neck = ramp(-y, 64, 100) * ramp(z, 74, 38)
+        p[:, 0] *= 1 - 0.23 * neck
+        p[:, 2] -= neck * 6
+        p[:, 2] += ramp(-z, 8, 64) * 17
+        p[:, 2] -= j * 3 * ramp(-y, 90, 112) * ramp(z, 46, 75)
+        p[:, 0] -= x * 0.06 * j * np.exp(-(((y + 71) / 19) ** 2)) * ramp(z, 45, 76)
+        p[:, 1] += ramp(abs(x), 60, 85) * ramp(z, 55, 10) * 8
+        # Close the lower ring inside the torso even in the tipped pose.
+        collar = ramp(-V[0, :, 1], 89, 119) * ramp(V[0, :, 2], 68, 42)
+        p[:, [0, 2]] *= 1 - 0.43 * collar[:, None]
+        # Relax the underside only. The shared mask keeps the two poses aligned.
+        mask = ramp(-V[0, :, 1], 65, 102) * ramp(V[0, :, 2], 85, 50) * groups[1]
+        edges = tri[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2)
+        src, dst = edges.T
+        count = np.bincount(src, minlength=len(p)).clip(1)
+        for _ in range(4):
+            mean = np.column_stack(
+                [
+                    np.bincount(src, weights=axis[dst], minlength=len(p)) / count
+                    for axis in p.T
+                ]
+            )
+            p += (mean - p) * mask[:, None] * 0.55
+    keep = V[0, tri, 1].min(1) > -124
+    if not np.isfinite(P).all() or len(P) != 2:
+        raise ValueError("Invalid portrait coordinates")
+    json.dump(
+        dict(
+            weld=ids.tolist(),
+            poses=P[:, ids].reshape(2, -1).round(4).tolist(),
+            tri=rev.reshape(-1, 3)[keep].ravel().tolist(),
+            uv=keys[:, 1:].ravel().tolist(),
+        ),
+        open("head.json", "w"),
+    )
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("references", type=Path)
+    parser.add_argument(
+        "--reuse-targets",
+        action="store_true",
+        help="Reuse this pair's local targets.npz",
+    )
+    args = parser.parse_args()
+    check(
+        "head.npz", "89bfb586614cf9baf7afbbe552877d6e96ea9d1877117fb8d01ebca0b0a2fc44"
+    )
+    for name, height in zip(refs, [319, 318]):
+        with Image.open(args.references / name) as im:
+            if im.size != (290, height):
+                raise ValueError("Expected original Yui crop: " + name)
+    if not args.reuse_targets:
+        infer()
+    fit()
+    bake()

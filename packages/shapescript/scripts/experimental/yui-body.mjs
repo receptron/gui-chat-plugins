@@ -1,7 +1,7 @@
 import * as T from "three";
 
 // Lengths in portrait pixels, relative to the eye line. Seam at the front.
-export function addBody(group) {
+export function addBody(group, { shortNeck = false } = {}) {
   const cloth = (color, roughness = 0.85) =>
     new T.MeshStandardMaterial({ color, roughness, side: T.DoubleSide });
   const skin = cloth(0xe6b48d, 0.72);
@@ -242,8 +242,8 @@ export function addBody(group) {
   loft(
     neck,
     [
-      [-53, 1, 34, 38, 0],
-      [-89, 3, 36, 38, 3],
+      shortNeck ? [-74, 1, 31, 22, -5] : [-53, 1, 34, 38, 0],
+      shortNeck ? [-91, 3, 35, 32, 1] : [-89, 3, 36, 38, 3],
       [-101, 3, 36, 37, -3],
       [-123, 3, 37, 39, -7],
       [-147, 3, 49, 44, -14],

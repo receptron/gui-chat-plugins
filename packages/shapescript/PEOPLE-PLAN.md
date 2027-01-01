@@ -350,3 +350,29 @@ yui-match で画面左右それぞれ35 × 27画素の領域のRGB平均絶対�
 - 口角から顎への斜めの陰影を修正。下まぶたの膨らみを抑え、前歯の縁に丸みを付けて奥歯を後退させた。上顎を含む歯列の横移動は引き続き表情リグの近似。
 - 第二世代のデモは URL 末尾に `#joy` を付けると笑顔から開始。「笑顔の強さ」で表情を連続調整し、「頭の向きを固定」で頭の傾きを外せる。
 - 1422で正面と左右42度、笑顔の強さ10、25、50、75、100%の口元を確認。1415と同条件で口元のRGB平均絶対差は18.27→16.83。Antigravityによる大笑い10方向の造形レビューはLGTM。斜めから見た奥の頬の膨らみは強め。原画との一致度は別途評価する。
+
+### 第三世代の頭部試作（Yui III）
+
+- [GNM v4](https://huggingface.co/google/gnm-v4) の頭部メッシュ、眼球、口腔、歯列を使用。[GLR v4](https://huggingface.co/google/glr-v4) の head large で正面と笑顔を各9回測定。729点の中央値に対して、共通の顔形状係数、表情別の変形係数と弱透視カメラを交互に推定する。公式の重みはローカルだけで使う。新しいサーバー処理や実行時の推論はない。
+- 手調整前の再投影誤差は正面で中央値1.04 px、90パーセンタイル3.65 px、笑顔で1.13 px、4.95 px。測定点は原画上の推定値で、完成品の類似度や横顔の精度を示す値ではない。
+- 目と鼻の比率、顎、歯列、耳、首の接続を調整。xatlasで重ならないUVを作り、原画の顔色を各表情で焼き込む。UVの継ぎ目では分割前の頂点に法線を集計。髪と衣装は第二世代を継承。立体確認では首の切断面も見える。
+- HTMLの笑顔スライダーは2姿勢の頂点と色を補間する。中間のまぶたや歯の見え方、原画にない側面、独立した視線や瞬きは引き続き課題。GLBは表示中の静止姿勢を保存し、Mulmo3DのloadGlbで検査する。
+
+再現にはPython 3.11以上、パッケージの開発依存関係、YuiFrontRef.png（290×319）とYuiLaugh.png（290×318）が必要。以下は packages/shapescript から実行。モデルと生成物は作業用ディレクトリに置く。
+
+```sh
+scripts="$PWD/scripts/experimental"
+refs="$HOME/Downloads/Mulmo3D-8111/Portrait50"
+work=$(mktemp -d)
+cd "$work" || exit 1
+uv venv --python 3.12
+uv pip install --python .venv/bin/python numpy scipy pillow xatlas==0.0.11 ai-edge-litert==2.5.1
+curl -fL https://huggingface.co/google/gnm-v4/resolve/main/v4_0/gnm_head.npz -o head.npz
+for file in metadata.json model.tflite; do
+  curl -fL "https://huggingface.co/google/glr-v4/resolve/main/v4_0/tflite/glr_head_large/$file" -o "$file"
+done
+.venv/bin/python "$scripts/yui-gnm.py" "$refs"
+node "$scripts/yui-gnm.mjs" "$work" "$work/YuiIII.html"
+```
+
+初回は3ファイルのSHA-256を検査する。同じ原画とモデルのまま造形だけ反復するときは、Python実行時に --reuse-targets を追加すると測定済みの targets.npz を再利用できる。HTML末尾に #joy を付けると原画の笑顔ポーズから開始する。
