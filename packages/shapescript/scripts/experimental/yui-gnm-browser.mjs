@@ -76,7 +76,7 @@ function upperArch() {
       const material = new T.MeshStandardMaterial({
         color: tone,
         vertexColors: true,
-        roughness: 0.43,
+        roughness: 0.39,
       });
       const tooth = new T.Mesh(geo, material);
       tooth.position.set(
@@ -100,8 +100,9 @@ function closedLidOffset(side, x, t) {
     (side < 0
       ? -1.54 * T.MathUtils.smoothstep(x, 17, 27) -
         0.94 * Math.exp(-(((x - 23) / 6) ** 2))
-      : 1.25 * T.MathUtils.smoothstep(x, 25, 38) -
-        0.52 * (1 - T.MathUtils.smoothstep(x, 24, 32)))
+      : 0.83 +
+        1.25 * T.MathUtils.smoothstep(x, 25, 38) +
+        0.27 * (1 - T.MathUtils.smoothstep(x, 24, 32)))
   );
 }
 
@@ -139,7 +140,7 @@ function lashLine(head, side) {
   const mesh = new T.Mesh(
     geometry,
     new T.MeshStandardMaterial({
-      color: 0x180904,
+      color: 0x200c07,
       roughness: 0.84,
       side: T.DoubleSide,
     }),
@@ -154,7 +155,7 @@ function lashLine(head, side) {
       const y = T.MathUtils.lerp(
         0.4 + 6.7 * curve,
         2.8 -
-          0.025 * (x - 30) ** 2 +
+          0.024 * (x - 30) ** 2 +
           side * 1.36 +
           closedLidOffset(side, x, t) -
           1.47 +
@@ -163,15 +164,15 @@ function lashLine(head, side) {
       );
       const z =
         78.4 -
-        (side < 0 ? 2.25 * t * T.MathUtils.smoothstep(x, 12, 29) : 0) -
-        0.047 * (x - 27) ** 2 +
-        1.45 * t +
+        (side < 0 ? 0.51 * t * T.MathUtils.smoothstep(x, 12, 29) : 0) -
+        0.046 * (x - 27) ** 2 +
+        1.68 * t +
         1.9 * t * (1 - T.MathUtils.smoothstep(u, 0, 0.23)) +
         2.4 * t * T.MathUtils.smoothstep(u, 0.65, 0.94);
       const width =
-        (0.16 + 1.2 * t) *
+        (0.16 + 1.41 * t) *
         Math.sin(Math.PI * u) ** (0.55 + 0.14 * t) *
-        (1.06 + 0.38 * u);
+        (1.14 + 0.27 * u);
       for (let j = 0; j < k; j++) {
         const a = (j * Math.PI * 2) / k;
         pos.setXYZ(
@@ -184,14 +185,14 @@ function lashLine(head, side) {
     }
     for (let h = 0; h < hairs; h++) {
       const u = h / (hairs - 1);
-      const anchor = Math.round(n * (0.13 + 0.8 * u)) * k;
+      const anchor = Math.round(n * (0.09 + 0.84 * u)) * k;
       const x = pos.getX(anchor),
         y = pos.getY(anchor + k / 2) * 0.42 + pos.getY(anchor) * 0.58,
         z = pos.getZ(anchor);
-      const length = (0.7 + 0.39 * t) * (0.8 + 0.2 * Math.cos(2.4 * h));
+      const length = (0.7 + 0.58 * t) * (0.8 + 0.2 * Math.cos(2.4 * h));
       for (let r = 0; r < rings; r++) {
         const v = r / (rings - 1),
-          radius = (0.195 + 0.16 * u) * (1 - v ** 1.4);
+          radius = (0.19 + 0.18 * u) * (1 - v ** 1.4);
         for (let j = 0; j < k; j++) {
           const a = (j * Math.PI * 2) / k;
           pos.setXYZ(
@@ -503,7 +504,7 @@ async function start() {
   const bead = new T.SphereGeometry(3.08, 24, 16);
   for (const side of [-1, 1]) {
     const stud = new T.Mesh(bead, gold);
-    stud.position.set(side * 63.9 + 0.55, -45.65, 17.2);
+    stud.position.set(side * 63.9 + 0.55, -44.4, 12.9);
     head.add(stud);
   }
   const bendHair = addHair(hair, true);
@@ -511,7 +512,7 @@ async function start() {
   const clasp = hair.children.find(
     (mesh) => mesh.geometry?.type === "CapsuleGeometry",
   );
-  if (clasp) clasp.position.set(0, -8.4, 9.5);
+  if (clasp) clasp.position.set(4, -6.8, 6.2);
   head.add(hair);
   addBody(body, { continuousNeck: true });
   const g = new T.BufferGeometry(),
@@ -602,7 +603,7 @@ async function start() {
       T.MathUtils.smoothstep(z, 47, 58) *
       (1 - T.MathUtils.smoothstep(z, 65, 71));
     const chinShade =
-      0.12 *
+      0.05 *
       T.MathUtils.smoothstep(-y, 76, 96) *
       (1 - T.MathUtils.smoothstep(-y, 100, 122)) *
       T.MathUtils.smoothstep(z, 0, 25) *
@@ -618,27 +619,27 @@ async function start() {
       T.MathUtils.smoothstep(z, -8, 12) *
       (1 - T.MathUtils.smoothstep(z, 46, 70));
     const light =
-      -0.13 * throat -
-      0.29 * lidShadow -
-      0.42 * smileCrease -
+      -0.16 * throat -
+      0.49 * lidShadow -
+      0.34 * smileCrease -
       chinShade -
-      0.32 * cornerShade +
+      0.28 * cornerShade +
       front *
         (0.15 * bell((x - 34) / 20) * bell((y + 41) / 27) +
           0.12 * bell((y + 78) / 17) * bell(x / 30) +
-          0.31 * bell((y + 50) / 6) * bell(x / 20) +
+          0.25 * bell((y + 50) / 6) * bell(x / 20) +
           0.09 * bell((y + 31) / 14) * bell(x / 17));
     tint[k] =
       -0.07 * inner +
       light -
-      0.12 * lip +
+      0.08 * lip +
       0.32 * recess +
       0.03 * upper -
       0.24 * fold;
     tint[k + 1] =
       -0.54 * inner +
       light -
-      0.12 * lip +
+      0.08 * lip +
       0.34 * recess -
       0.035 * upper -
       0.045 * blush -
@@ -656,7 +657,7 @@ async function start() {
   for (const i of tongueIds) {
     const k = 3 * i;
     const occlusion =
-      0.68 *
+      0.74 *
       (1 -
         bell((poses[1][k] - 2) / 10) *
           T.MathUtils.smoothstep(poses[1][k + 2], 48, 67) *
@@ -799,8 +800,8 @@ async function start() {
       lashes.forEach((update) => update(eyes));
       arch.position.set(
         1.3 * t,
-        -60.4 + 0.7 * t + 3.29 * t * t + 2.31 * jaw,
-        81 + 1.0 * t,
+        -60.4 + 0.7 * t + 3.29 * t * t + 3.35 * jaw,
+        81 + 2.86 * t,
       );
       last = poseKey;
     }

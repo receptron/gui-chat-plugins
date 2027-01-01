@@ -1,7 +1,7 @@
 import { readFileSync as read, writeFileSync } from "node:fs";
 
 // Render both poses with the same 735 x 828 crop and yaw +45.
-// The traced curves use the 1254 x 1254 right-laugh concept sheet.
+// The traced curves use the aligned 735 x 828 crop of the right-laugh study.
 const [reference, before, after, file] = process.argv.slice(2);
 if (!file)
   throw new Error(
@@ -10,16 +10,17 @@ if (!file)
 const uri = (n) => "data:image/png;base64," + read(n).toString("base64");
 const paths = {
   "頬・顎":
-    "M374 432 C368 469 339 511 354 568 C370 629 423 693 434 767 Q443 835 529 811 C600 801 728 730 782 667 L810 610",
-  鼻: "M425 439 C408 478 374 492 374 516 Q375 540 401 551 M411 538 Q420 528 448 541",
-  まぶた: "M368 428 Q392 405 422 435 M497 419 Q530 371 610 409",
-  眉: "M474 333 Q530 288 638 357",
-  上唇: "M396 599 C402 577 435 588 461 579 Q502 573 559 595 M405 607 Q510 586 563 598",
-  上の歯: "M416 606 L417 626 Q430 633 468 624 Q520 616 561 614",
-  下唇: "M407 607 C430 661 424 697 464 695 Q545 685 563 611 M428 674 Q432 725 468 719 Q523 711 557 644",
-  舌: "M446 691 Q473 641 555 630",
-  耳: "M786 460 C840 386 895 399 922 463 C954 533 856 597 833 613 Q794 626 787 599 M823 586 a1 1 0 0 0 1 1",
-  髪留め: "M735 307 L855 277",
+    "M81 331 C85 365 61 377 61 427 C61 470 100 508 123 568 C143 616 127 684 185 686 C245 687 362 627 431 569 Q465 535 478 490",
+  鼻: "M132 330 C113 371 80 382 84 411 Q87 431 111 441 M118 428 Q125 417 151 429",
+  まぶた: "M81 324 Q99 303 129 330 M197 318 C214 275 263 290 306 305",
+  眉: "M178 232 Q232 196 331 252",
+  上唇: "M104 483 C110 459 139 469 160 464 Q215 465 257 482 M114 490 Q197 473 257 482",
+  上の歯: "M121 490 L123 509 Q154 506 183 502 Q219 498 257 498",
+  下唇: "M117 491 C140 538 133 572 162 572 Q236 567 259 507 Q263 493 257 482 M134 558 Q134 605 169 597 Q223 590 254 522",
+  舌: "M152 567 Q165 522 255 513",
+  耳: "M470 361 C520 363 527 272 585 321 C629 369 568 445 521 490 Q491 514 476 483 M493 475 a10 10 0 1 0 20 0 a10 10 0 1 0 -20 0",
+  髪留め: "M421 205 L531 181",
+  生え際: "M285 92 Q320 245 404 326 Q456 382 493 354 M96 270 Q139 277 203 135",
 };
 
 const ref =
@@ -29,7 +30,7 @@ const ref =
 const layer = (n, id) =>
   '<image id="' + id + '" width="735" height="828" href="' + uri(n) + '"/>';
 const frame = (name, content) =>
-  `<section><h2>${name}</h2><svg viewBox="0 0 735 828">${content}<g class="lines" transform="translate(-265,-75)scale(.932)" fill="none" stroke="#00ffdf" stroke-width="1.7" opacity=".9">${Object.entries(
+  `<section><h2>${name}</h2><svg viewBox="0 0 735 828">${content}<g class="lines" fill="none" stroke="#00ffdf" stroke-width="1.7" opacity=".9">${Object.entries(
     paths,
   )
     .map(([k, d], i) => '<path class="c' + i + '" d="' + d + '"/>')

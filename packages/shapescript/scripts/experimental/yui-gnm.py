@@ -1401,6 +1401,259 @@ def bake():
             np.exp(-(((y + 14) / 8) ** 2)) * ramp(-x, 19, 38) * ramp(z, 29, 54) * 1.08
         )
 
+        # Unroll the lower vermilion along the dental arch. Blend over the
+        # entire lip, including the inside rim and the transition to the chin.
+        x, y, z = P[1].T.copy()
+        u = abs(x - 1.4)
+        mouth = ramp(z, 43, 60) * ramp(-y, 39, 48) * ramp(-y, 83, 72)
+        roll = np.exp(-(((u - 13) / 10) ** 2) - ((y + 64) / 9) ** 2)
+        P[1, :, 2] += mouth * (
+            2.33 * roll + 2.54 * np.exp(-(((y + 48) / 6) ** 2)) * ramp(u, 30, 10)
+        )
+        P[1, :, 1] -= mouth * (
+            1.06 * np.exp(-(((y + 46) / 5) ** 2) - ((u - 20) / 7) ** 2)
+            + 0.33 * np.exp(-(((y + 65) / 8) ** 2) - ((u - 16) / 7) ** 2)
+        )
+        P[1, :, 2] += groups[8] * ramp(z, 36, 59) * (-0.8)
+        P[1, :, 0] -= mouth * ramp(u, 19, 32) * x * 0.027
+        # Round the lobule and blend the mandibular angle into the neck.
+        for pose in P:
+            x, y, z = pose.T.copy()
+            lobe = auricle * ramp(-y, 29, 48)
+            pose[:, 2] -= lobe * 3.45
+            pose[:, 1] += lobe * (1.55 - 2.4 * ramp(z, 14, 22))
+            angle = (
+                ramp(abs(x), 30, 51)
+                * ramp(z, -31, -7)
+                * ramp(z, 54, 15)
+                * ramp(-y, 18, 44)
+                * ramp(-y, 99, 60)
+                * (1 - auricle)
+            )
+            for _ in range(12):
+                pose += 0.55 * angle[:, None] * (neighbor_mean(pose) - pose)
+        # Form the turn from the jaw into the throat with a soft ridge
+        # above the undercut. Keep the ear cartilage separate.
+        for pose in P:
+            x, y, z = pose.T.copy()
+            edge = -y - (56 + 0.71 * z)
+            band = (
+                ramp(abs(x), 15, 34) * ramp(z, -9, 11) * ramp(z, 59, 36) * (1 - auricle)
+            )
+            pose[:, 0] += (
+                np.sign(x)
+                * band
+                * (
+                    2.3 * np.exp(-(((edge + 4) / 11) ** 2))
+                    - 1.4 * np.exp(-(((edge - 12) / 12) ** 2))
+                )
+            )
+        x, y, z = P[1].T.copy()
+        P[1, :, 2] += (
+            ramp(abs(x), 19, 29)
+            * ramp(z, 40, 59)
+            * np.exp(-(((y + 56) / 17) ** 2))
+            * 1.45
+        )
+        P[1, :, 1] += (
+            ramp(z, 46, 66) * ramp(x, 6, 18) * np.exp(-(((y + 1) / 12) ** 2)) * 0.21
+        )
+        # Round the cheek on the zygoma and support the corner of the mouth.
+        x, y, z = P[1].T.copy()
+        span = abs(x - 1.4)
+        cheek = ramp(abs(x), 23, 37) * ramp(z, 24, 56)
+        P[1, :, 2] += cheek * (
+            2.5 * np.exp(-(((y + 49) / 21) ** 4))
+            - 3.27 * np.exp(-(((y + 13) / 9) ** 2))
+        )
+        rim = ramp(z, 45, 65) * ramp(-y, 36, 46) * ramp(-y, 76, 63)
+        P[1, :, 1] += rim * (
+            0.71 * np.exp(-(((span - 13) / 7) ** 2) - ((y + 45) / 5) ** 2)
+            - 1.97 * ramp(span, 19, 29) * np.exp(-(((y + 46) / 5) ** 2))
+        )
+        P[1, :, 2] += rim * (
+            1.65 * np.exp(-(((y + 55) / 9) ** 2) - ((span - 15) / 9) ** 2)
+            - 2.15 * ramp(span, 16, 26) * np.exp(-(((y + 58) / 6) ** 2))
+        )
+        P[1, :, 2] += groups[8] * ramp(z, 47, 69) * 0.9
+        for pose in P:
+            x, y, z = pose.T.copy()
+            pose[:, 2] += (
+                ramp(abs(x), 55, 67)
+                * ramp(z, -20, -1)
+                * ramp(z, 26, 9)
+                * np.exp(-(((y + 13) / 11) ** 2))
+                * 2.23
+            )
+        # Fair the cheek-lid junction and the curved return into the mouth.
+        x, y, z = P[1].T.copy()
+        r = abs(x - 1.4)
+        junction = (
+            ramp(abs(x), 14, 28) * ramp(z, 33, 65) * np.exp(-(((y + 13) / 8) ** 2))
+        )
+        corner = (
+            ramp(r, 14, 23)
+            * ramp(r, 40, 32)
+            * ramp(z, 41, 58)
+            * np.exp(-(((y + 51) / 9) ** 2))
+            * groups[0]
+        )
+        for _ in range(6):
+            P[1] += (0.56 * junction + 0.41 * corner)[:, None] * (
+                neighbor_mean(P[1]) - P[1]
+            )
+        P[1, :, 2] += (
+            np.exp(-(((y + 5) / 8) ** 2)) * ramp(-x, 12, 22) * ramp(z, 48, 69) * 1.6
+        )
+        P[1, :, 2] += (
+            groups[0]
+            * ramp(z, 52, 70)
+            * np.exp(-(((y + 65) / 9) ** 2) - ((r - 12) / 7) ** 2)
+            * 1.64
+        )
+        # Carry a narrower neck forward into the collar. Keep the jaw fixed.
+        for pose in P:
+            x, y, z = pose.T.copy()
+            neck = ramp(-y, 85, 127) * ramp(z, 62, 26) * ramp(-y, 145, 122)
+            pose[:, 2] += neck * 10
+            pose[:, 0] -= x * neck * 0.052
+        x, y, z = P[1].T.copy()
+        rim = ramp(z, 49, 69) * np.exp(-(((y + 67) / 8) ** 2))
+        P[1, :, 2] += rim * 1.65 * groups[0]
+        P[1, :, 1] += groups[8] * ramp(z, 35, 54) * ramp(z, 76, 54) * 1.48
+        P[1, :, 2] -= (
+            np.exp(-(((y + 14) / 6) ** 2)) * ramp(-x, 13, 25) * ramp(z, 42, 64) * 2.18
+        )
+        P[1, :, 2] += (
+            ramp(-x, 25, 34) * np.exp(-(((y + 55) / 11) ** 2)) * ramp(z, 35, 58) * 1.45
+        )
+        # Blend the chin into the cheek rather than pinching below the lip.
+        x, y, z = P[1].T.copy()
+        P[1, :, 2] -= (
+            np.exp(-(((y + 84) / 7) ** 2)) * ramp(-x, 5, 16) * ramp(z, 42, 66) * 0.12
+        )
+        P[1, :, 2] += (
+            ramp(-x, 11, 24) * ramp(z, 51, 69) * np.exp(-(((y + 51) / 7) ** 2)) * 0.21
+        )
+        P[1, :, 1] -= (
+            np.exp(-(((y + 45) / 5) ** 2) - ((abs(x) - 19) / 6) ** 2)
+            * ramp(z, 57, 71)
+            * 0.68
+        )
+        # Relax the turn of the lower lip towards the molars. Pull the
+        # tongue back under the incisors so the vermilion stays visible.
+        x, y, z = P[1].T.copy()
+        span = abs(x - 1.4)
+        P[1, :, 2] -= groups[8] * ramp(z, 45, 73) * 0.24
+        P[1, :, 1] -= (
+            groups[0]
+            * ramp(z, 53, 69)
+            * np.exp(-(((span - 15) / 8) ** 2) - ((y + 64) / 7) ** 2)
+            * 1.33
+        )
+        P[1, :, 2] += (
+            groups[0]
+            * ramp(z, 46, 61)
+            * np.exp(-(((y + 56) / 8) ** 2) - ((span - 23) / 6) ** 2)
+            * 0.62
+        )
+        P[1, :, 2] -= (
+            groups[0]
+            * ramp(z, 53, 73)
+            * np.exp(-(((y + 66) / 7) ** 2) - ((span - 10) / 7) ** 2)
+            * 0.61
+        )
+        P[1, :, 2] += (
+            np.exp(-(((y + 6) / 6) ** 2)) * ramp(-x, 11, 24) * ramp(z, 39, 63) * 0.96
+        )
+        # Maintain a curved commissure as the jaw opens.
+        x, y, z = P[1].T.copy()
+        corner = ramp(z, 49, 64) * np.exp(
+            -(((abs(x - 1.4) - 24) / 6) ** 2) - ((y + 50) / 6.5) ** 2
+        )
+        P[1, :, 1] -= corner * np.tanh((y + 50) / 3) * (-0.76)
+        P[1, :, 2] -= corner * 1.32
+        P[1, :, 2] += (
+            groups[0]
+            * ramp(z, 47, 69)
+            * np.exp(-(((y + 55) / 6) ** 2) - ((x + 18) / 9) ** 2)
+            * 1.35
+        )
+        P[1, :, 0] -= groups[8] * ramp(z, 46, 67) * 1.26
+        # Curl the back edge of the helix away from the concha, then
+        # ease the attachment into the scalp and under the earlobe.
+        for pose in P:
+            x, y, z = pose.T.copy()
+            rim = (
+                ramp(abs(x), 49, 66)
+                * ramp(z, 19, -8)
+                * ramp(z, -40, -18)
+                * ramp(y, -51, -28)
+                * ramp(y, 18, -8)
+            )
+            pose[:, 2] -= rim * 8.35
+            pose[:, 1] += rim * ramp(y, -24, -8) * 3.5
+            hollow = (
+                ramp(abs(x), 29, 47)
+                * ramp(z, 28, 9)
+                * ramp(z, -28, -8)
+                * np.exp(-(((y + 51) / 8) ** 2))
+                * (1 - auricle)
+            )
+            pose[:, 0] -= np.sign(x) * hollow * 2.6
+        # Let the open lip turn around the teeth without a pointed notch.
+        x, y, z = P[1].T.copy()
+        u = abs(x - 1.4)
+        bend = (
+            groups[0]
+            * ramp(z, 43, 55)
+            * np.exp(-(((u - 25) / 6) ** 2) - ((y + 51) / 7) ** 2)
+        )
+        for _ in range(11):
+            P[1] += 0.58 * bend[:, None] * (neighbor_mean(P[1]) - P[1])
+        P[1, :, 2] += bend * 1.4
+        P[1, :, 1] += (
+            groups[0]
+            * ramp(z, 49, 66)
+            * np.exp(-(((u - 11) / 5) ** 2) - ((y + 46) / 5) ** 2)
+            * 0.75
+        )
+        x, y, z = P[1].T.copy()
+        u = abs(x - 1.4)
+        opening = groups[0] * ramp(z, 45, 60)
+        P[1, :, 1] -= (
+            opening * np.exp(-(((u - 20) / 8) ** 2) - ((y + 60) / 6) ** 2) * 1.75
+        )
+        P[1, :, 2] -= (
+            opening * np.exp(-(((u - 19) / 6) ** 2) - ((y + 59) / 6) ** 2) * 1.35
+        )
+        P[1, :, 1] -= (
+            opening * np.exp(-(((u - 22) / 5) ** 2) - ((y + 46) / 4) ** 2) * 0.88
+        )
+        # Seat the tongue behind the lip and carry the lower rim into the corner.
+        x, y, z = P[1].T.copy()
+        P[1, :, 2] -= groups[8] * ramp(z, 46, 70) * 1.58
+        P[1, :, 1] -= groups[8] * ramp(z, 57, 43) * 1.08
+        P[1, :, 1] -= (
+            groups[0]
+            * ramp(z, 50, 68)
+            * np.exp(-(((y + 47) / 4) ** 2) - ((x - 2) / 12) ** 2)
+            * 0.54
+        )
+        P[1, :, 2] -= (
+            groups[0]
+            * ramp(z, 43, 63)
+            * np.exp(-(((y + 56) / 6) ** 2) - ((abs(x - 1.4) - 23) / 6) ** 2)
+            * 1.04
+        )
+        # Round the tongue laterally beneath the arch and recess its midline.
+        x, y, z = P[1].T.copy()
+        P[1, :, 1] -= (
+            groups[8]
+            * ramp(z, 35, 59)
+            * (ramp(-x, 0, 14) * 3.2 + 0.7 * np.exp(-(((x - 0.6) / 1.6) ** 2)))
+        )
+
     fit_three_quarter_contours()
 
     px, py, pz = sample(P[0]).T
@@ -1457,11 +1710,11 @@ def bake():
     pixels[(sock > 0.25) | (gums > 0.25) | (bottom > 0.25)] = [45, 15, 14]
     inside = tongue > 0.25
     # Darken the median groove, retain warm bounce around the tip.
-    groove = np.exp(-(((px[inside] - 2) / 1.35) ** 2)) * ramp(pz[inside], 62, 48)
+    groove = np.exp(-(((px[inside] - 0.6) / 1.04) ** 2)) * ramp(pz[inside], 72, 56)
     pixels[inside] = (
-        (1 - 0.15 * groove[:, None])
+        (1 - 0.29 * groove[:, None])
         * np.array([194, 103, 92])
-        * (0.28 + 0.72 * ramp(pz[inside], 37, 70)[:, None])
+        * (0.21 + 0.79 * ramp(pz[inside], 47, 68)[:, None])
     )
     # Projected eye pigment must stay on the eyeball. The foreground
     # lower lid travels across the iris and needs its own warm skin tone.
@@ -1598,15 +1851,15 @@ def bake():
     drop = -ly - 70.2 + 0.020 * r * r + 0.033 * (lx - 1.4)
     lip = (
         sample(groups[6, :, None])[:, 0]
-        * ramp(r, 23, 12)
+        * ramp(r, 25, 14)
         * ramp(lz, 60, 75)
         * ramp(drop, 5, 1)
     )
-    vermilion = np.array([156, 66, 60]) + ramp(drop, -1.4, 2.9)[:, None] * [64, 58, 50]
-    pixels += lip[:, None] * 0.74 * (vermilion - pixels)
+    vermilion = np.array([129, 46, 43]) + ramp(drop, -1.4, 2.9)[:, None] * [87, 77, 64]
+    pixels += lip[:, None] * 0.88 * (vermilion - pixels)
     # Taper reflected light across the curved lower lip.
     glint = np.exp(-(((drop - 3.65) / 0.76) ** 2) - ((lx - 7) / 5.7) ** 2) * lip
-    pixels += glint[:, None] * [19, 20, 19]
+    pixels += glint[:, None] * [11, 12, 11]
     # Continue the brow beyond the soft end of the frontal crop with
     # a tapered arc. Its coordinates live in the atlas for both poses.
     arch = abs(lx)
@@ -1626,7 +1879,7 @@ def bake():
     pixels += (np.array([212, 143, 112]) - pixels) * wing[:, None] * 0.87
     # Warm the inside of the smile and deepen its upper recess.
     inner = (sock > 0.25) | (gums > 0.25) | (bottom > 0.25)
-    pixels[inner] = np.array([34, 11, 10]) + ramp(-ly[inner], 54, 73)[:, None] * [
+    pixels[inner] = np.array([44, 14, 10]) + ramp(-ly[inner], 54, 73)[:, None] * [
         39,
         12,
         11,
@@ -1662,7 +1915,7 @@ def bake():
             * ramp(z, 99, 94)
             * np.exp(-(((abs(x) - 7) / 6) ** 4) - ((y - center) / 5.5) ** 2)
         )
-        pose[:, 1] -= 0.57 * ala * (y - center)
+        pose[:, 1] -= 0.76 * ala * (y - center)
     # Bake recessed warm walls and occlusion into the shared atlas.
     depth = sample(passage[:, None])[:, 0]
     shade = ramp(depth, 0, 0.37)
@@ -1698,16 +1951,25 @@ def bake():
                 1,
             )
 
-        ear = detail_at(tx + 4, ty - 3)
+        ear = detail_at(tx + 1, ty - 1)
         region = (
             ear_surface
             * ramp(ty, 334, 364)
             * ramp(tx + ty * 0.48, 655, 678)
             * ramp(ty, 472, 449)
             * ramp(tx, 466, 490)
-            * ramp(tx, 577, 559)
+            * ramp(tx, 591, 567)
         )
-        pixels += (ear - pixels) * region[:, None] * 0.65
+        # Contact shadow where the lobule turns under the cheek.
+        recess = (
+            ramp(abs(px), 30, 47)
+            * ramp(pz, 20, 8)
+            * ramp(pz, -25, -8)
+            * np.exp(-(((py + 52) / 7) ** 2))
+            * (1 - ear_surface)
+        )
+        pixels -= recess[:, None] * [42, 39, 31]
+        pixels += (ear - pixels) * region[:, None] * 0.88
         brow = detail_at(tx, ty)
         region = (
             ramp(tx, 166, 184)
@@ -1717,7 +1979,7 @@ def bake():
             * ramp(ty, 274, 260)
             * ramp(lz, 55, 67)
         )
-        pixels += (brow - pixels) * region[:, None] * 0.76
+        pixels += (brow - pixels) * region[:, None] * 0.88
         cheek = (
             ramp(lz, 51, 66)
             * ramp(tx, 180, 215)
@@ -1725,7 +1987,7 @@ def bake():
             * ramp(ty, 325, 350)
             * ramp(ty, 441, 399)
         )
-        pixels += (brow - pixels) * cheek[:, None] * 0.62
+        pixels += (brow - pixels) * cheek[:, None] * 0.79
         # Use the rim vertices rather than a luminance threshold to
         # distinguish reflected light on the tongue from lower lip skin.
         roll = (

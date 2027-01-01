@@ -2239,12 +2239,12 @@ export function addHair(head, animate = false) {
   }
   // Frame the forehead with overlapping, tapered locks. Sweep flattened
   // cross sections in the final head frame, keeping the ends independent.
-  function curl(knots, radius, tone) {
+  function curl(knots, radius, tone, samples = 19, ribbon = false) {
     const path = new T.CatmullRomCurve3(knots.map((q) => new V(...q)));
 
     grid(
-      19,
-      9,
+      samples,
+      ribbon ? 2 : 9,
       (t) => {
         const center = path.getPointAt(t),
           tangent = path.getTangentAt(t);
@@ -2262,12 +2262,14 @@ export function addHair(head, animate = false) {
           return [
             q,
             tone *
-              (0.92 + 0.42 * cos(a * 4) + 0.2 * sin(a)) *
+              (ribbon
+                ? 0.92 + 0.24 * cos(a)
+                : 0.92 + 0.42 * cos(a * 4) + 0.2 * sin(a)) *
               (0.76 + 0.54 * sin(t * PI)),
           ];
         };
       },
-      true,
+      !ribbon,
       true,
     );
   }
@@ -2881,6 +2883,19 @@ export function addHair(head, animate = false) {
     p[i + 1] += 5.0 * sweepBack;
     p[i] -=
       Math.sign(x) * 4.0 * tips * T.MathUtils.smoothstep(Math.abs(x), 65, 104);
+    if (animate) {
+      // Follow the underside of the bob around the cervical curve.
+      const hem =
+        T.MathUtils.smoothstep(-y, 45, 92) * T.MathUtils.smoothstep(-z, 5, 57);
+      p[i + 1] -= hem * (12 + 4 * sin(x * 0.13));
+      p[i + 2] += hem * 6;
+      const fringeTip =
+        T.MathUtils.smoothstep(-x, 18, 40) *
+        T.MathUtils.smoothstep(z, 55, 79) *
+        falloff((y - 25) / 24, (x + 35) / 34);
+      p[i] += fringeTip * 9;
+      p[i + 1] -= fringeTip * 5;
+    }
     const crownSheen = falloff((y - 73) / 29, (x + 29) / 40);
     const sheen =
       1 +
@@ -2927,6 +2942,130 @@ export function addHair(head, animate = false) {
     3.2,
     0.83,
   );
+  if (animate) {
+    // Double-sided wisps keep the same longitudinal sampling as the
+    // solid curls without a closed tube for each fine strand.
+    const wisp = (knots, radius, tone, samples) =>
+      curl(knots, radius, tone, samples, true);
+    // Fine front locks end in a lifted hook above the outer brow.
+    for (let k = 0; k < 20; k++) {
+      const u = k / 19,
+        w = cos(3.65 * k);
+      wisp(
+        [
+          [7 + u * 6, 88, 86],
+          [8 + u * 10, 62, 96 + 2 * w],
+          [-4 + u * 12, 37 + 4 * u, 97 + 2 * w],
+          [-18 + u * 9, 18 + 4 * u, 95 + w],
+          [-28 + u * 18, 13 + 2 * w + 4 * u, 90 - 2 * w],
+          [-39 + u * 22, 16 + 3 * w + 3 * u, 86 - 3 * w],
+        ],
+        1.86 + 1.52 * w,
+        1 + 0.3 * w,
+        42,
+      );
+    }
+    // Layer the short temple hairs under the sweep from the barrette.
+    for (let k = 0; k < 25; k++) {
+      const u = k / 24,
+        w = sin(4 * k);
+      wisp(
+        [
+          [53 + 10 * u, 47, 68 - 14 * u],
+          [65 + 9 * u, 23, 57 - 16 * u],
+          [68 + 7 * u, 4, 46 - 13 * u],
+          [68 + 4 * u, -10 + 5 * u, 42 - 11 * u + 2 * w],
+          [67 + 3 * u, -24 + 11 * u, 38 - 10 * u + 2 * w],
+          [63 + 5 * u, -42 + 24 * u + 4 * w, 35 - 12 * u + 6 * cos(k * 2)],
+        ],
+        1.63 + 1.12 * w,
+        0.79 + 0.18 * w,
+      );
+      wisp(
+        [
+          [43, 60, 78],
+          [56 + 7 * u, 31, 68 - 6 * u],
+          [68 + 7 * u, -1 + 16 * u + 6 * w, 51 + 3 * u + 3 * w],
+          [72 + 9 * u, -13 + 21 * u + 1.9 * w, 30 + 2 * w],
+          [76 + 10 * u, 1 + 12 * u + 5 * w, 10],
+          [85, 8, -14],
+        ],
+        3.14 + 1.02 * w,
+        0.84 + 0.21 * w,
+        44,
+      );
+    }
+    for (const side of [-1, 1]) {
+      for (let k = 0; k < 22; k++) {
+        const u = k / 21,
+          w = cos(3.45 * k);
+        wisp(
+          [
+            [side * (80 - 12 * u), -28, -23 - 12 * u],
+            [side * (77 - 10 * u), -51, -18 - 13 * u],
+            [side * (66 - 9 * u), -75 - 11 * u, 2 - 19 * u],
+            [side * (53 - 9 * u), -86 - 17 * u + 4 * w, 14 - 20 * u],
+            [side * (42 - 6 * u + 4 * w), -84 - 23 * u + 10 * w, 15 - 24 * u],
+          ],
+          2.31 + 1.44 * w,
+          0.86 + 0.25 * w,
+        );
+      }
+      for (let k = 0; k < 15; k++) {
+        const u = k / 14,
+          w = sin(4 * k);
+        wisp(
+          [
+            [side * 78, -12, -22],
+            [side * (81 - 17 * u), -38, -20 - 26 * u],
+            [side * (72 - 19 * u), -60 - 8 * u, 3 - 38 * u],
+            [side * (58 - 17 * u), -73 - 18 * u, 10 - 47 * u],
+            [
+              side * (53 - 20 * u + 4 * w),
+              -83 - 26 * u + 13 * w,
+              26 - 71 * u + 6 * w,
+            ],
+          ],
+          3.7 + 1.6 * w,
+          0.73 + 0.22 * w,
+        );
+      }
+    }
+    // Small loose curls following the far cheek.
+    for (let k = 0; k < 14; k++) {
+      const u = k / 13,
+        w = sin(2 * k);
+      wisp(
+        [
+          [-78, 14, 53],
+          [-86 + 5 * u, -18, 42 + 2 * w],
+          [-90 + 7 * u, -43, 31 + 4 * w],
+          [-78 + 7 * u, -65, 23 + 5 * w],
+          [-66 + 7 * u, -84, 23 + 4 * w],
+          [-65 + 12 * u, -87 - 16 * u, 48 + 8 * w],
+        ],
+        1.2 + 0.92 * w,
+        1 + 0.21 * w,
+        36,
+      );
+    }
+    for (let k = 0; k < 9; k++) {
+      const u = k / 8,
+        w = sin(5 * k);
+      wisp(
+        [
+          [-70, 44, 53],
+          [-83, 6, 43 - 13 * u],
+          [-91 + 13 * u, -24, 26 - 25 * u],
+          [-92 + 23 * u, -50, 8 - 32 * u],
+          [-80 + 25 * u, -69 + 8 * w, 5 - 20 * u],
+          [-84 + 24 * u, -85 + 9 * w, 17 - 9 * u],
+        ],
+        3.2 + w,
+        0.95 + 0.24 * w,
+      );
+    }
+  }
   const fibers = [
     ...locks,
     ...ribbons,
