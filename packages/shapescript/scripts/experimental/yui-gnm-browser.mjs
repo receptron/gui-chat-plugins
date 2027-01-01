@@ -37,6 +37,11 @@ async function start() {
     scene.add(light);
   }
   addHair(hair);
+  // Align the clasp with the exposed temple in the side sheet.
+  const clasp = hair.children.find(
+    (mesh) => mesh.geometry?.type === "CapsuleGeometry",
+  );
+  if (clasp) clasp.position.set(9, -3, -29);
   head.add(hair);
   addBody(body, { shortNeck: true });
   const g = new T.BufferGeometry(),

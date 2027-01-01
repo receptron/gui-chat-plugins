@@ -8,12 +8,13 @@ from pathlib import Path
 import numpy as np
 import xatlas
 from PIL import Image
+from scipy.interpolate import PchipInterpolator
 from scipy.linalg import solve
 from scipy.ndimage import distance_transform_edt, map_coordinates
 from scipy.optimize import least_squares
 from scipy.spatial.transform import Rotation
 
-# These targets and the final art direction are specific to the two Yui crops.
+# These targets and the final art direction are specific to the Yui reference sheet.
 refs = ["YuiFrontRef.png", "YuiLaugh.png"]
 
 
@@ -156,51 +157,6 @@ def bake():
         t = np.clip((x - left) / (h - left), 0, 1)
         return t * t * (3 - 2 * t)
 
-    for j, name in enumerate(["FrontRef", "Laugh"]):
-        im = np.asarray(
-            Image.open(args.references / ("Yui" + name + ".png")).convert("RGB"), float
-        )
-        q = sample(uv[j])
-        x, y, z = sample(V[j]).T
-        rgb = np.stack(
-            [
-                map_coordinates(
-                    ch, [q[:, 1] - 0.5, q[:, 0] - 0.5], order=1, mode="nearest"
-                )
-                for ch in im.transpose(2, 0, 1)
-            ],
-            1,
-        )
-        sock, tongue, gums, teeth, eyes, bottom = sample(
-            groups[[7, 8, 9, 10, 13, 12]].T
-        ).T
-        alpha = ramp(z, 36, 68) * ramp(abs(x), 71, 51) * ramp(y, 69, 31)
-        alpha *= 1 - ramp(y, 16, 40) * ramp(17 - x, 5, 38)
-        # Do not bake the hair behind the jaw onto the side of the cheek.
-        alpha *= 1 - ramp(-y, 39, 70) * ramp(abs(x), 39, 56)
-        base = np.tile([220.0, 159, 122], (len(X), 1))
-        base[teeth > 0.4] = [239, 221, 205]
-        base[gums > 0.4] = [156, 75, 62]
-        base[sock > 0.4] = [74, 26, 21]
-        base[eyes > 0.4] = [219, 198, 181]
-        alpha = np.where((eyes + teeth + sock + gums + tongue) > 0.4, 1, alpha)
-        alpha *= ramp(-y, 110 + j * 15, 95 + j * 15)
-        alpha *= 1 - ramp(-y, 67, 95) * ramp(abs(x), 16, 43)
-        if j:
-            rgb[teeth > 0.5] = [227, 206, 190]
-            rgb[(gums > 0.5) | (sock > 0.5)] = [61, 24, 22]
-            rgb[tongue > 0.5] = [85, 32, 33]
-        pixels = base + (rgb - base) * alpha[:, None]
-        if j:
-            depth = ramp(z, 60, 96) * ramp(abs(x), 35, 18)
-            dental = (teeth > 0.4) | (gums > 0.4)
-            pixels[dental] *= 0.31 + 0.69 * depth[dental, None]
-            pixels[gums > 0.5] = [102, 45, 39]
-            pixels[bottom > 0.5] = [66, 26, 21]
-            pixels[(tongue > 0.4) | (sock > 0.4)] = [68, 24, 22]
-        atlas = np.zeros((size, size, 3), np.uint8)
-        atlas[Y, X] = np.clip(pixels, 0, 255)
-        Image.fromarray(atlas[tuple(indices)]).save("map%d.png" % j)
     # Split seams by vertex and atlas coordinate.
     keys, rev = np.unique(
         np.column_stack([tri.ravel(), U.reshape(-1, 2)]), axis=0, return_inverse=True
@@ -261,7 +217,7 @@ def bake():
         p[:, 0] -= x * 0.06 * j * np.exp(-(((y + 71) / 19) ** 2)) * ramp(z, 45, 76)
         p[:, 1] += ramp(abs(x), 60, 85) * ramp(z, 55, 10) * 8
         # Raise the underside behind the chin, away from the visible face.
-        p[:, 1] += 5.5 * ramp(-ry, 88, 111) * ramp(rz, 87, 47) * ramp(rz, 15, 45)
+        p[:, 1] += 2.1 * ramp(-ry, 88, 111) * ramp(rz, 87, 47) * ramp(rz, 15, 45)
         # Close the lower ring inside the torso even in the tipped pose.
         collar = ramp(-V[0, :, 1], 89, 119) * ramp(V[0, :, 2], 68, 42)
         p[:, [0, 2]] *= 1 - 0.43 * collar[:, None]
@@ -269,6 +225,209 @@ def bake():
         mask = ramp(-V[0, :, 1], 65, 102) * ramp(V[0, :, 2], 85, 50) * groups[1]
         for _ in range(4):
             p += (neighbor_mean(p) - p) * mask[:, None] * 0.55
+    # Manual profile landmarks from YuiSide (290 x 319). In this crop
+    # X = 149 - Z, Y = 119 - Y_model. Fit only the visible midsagittal edge.
+    rows = [
+        91,
+        106,
+        118,
+        126,
+        133,
+        139,
+        145,
+        151,
+        155,
+        159,
+        164,
+        168,
+        174,
+        178,
+        182,
+        186,
+        191,
+        196,
+        202,
+        208,
+        212,
+    ]
+    outline = [
+        63,
+        65,
+        65,
+        61,
+        59,
+        55,
+        49,
+        45,
+        46,
+        51,
+        58,
+        58,
+        56,
+        57,
+        60,
+        59,
+        62,
+        65,
+        64,
+        64,
+        65,
+    ]
+    sx, sy, sz = P[0].T.copy()
+    skin = groups[1] > 0
+    depths = np.array([sz[skin & (abs(119 - sy - row) < 1.9)].max() for row in rows])
+    correction = PchipInterpolator(rows, 149 - np.array(outline) - depths)
+    row = 119 - sy
+    delta = (
+        correction(np.clip(row, rows[0], rows[-1]))
+        * ramp(row, 78, 100)
+        * ramp(row, 219, 210)
+    )
+    delta = 0.42 * delta + 0.58 * neighbor_mean(np.column_stack([delta] * 3))[:, 0]
+    delta *= np.exp(-((sx / 19) ** 2)) * ramp(sz, 64, 86)
+    # Bring the outer orbit back under the brow. Move lids and globe together.
+    delta -= (
+        4.2
+        * np.exp(-(((abs(sx) - 32) / 17) ** 2) - ((sy - 1) / 16) ** 2)
+        * ramp(sz, 34, 61)
+    )
+    P[:, :, 2] += delta
+    # Carry the ear and the tissue behind it back in one continuous field.
+    ear = (
+        ramp(abs(sx), 35, 58)
+        * ramp(sz, -73, -9)
+        * ramp(sz, 46, 16)
+        * ramp(sy, -75, -46)
+        * ramp(sy, 38, 6)
+    )
+    P[:, :, 2] -= ear * 14
+    # The mandibular border becomes an internal contour where the neck
+    # overlaps it. Shape the cross section across that curve, not the neck silhouette.
+    x, y, z = P[0].T.copy()
+    edge = PchipInterpolator(
+        [75, 90, 108, 126, 139, 146, 151, 155], [216, 213, 207, 200, 193, 186, 175, 165]
+    )
+    u = 149 - z
+    h = y - (119 - edge(np.clip(u, 75, 155)))
+    weight = (
+        ramp(u, 84, 113)
+        * ramp(u, 160, 143)
+        * ramp(abs(x), 20, 38)
+        * ramp(h, -23, -9)
+        * ramp(h, 33, 13)
+    )
+    radius = 52 - 0.08 * (u - 128) ** 2 / 10 - 0.83 * np.logaddexp(0.0, (6 - h) / 4) * 4
+    P[:, :, 0] += 0.5 * weight * (np.sign(x) * radius - x)
+    # Relax both sides of the masseter while pinning the lip and chin silhouette.
+    relax = (
+        ramp(abs(x), 20, 38)
+        * ramp(u, 83, 114)
+        * ramp(u, 152, 134)
+        * ramp(h, 40, 13)
+        * ramp(h, -32, -15)
+        * (1 - groups[22])
+    )
+    rest = P[0].copy()
+    for _ in range(5):
+        rest += 0.6 * relax[:, None] * (neighbor_mean(rest) - rest)
+    P += rest - P[0]
+    # Retain the lobe as the jaw turns under the ear.
+    lobe = np.exp(-(((z + 7) / 10) ** 2) - ((y + 43) / 9) ** 2) * ramp(abs(x), 47, 61)
+    P[:, :, 0] += 1.7 * np.sign(x) * lobe
+    P[:, :, 1] -= 1.9 * lobe
+    # Round the turn below the lower lip into the chin.
+    P[:, :, 2] -= (
+        1.35 * np.exp(-(((sy + 94) / 5) ** 2) - (sx / 17) ** 2) * ramp(sz, 60, 79)
+    )
+    corner = ramp(-sy, 84, 96) * ramp(sz, 52, 76) * ramp(abs(sx), 34, 17)
+    rest = P[0].copy()
+    for _ in range(4):
+        rest += 0.52 * corner[:, None] * (neighbor_mean(rest) - rest)
+    P += rest - P[0]
+    # Side reference in the same portrait-space registration as the jaw.
+    # Blend the ear and preauricular region into the UVs of the rest pose.
+    px, py, pz = sample(P[0]).T
+    u, v = 149 - pz, 119 - py
+    side = np.asarray(Image.open(args.references / "YuiSide.png").convert("RGB"), float)
+    lateral = np.stack(
+        [
+            map_coordinates(ch, [v - 0.5, u - 0.5], order=1, mode="nearest")
+            for ch in side.transpose(2, 0, 1)
+        ],
+        1,
+    )
+    jaw = edge(np.clip(u, 75, 155))
+    mask = (
+        ramp(abs(px), 14, 44)
+        * ramp(u, 86, 133)
+        * ramp(u, 192, 177)
+        * ramp(v, 87, 130)
+        * ramp(v, jaw + 22, jaw + 6)
+    )
+    mask *= 1 - ramp(u, 148, 157) * ramp(v, 164, 169)
+    for j, name in enumerate(["FrontRef", "Laugh"]):
+        im = np.asarray(
+            Image.open(args.references / ("Yui" + name + ".png")).convert("RGB"), float
+        )
+        q = sample(uv[j])
+        x, y, z = sample(V[j]).T
+        rgb = np.stack(
+            [
+                map_coordinates(
+                    ch, [q[:, 1] - 0.5, q[:, 0] - 0.5], order=1, mode="nearest"
+                )
+                for ch in im.transpose(2, 0, 1)
+            ],
+            1,
+        )
+        sock, tongue, gums, teeth, eyes, bottom = sample(
+            groups[[7, 8, 9, 10, 13, 12]].T
+        ).T
+        alpha = ramp(z, 36, 68) * ramp(abs(x), 71, 51) * ramp(y, 69, 31)
+        alpha *= 1 - ramp(y, 16, 40) * ramp(17 - x, 5, 38)
+        # Do not bake the hair behind the jaw onto the side of the cheek.
+        alpha *= 1 - ramp(-y, 39, 70) * ramp(abs(x), 39, 56)
+        base = np.tile([220.0, 159, 122], (len(X), 1))
+        base[teeth > 0.4] = [239, 221, 205]
+        base[gums > 0.4] = [156, 75, 62]
+        base[sock > 0.4] = [74, 26, 21]
+        base[eyes > 0.4] = [219, 198, 181]
+        alpha = np.where((eyes + teeth + sock + gums + tongue) > 0.4, 1, alpha)
+        alpha *= ramp(-y, 110 + j * 15, 95 + j * 15)
+        alpha *= 1 - ramp(-y, 67, 95) * ramp(abs(x), 16, 43)
+        if j:
+            rgb[teeth > 0.5] = [227, 206, 190]
+            rgb[(gums > 0.5) | (sock > 0.5)] = [61, 24, 22]
+            rgb[tongue > 0.5] = [85, 32, 33]
+        pixels = base + (rgb - base) * alpha[:, None]
+        if j:
+            depth = ramp(z, 60, 96) * ramp(abs(x), 35, 18)
+            dental = (teeth > 0.4) | (gums > 0.4)
+            pixels[dental] *= 0.31 + 0.69 * depth[dental, None]
+            pixels[gums > 0.5] = [102, 45, 39]
+            pixels[bottom > 0.5] = [66, 26, 21]
+            pixels[(tongue > 0.4) | (sock > 0.4)] = [68, 24, 22]
+        pixels += (lateral - pixels) * mask[:, None] * 0.90
+        # Feather the transition below the jaw into the neck.
+        under = (
+            ramp(v, jaw - 3, jaw + 6)
+            * ramp(v, jaw + 32, jaw + 14)
+            * ramp(u, 85, 112)
+            * ramp(u, 161, 145)
+            * ramp(abs(px), 9, 30)
+        )
+        pixels += (np.array([230, 174, 139]) - pixels) * under[:, None] * 0.68
+        cheek = (
+            ramp(u, 83, 112)
+            * ramp(u, 157, 139)
+            * ramp(v, 126, 165)
+            * ramp(v, jaw + 4, jaw - 12)
+            * ramp(abs(px), 20, 40)
+        )
+        pixels += (np.array([243, 180, 141]) - pixels) * cheek[:, None] * 0.31
+        atlas = np.zeros((size, size, 3), np.uint8)
+        atlas[Y, X] = np.clip(pixels, 0, 255)
+        Image.fromarray(atlas[tuple(indices)]).save("map%d.png" % j)
     keep = V[0, tri, 1].min(1) > -124
     # Finish the exposed cut ring in the anatomy view.
     cut = np.intersect1d(tri[keep], tri[~keep])
@@ -298,7 +457,7 @@ if __name__ == "__main__":
     check(
         "head.npz", "89bfb586614cf9baf7afbbe552877d6e96ea9d1877117fb8d01ebca0b0a2fc44"
     )
-    for name, height in zip(refs, [319, 318]):
+    for name, height in zip([*refs, "YuiSide.png"], [319, 318, 319]):
         with Image.open(args.references / name) as im:
             if im.size != (290, height):
                 raise ValueError("Expected original Yui crop: " + name)
