@@ -1,9 +1,10 @@
-// node yui-gnm-review.mjs previous.html current.html review.html front-reference.png
+// node yui-gnm-review.mjs previous.html current.html review.html front-reference.png [laugh-reference.png]
 // Only use trusted locally generated viewers. Both run in this page's origin.
 import { readFileSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
 
-const [previous, current, output, reference] = process.argv.slice(2);
+const [previous, current, output, reference, laughReference] =
+  process.argv.slice(2);
 if (!reference)
   throw new Error("Expected previous, current, output and reference paths");
 const viewers = [previous, current].map((path) => {
@@ -17,6 +18,14 @@ const viewers = [previous, current].map((path) => {
 });
 const data = JSON.stringify({
   viewers,
+  laugh: laughReference
+    ? {
+        name: basename(laughReference),
+        src:
+          "data:image/png;base64," +
+          readFileSync(laughReference).toString("base64"),
+      }
+    : null,
   sources: [reference, previous, current].map((path) => basename(path)),
 }).replaceAll("<", "\\u003c");
 writeFileSync(
@@ -50,18 +59,18 @@ article{margin-top:8px}textarea{flex:1;min-width:180px;background:white;border:1
 <figure><figcaption>今回</figcaption><section><div class="scene"><iframe title="今回"></iframe></div></section></figure>
 </main>
 <nav>
-<button data-id="rest">基本</button><button data-id="glance">微笑み</button><button data-id="wink">ウインク</button><button data-id="wonder">驚き</button><button data-id="joy">笑顔</button>
+<button data-id="rest">基本</button><button data-id="glance">微笑み</button><button data-id="wink">ウインク</button><button data-id="wonder">驚き</button><button data-id="joy">笑顔</button>${laughReference ? '<button data-id="portrait">原画の笑顔</button>' : ""}
 <select id="zoom" aria-label="拡大"><option value="face">全体</option><option value="eyes">目元 ×2</option><option value="lips">口元 ×2</option></select>
 <select id="mode" aria-label="表示"><option value="full">完成色</option><option value="hair">髪なし</option><option value="clay">形状のみ</option><option value="regions">部位別（新版）</option><option value="wire">ワイヤー（新版）</option><option value="normals">法線（新版）</option></select></nav>
 <nav><label>笑顔<input type="range" id="amount" min="0" max="100" step=".1" value="0"><output></output></label>
 <label>角度<input type="range" id="yaw" min="-90" max="90" value="0"><output></output></label>
-<label>正面原画を重ねる<input id="blend" type="range" min="0" max="100" value="0"></label><button data-y="-45">左45°</button><button data-y="0">正面</button><button data-y="45">右45°</button></nav>
+<label>原画を重ねる<input id="blend" type="range" min="0" max="100" value="0"></label><button data-y="-45">左45°</button><button data-y="0">正面</button><button data-y="45">右45°</button></nav>
 <aside><p>気になる箇所をクリックしてメモを追加。番号ボタンでその表情と角度に戻れます。閉じる前にメモを保存してください。</p>
 <div id="notes"></div><nav><button id="copy">メモをコピー</button><button id="save">JSON を保存</button><small id="msg" role="status"></small></nav></aside>
 <script>(${review.toString()})(${data})</script></html>`,
 );
 
-function review({ viewers, sources }) {
+function review({ viewers, sources, laugh }) {
   const $ = (id) => document.getElementById(id);
   const all = (selector) => [...document.querySelectorAll(selector)];
   const frames = all("iframe"),
@@ -84,16 +93,51 @@ function review({ viewers, sources }) {
   const overlay = panels[0].querySelector("img").cloneNode();
   overlay.alt = "";
   overlay.style.transformOrigin = "179px 251px";
-  overlay.style.transform =
-    "translate(-1px,-1px) rotate(" +
-    Math.atan2(5, 161) +
-    "rad) scale(" +
-    162 / Math.hypot(161, 5) +
-    ")";
+  function alignReference() {
+    const [[x, y], [rightX, rightY]] = frames[1].contentWindow.yuiPupils ?? [
+      [178, 250],
+      [340, 250],
+    ];
+    const dx = rightX - x,
+      dy = rightY - y;
+    const angle = Math.atan2(dy, dx) - Math.atan2(-5, 161);
+    const scale = Math.hypot(dx, dy) / Math.hypot(161, 5);
+    overlay.style.transform =
+      "translate(" +
+      (x - 179) +
+      "px," +
+      (y - 251) +
+      "px) rotate(" +
+      angle +
+      "rad) scale(" +
+      scale +
+      ")";
+  }
   panels[2].firstElementChild.appendChild(overlay);
   $("blend").oninput = layout;
+  const plate = panels[0].querySelector("img");
+  const frontSrc = plate.src;
+  let showingLaugh = false;
   function layout() {
-    $("blend").disabled = expression !== "rest" || pose().yaw !== 0;
+    const portrait = !!laugh && expression === "portrait";
+    if (portrait !== showingLaugh) {
+      showingLaugh = portrait;
+      plate.src = overlay.src = portrait ? laugh.src : frontSrc;
+      plate.alt = panels[0].previousElementSibling.textContent = portrait
+        ? "原画 · 笑顔"
+        : "原画 · 正面";
+      // Match the eye span of YuiLaugh (290 x 318) without stretching.
+      for (const image of [plate, overlay]) {
+        image.style.width = portrait ? "542px" : "";
+        image.style.height = portrait ? "auto" : "";
+        image.style.left = portrait ? "-46px" : "";
+        image.style.top = portrait ? "31px" : "";
+      }
+      if (portrait) overlay.style.transform = "none";
+      else alignReference();
+    }
+    $("blend").disabled =
+      (!portrait && expression !== "rest") || pose().yaw !== 0;
     overlay.style.opacity = $("blend").disabled ? 0 : $("blend").value / 100;
     const { zoom, yaw } = pose();
     panels.forEach((panel, i) => {
@@ -121,6 +165,7 @@ function review({ viewers, sources }) {
       for (const pin of pins) {
         if (
           pin.panel !== i ||
+          (!i && pin.source !== (portrait ? laugh.name : sources[0])) ||
           (i && JSON.stringify(pin.pose) !== JSON.stringify(pose()))
         )
           continue;
@@ -167,6 +212,8 @@ function review({ viewers, sources }) {
     (b) =>
       (b.onclick = () => {
         expression = b.dataset.id;
+        if (expression === "portrait" || expression === "rest")
+          $("yaw").value = 0;
         draw(true);
       }),
   );
@@ -187,15 +234,16 @@ function review({ viewers, sources }) {
     const r = panel.querySelector(i ? "iframe" : "img").getBoundingClientRect();
     const u = (e.clientX - r.left) / r.width,
       v = (e.clientY - r.top) / r.height;
+    if (u < 0 || v < 0 || u > 1 || v > 1) return;
     const pin = {
       id: ++number,
       panel: i,
-      source: sources[i],
+      source: !i && showingLaugh ? laugh.name : sources[i],
       pose: pose(),
       u,
       v,
-      x: Math.round(u * (i ? 840 : 520)),
-      y: Math.round(v * (i ? 1020 : 575)),
+      x: Math.round(u * (i ? 840 : showingLaugh ? 290 : 520)),
+      y: Math.round(v * (i ? 1020 : showingLaugh ? 318 : 575)),
       note: "",
     };
     if (i) pin.hit = frames[i - 1].contentWindow.inspectYui?.(pin.x, pin.y);
@@ -237,9 +285,9 @@ function review({ viewers, sources }) {
   const serialize = () =>
     JSON.stringify(
       {
-        sources,
+        sources: laugh ? [...sources, laugh.name] : sources,
         coordinates:
-          "Top-left origin. u,v normalized. x,y CSS px in reference 520x575 or viewer 840x1020.",
+          "Top-left origin. u,v normalized. x,y CSS px in front 520x575, laugh 290x318 or viewer 840x1020.",
         pins,
       },
       null,
@@ -268,6 +316,7 @@ function review({ viewers, sources }) {
   const waiting = setInterval(() => {
     if (!frames.every((f) => f.contentWindow.ready)) return;
     clearInterval(waiting);
+    alignReference();
     ready = true;
     draw(true);
     $("state").textContent =

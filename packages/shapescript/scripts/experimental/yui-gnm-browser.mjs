@@ -65,12 +65,12 @@ function upperArch() {
       );
       for (let k = 0; k < position.count; k++) {
         const shade =
-          1 - 0.6 * T.MathUtils.smoothstep(position.getY(k), -3.75, 2.6);
+          1 - 0.54 * T.MathUtils.smoothstep(position.getY(k), -3.75, 2.6);
         enamel.setXYZ(k, shade, shade, shade);
       }
       geo.setAttribute("color", enamel);
       geo.computeVertexNormals();
-      const tone = [0xffe6d7, 0xffdfcd, 0xecc5a9, 0xc7a48d, 0x886049, 0x41231f][
+      const tone = [0xffe6d7, 0xffdfcd, 0xe7c3ac, 0xa07664, 0x644234, 0x41231f][
         i
       ];
       const material = new T.MeshStandardMaterial({
@@ -81,7 +81,7 @@ function upperArch() {
       const tooth = new T.Mesh(geo, material);
       tooth.position.set(
         side * radius * Math.sin(a),
-        5.21 + [0.72, 0.89, 0.62, 1.16, 2.8, 3.5][i],
+        5.21 + [0.45, 0.85, 1.29, 2.08, 3.1, 3.6][i],
         radius * (Math.cos(a) - 1) - 2.15,
       );
       tooth.rotation.y = side * a;
@@ -89,7 +89,7 @@ function upperArch() {
       s += width;
     });
   }
-  arch.scale.x = 0.984;
+  arch.scale.x = 0.952;
   return arch;
 }
 
@@ -185,6 +185,11 @@ function lidShift(x, side) {
   return upperLid(x) + side * 0.42;
 }
 
+// Shared by the socket, lash roots and rigid eye. Offsets are in mm.
+function orbitHeight(x) {
+  return x > 0 ? 1.22 : -0.29;
+}
+
 // Apply the same lateral lift to the lash roots and the crease.
 function closedLidOffset(side, x, t) {
   return (
@@ -270,16 +275,19 @@ function lashLine(head, side, depth) {
       const far = smoothstepAngle(-side * yaw);
       const width =
         (1 - 0.26 * far * (1 - u) * (1 - t)) *
-        (0.68 + (winking ? 0.33 : 0.78) * t + (1 - t) * (0.21 + 0.76 * u * u)) *
+        (0.68 + (winking ? 0.33 : 0.72) * t + (1 - t) * (0.21 + 0.76 * u * u)) *
         Math.sin(Math.PI * u) ** (0.55 + 0.14 * t - 0.24 * (1 - t) * u) *
         (1.14 + 0.27 * u) *
         (0.66 + 0.34 * T.MathUtils.smoothstep(u, 0, 0.33));
       // Follow the lid as it rounds forward over the globe.
-      const rootX = side * x - 0.95 * t + 0.75 * outer;
+      const rootX =
+        side * (x + 1.3 * (1 - t) * T.MathUtils.smoothstep(u, 0.8, 1)) -
+        0.95 * t +
+        0.75 * outer;
       const relax =
         side < 0 ? (1 - t) * T.MathUtils.smoothstep(u, 0.2, 0.88) : 0;
       const rootY =
-        (1 - t) * (0.78 * lidShift(x, side) - 0.18) +
+        (1 - t) * (0.78 * lidShift(x, side) - 0.18 + orbitHeight(side)) +
         y -
         1.12 * outer -
         0.54 * relax;
@@ -320,7 +328,7 @@ function lashLine(head, side, depth) {
         y = pos.getY(anchor + k / 2) * 0.42 + pos.getY(anchor) * 0.58,
         z = pos.getZ(anchor);
       const length =
-        (1.13 + 0.02 * t) *
+        (1.13 - 0.26 * t) *
         (1 - 0.29 * fan - 0.23 * fan * (1 - u) ** 2) *
         (1 - (1 - t) * 0.72 * (1 - T.MathUtils.smoothstep(u, 0, 0.55))) *
         (0.81 + 0.21 * Math.cos(2.4 * h) + 0.11 * Math.sin(1.35 * h));
@@ -376,7 +384,7 @@ function lidCrease(head, side, poses, tri, pos) {
   const mesh = new T.Mesh(
     g,
     new T.MeshStandardMaterial({
-      color: 0xac735a,
+      color: 0x985a46,
       side: T.DoubleSide,
       roughness: 1,
     }),
@@ -410,22 +418,33 @@ function lidCrease(head, side, poses, tri, pos) {
   return (t, winking, yaw) => {
     lash(t, winking, yaw);
     const f = T.MathUtils.smoothstep(t, 0.46, 0.98);
-    mesh.visible = f > 0;
+    const weight = f + 0.65 * (1 - T.MathUtils.smoothstep(t, 0.05, 0.42));
+    mesh.visible = weight > 0;
     if (!mesh.visible) return;
     for (let i = 0; i <= steps; i++) {
       const u = i / steps,
         x = 17 + 26 * u,
         arc = Math.sin(Math.PI * u);
-      const y =
+      const shut =
         3.0 +
         side * 0.68 +
         closedLidOffset(side, x, t) -
         1.47 -
         0.022 * (x - 30) ** 2 +
-        (winking ? 3.5 : 4.13) * arc +
+        (winking ? 3.5 : 4.42) * arc +
         4.5 * (1 - t);
+      // A thin crease tracks the lid rather than crossing the moving globe.
+      const open =
+        1.27 +
+        7.62 * 4 * u * (1 - u) +
+        1.62 * u -
+        2.74 * (1 - u) ** 5 +
+        0.78 * lidShift(x, side) +
+        orbitHeight(side);
+      const y = T.MathUtils.lerp(open, shut, t);
+
       for (let j = 0; j < 2; j++) {
-        const h = y + (j - 0.5) * (winking ? 0.29 : 0.55) * arc * f;
+        const h = y + (j - 0.5) * (winking ? 0.29 : 0.46) * arc * weight;
         const px = side * x - 0.95 * t;
         const z = depth(px, h);
         if (z <= 0) {
@@ -662,6 +681,20 @@ async function start() {
     head.add(stud);
   }
   const bendHair = addHair(hair, true);
+  // Temper the brightest strand streaks in the close portrait.
+  const bob = hair.getObjectByName("Bob");
+  if (bob) {
+    const pigment = bob.geometry.attributes.color;
+    for (let i = 0; i < pigment.count; i++) {
+      const gain = 1 / (1 + Math.max(0, pigment.getX(i) - 0.13) * 1.68);
+      pigment.setXYZ(
+        i,
+        pigment.getX(i) * gain,
+        pigment.getY(i) * gain,
+        pigment.getZ(i) * gain,
+      );
+    }
+  }
   // Align the clasp with the exposed temple in the side sheet.
   const clasp = hair.children.find(
     (mesh) => mesh.geometry?.type === "CapsuleGeometry",
@@ -684,7 +717,7 @@ async function start() {
   );
   g.setAttribute("color", colour);
   const contactShade = new Float32Array(pos.count);
-  const lipTint = new Float32Array(pos.array.length);
+  const restTint = new Float32Array(pos.array.length);
   const underEye = new Float32Array(pos.count);
   const tint = new Float32Array(pos.count * 3);
   const rootShade = new Float32Array(pos.count);
@@ -694,6 +727,10 @@ async function start() {
   const lidWeight = new Float32Array(pos.count);
   const jawWeight = new Float32Array(pos.count);
   const lipLead = new Float32Array(pos.count);
+  // Keep the slight tilt of the open lids without tilting the whole head.
+  const eyeLift = new Float32Array(pos.count);
+  const laughLift = new Float32Array(pos.count);
+  const laughDepth = new Float32Array(pos.count);
   const cheekLift = new Float32Array(pos.count);
   const bell = (u) => Math.exp(-u * u);
   for (let i = 0; i < pos.count; i++) {
@@ -719,11 +756,12 @@ async function start() {
       T.MathUtils.smoothstep(rz, 69, 79) *
       (1 - T.MathUtils.smoothstep(rx, 16, 23));
     contactShade[i] =
-      rim * bell(distance / 0.96) * (0.88 - 0.085 * Math.tanh(dx / 10));
+      rim * bell(distance / 0.96) * (0.83 - 0.085 * Math.tanh(dx / 10));
     const socket =
       smoothstep(rx, 5, 16) *
       (1 - smoothstep(rx, 46, 56)) *
       smoothstep(rz, 48, 66);
+    eyeLift[i] = socket * orbitHeight(poses[0][k]) * bell((ry / 20) ** 2);
     const lid = T.MathUtils.lerp(
       lowerLid(rx) + 0.42 * Math.sign(dx),
       lidShift(rx, Math.sign(dx)),
@@ -738,28 +776,28 @@ async function start() {
     softness[i] =
       smoothstep(rz, 50, 71) *
       (0.24 * bell((rx - 33) / 22) * bell((ry + 29) / 22) +
-        0.34 * bell(distance / 14) * bell((rx - 17) / 16) +
-        0.12 * bell((ry + 40) / 9) * bell(rx / 17));
+        0.36 * bell(distance / 14) * bell((rx - 14) / 17) +
+        0.28 * bell((ry + 40) / 9) * bell(rx / 17));
     // A warm transition instead of a white edge under the lower lid.
     const waterline =
       socket *
       bell((rx - 31) / 15) *
       bell((ry + 5.6 - 0.016 * (rx - 30) ** 2) / 1.45);
-    const bounce = rim * 0.112 * bell((distance + 9.7) / 2.55);
+    const bounce = rim * 0.056 * bell((distance + 9.7) / 2.55);
     const rose = rim * bell((distance + 3.8) / 3.2);
     const fade =
       bell((rx - 16) / 5) * bell((distance + 4) / 3) * smoothstep(rz, 68, 79);
     const sheen = rose * bell((dx - 6) / 4.4) * bell((distance + 3.2) / 1.18);
-    lipTint[k] = bounce + 0.03 * waterline - 0.035 * rose + 0.31 * sheen;
-    lipTint[k + 1] =
-      bounce - 0.11 * waterline + 0.23 * fade + 0.15 * rose + 0.46 * sheen;
-    lipTint[k + 2] =
-      bounce - 0.13 * waterline + 0.15 * fade + 0.06 * rose + 0.49 * sheen;
+    restTint[k] = bounce + 0.03 * waterline - 0.035 * rose + 0.31 * sheen;
+    restTint[k + 1] =
+      bounce - 0.11 * waterline + 0.25 * fade + 0.085 * rose + 0.46 * sheen;
+    restTint[k + 2] =
+      bounce - 0.13 * waterline + 0.15 * fade + 0.03 * rose + 0.49 * sheen;
     underEye[i] =
       T.MathUtils.smoothstep(rz, 50, 66) *
       bell((rx - 33) / 16) *
       bell((ry + 10) / 6) *
-      0.16;
+      0.24;
     lidWeight[i] =
       T.MathUtils.smoothstep(ry, -32, -12) * T.MathUtils.smoothstep(rz, 30, 53);
     jawWeight[i] =
@@ -821,40 +859,58 @@ async function start() {
       front *
       bell((x - 32) / 14) *
       bell((y + 0.55 + 0.022 * (x - 30) ** 2) / 3.9);
+    // Raise the malar pad and round the lips around the dental arch.
+    const mound = front * bell((x - 36) / 16) * bell((y + 26) / 16);
     const smileCrease =
-      front * bell((x - 21 + 0.88 * (y + 46)) / 4.3) * bell((y + 46) / 9);
+      front *
+      bell((x - 23 + 0.78 * (y + 44) + 0.018 * (y + 44) ** 2) / 4.4) *
+      bell((y + 45) / 10);
+    const roll =
+      (regions[i] === 8 ? 0 : 1) *
+      smoothstep(z, 48, 70) *
+      smoothstep(-y, 49, 68) *
+      (1 - smoothstep(-y, 74, 94)) *
+      bell((x / 25) ** 2);
+    laughLift[i] =
+      1.97 * mound +
+      1.82 * front * bell((x - 26) / 9) * bell((y + 51) / 10) +
+      (2.39 + 0.19 * smoothstep(x, 0, 18)) * roll +
+      1.84 * front * bell(x / 15) * bell((y + 46) / 7.5) +
+      0.51 * front * bell(x / 5) * bell((y + 47) / 6);
+    laughDepth[i] = 1.24 * mound - 0.56 * smileCrease + 1.11 * roll;
     const throat =
       bell((y + 57 + 0.78 * z) / 13) *
       T.MathUtils.smoothstep(z, -8, 12) *
       (1 - T.MathUtils.smoothstep(z, 46, 70));
     const glint =
-      smoothstep(z, 72, 79) *
-      bell((y + 72 - 0.018 * x * x) / 1.3) *
+      smoothstep(z, 68, 76) *
+      bell((y + 72.0 - 0.018 * x * x) / 1.29) *
       bell((poses[1][k] - 8) / 4.7);
     const light =
-      0.44 * glint +
-      0.1 * lip -
+      1.03 * glint +
+      0.08 * lip -
       0.06 * throat -
-      0.42 * lidShadow -
-      0.16 * smileCrease -
+      0.23 * lidShadow -
+      (0.25 + 0.04 * Math.tanh(poses[1][k] / 9)) * smileCrease -
       chinShade -
-      0.26 * cornerShade +
+      0.3 * cornerShade +
       front *
-        (0.21 * bell((x - 34) / 20) * bell((y + 41) / 27) +
-          0.12 * bell((y + 78) / 17) * bell(x / 30) +
-          0.39 * bell((y + 50) / 6) * bell(x / 20) +
+        (0.17 * bell((x - 34) / 20) * bell((y + 35) / 23) +
+          0.11 * bell((y + 78) / 17) * bell(x / 30) +
+          0.18 * bell((y + 50) / 6) * bell(x / 20) -
+          0.62 * bell((y + 42.1) / 3.1) * bell(x / 12) +
           0.09 * bell((y + 31) / 14) * bell(x / 17));
     tint[k] =
       -0.07 * inner +
       light -
-      0.08 * lip +
+      0.07 * lip +
       0.91 * recess +
       0.03 * upper -
       0.24 * fold;
     tint[k + 1] =
       -0.54 * inner +
       light -
-      0.08 * lip +
+      0.29 * lip +
       0.93 * recess -
       0.035 * upper -
       0.045 * blush -
@@ -862,16 +918,22 @@ async function start() {
     tint[k + 2] =
       -0.54 * inner +
       light -
-      0.03 * lip +
+      0.23 * lip +
       0.91 * recess -
       0.025 * upper -
       0.03 * blush -
       0.46 * fold;
   }
   for (const id of eyeIds) {
+    eyeLift[id] = orbitHeight(poses[0][3 * id]);
     fineOffset[id] = 0;
     softness[id] = 0;
-    lipTint.fill(0, 3 * id, 3 * id + 3);
+    const k = 3 * id;
+    const r = Math.hypot(
+      poses[0][k] - (poses[0][k] > 0 ? 29.4 : -30.1),
+      poses[0][k + 1] - 0.95,
+    );
+    restTint.fill(0.34 * smoothstep(r, 7, 9), k, k + 3);
   }
   // Keep the lit center of the tongue and shade the edges under the arch.
   for (const i of tongueIds) {
@@ -1066,6 +1128,7 @@ async function start() {
     if (last !== poseKey) {
       // Raise the cheeks before the jaw opens. Keep the tongue under
       // the lower lip during the half smile.
+      const laugh = wonder ? 0 : smoothstep(t, 0.48, 1);
       const onset = t * (1 - t);
       const delta = sculpt(expression);
       const strength = 1 - smoothstep(eyes, 0, 1);
@@ -1098,7 +1161,9 @@ async function start() {
           fineOffset[k / 3] *
             (poses[0][k + 1] > -28 ? 1 - blink : 1 - smoothstep(t, 0, 0.58)) +
           (wonder ? 0 : onset) * cheekLift[k / 3] +
-          part * 3.05 * lipLead[k / 3];
+          part * 3.05 * lipLead[k / 3] +
+          laugh * laughLift[k / 3];
+        pos.array[k + 2] += laugh * laughDepth[k / 3];
       }
       // Turn the corneas around their own centres, never slide the irises.
       if (glance || wonder) {
@@ -1116,10 +1181,14 @@ async function start() {
             .toArray(pos.array, i * 3);
         }
       }
+      // Move the full globe with the open orbit, after gaze rotation.
+      for (let i = 0; i < pos.count; i++)
+        pos.array[3 * i + 1] +=
+          eyeLift[i] * (1 - (wink ? (poses[0][3 * i] > 0 ? 1 : 0) : eyes));
       // Draw the tongue down as the lips part and release it at full laugh.
       for (const i of tongueIds)
         pos.array[3 * i + 1] -=
-          part * (wonder ? 6.3 : 8.0) + 3.9 * smoothstep(t, 0.64, 1);
+          part * (wonder ? 6.3 : 8.0) + 2.83 * smoothstep(t, 0.64, 1);
       // Counter-rotate the neck base into torso space, fading to rigid
       // head motion above the throat. Recompute from rest on every seek.
       if (portrait || expression) {
@@ -1153,7 +1222,7 @@ async function start() {
         for (let i = 0; i < pos.count; i++) {
           const occlusion = closed * contactShade[i];
           for (let j = i * 3; j < i * 3 + 3; j++)
-            colour.array[j] *= (1 - occlusion) * (1 + closed * lipTint[j]);
+            colour.array[j] *= (1 - occlusion) * (1 + closed * restTint[j]);
         }
       }
       colour.needsUpdate = true;
@@ -1162,7 +1231,7 @@ async function start() {
       g.computeBoundingSphere();
       arch.position.set(
         1.3 * t,
-        -60.4 + 0.7 * t + 3.29 * t * t + 3.35 * jaw + (wonder ? 1.52 : 0),
+        -60.4 + 0.7 * t + 3.29 * t * t + 2.69 * jaw + (wonder ? 1.52 : 0),
         81 + 2.86 * t,
       );
     }
@@ -1570,6 +1639,11 @@ async function start() {
     draw();
   };
 
+  // Project the open-eye centres in the fixed 520 x 575 neutral review crop.
+  window.yuiPupils = [-30.1, 29.4].map((x) => [
+    260 + x * 2.72,
+    250 - orbitHeight(x) * 2.72,
+  ]);
   window.ready = true;
 }
 start().catch((e) => {

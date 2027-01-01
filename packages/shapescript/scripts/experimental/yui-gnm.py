@@ -1884,6 +1884,17 @@ def bake():
 
     fit_three_quarter_contours()
 
+    # Fair the roll below the laughing lip without pulling the contact edge
+    # or the inner cavity. Keep the relaxed pose as the texture reference.
+    x, y, z = P[1].T.copy()
+    apron = (
+        groups[1]
+        * ramp(z, 64, 76)
+        * np.exp(-((x / 19) ** 4) - ((y + 76 - 0.018 * x * x) / 5) ** 2)
+    )
+    for _ in range(7):
+        P[1, :, 2] += 0.45 * apron * (neighbor_mean(P[1])[:, 2] - P[1, :, 2])
+
     px, py, pz = sample(P[0]).T
     u, v = 149 - pz, 119 - py
     jaw = edge(np.clip(u, 75, 155))
@@ -2214,7 +2225,7 @@ def bake():
             * ramp(z, 99, 94)
             * np.exp(-(((abs(x) - 7) / 6) ** 4) - ((y - center) / 5.5) ** 2)
         )
-        pose[:, 1] -= (0.54 if center == -38.5 else 0.86) * ala * (y - center)
+        pose[:, 1] -= (0.34 if center == -38.5 else 0.86) * ala * (y - center)
     # Bake recessed warm walls and occlusion into the shared atlas.
     depth = sample(passage[:, None])[:, 0]
     shade = ramp(depth, 0, 0.37)
@@ -2345,6 +2356,11 @@ def bake():
     )
     pixels += (np.array([177, 92, 70]) - pixels) * (0.42 * cupid)[:, None]
     atlas = np.zeros((size, size, 3), np.uint8)
+    # Feather the lower lip into the skin under it in both expressions.
+    border = (
+        ramp(pz, 70, 81) * ramp(abs(px), 21, 12) * ramp(-bow, 5, 8) * ramp(-bow, 14, 10)
+    )
+    pixels += border[:, None] * 0.34 * (np.array([225, 151, 121]) - pixels)
     atlas[Y, X] = np.clip(pixels, 0, 255)
     # Some template triangles at the tear ducts have zero area before
     # fitting. xatlas maps them to (0,0), shared with the oral cavity.
