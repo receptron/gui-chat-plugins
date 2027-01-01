@@ -484,6 +484,73 @@ def bake():
     )
     for _ in range(12):
         P[1] += 0.38 * jawline[:, None] * (neighbor_mean(P[1]) - P[1])
+    # Shorten the laugh pose below the eyelids. Carry the intraoral
+    # surfaces with the mouth, fading out at the angle of the jaw.
+    x, y, z = P[1].T.copy()
+    lift = ramp(-y, 6, 37) * ramp(z, 7, 54)
+    P[1, :, 1] += lift * (6.6 - 1.1 * ramp(-y, 72, 100))
+    P[1, :, 0] += 2.95 * lift
+    cheekline = (
+        ramp(abs(x), 22, 45)
+        * ramp(z, -19, 22)
+        * ramp(-y, 7, 34)
+        * ramp(-y, 110, 83)
+        * groups[1]
+    )
+    P[1, :, 0] += (0.065 * x + 0.45) * cheekline
+    for _ in range(18):
+        P[1] += 0.42 * cheekline[:, None] * (neighbor_mean(P[1]) - P[1])
+    # Relax the nostril wings and preserve the tip as the cheeks rise.
+    nose = ramp(z, 76, 85) * np.exp(-(((y + 34) / 8) ** 2) - ((x / 16) ** 2))
+    P[1, :, 0] += (1.9 - 0.22 * x) * nose
+    P[1, :, 1] += 1.55 * nose
+    P[1, :, 2] -= 0.85 * nose
+    ala = (
+        ramp(z, 71, 82)
+        * ramp(abs(x), 20, 12)
+        * np.exp(-(((y + 34) / 7) ** 2))
+        * groups[1]
+    )
+    for _ in range(10):
+        P[1] += 0.5 * ala[:, None] * (neighbor_mean(P[1]) - P[1])
+    # Tuck the corners back and curve the smile around the dental arch.
+    s = abs(x + 1.6)
+    corner = np.exp(-(((s - 25) / 10) ** 2) - (((y + 54) / 12) ** 2)) * ramp(z, 45, 62)
+    P[1, :, 1] -= 0.54 * corner
+    P[1, :, 2] -= 1.25 * corner
+    P[1, :, 0] += 0.013 * (x + 1.6) * corner
+    P[1, :, 0] += 0.135 * (x + 1.6) * np.exp(-(((y + 86) / 18) ** 2)) * ramp(z, 20, 55)
+    P[1, :, 1] -= 1.36 * np.exp(-(((y + 51) / 7.2) ** 2)) * ramp(z, 65, 78)
+    tongue_lift = groups[8] * (0.35 + 2.05 * np.exp(-((x / 6) ** 2)))
+    P[1, :, 1:] += tongue_lift[:, None]
+    # Give the lower vermilion a rounder edge as the mouth opens.
+    rim = np.exp(-((x / 18) ** 2)) * ramp(z, 65, 77)
+    P[1, :, 1] -= rim * 2.85 * np.exp(-(((y + 78) / 6.3) ** 2))
+    P[1, :, 2] += rim * 0.25 * np.exp(-(((y + 79) / 5.0) ** 2))
+    # Round the outer cheek into the jaw at grazing angles.
+    fullness = (
+        np.exp(-(((abs(x) - 46) / 14) ** 2) - (((y + 58) / 24) ** 2))
+        * ramp(z, -4, 35)
+        * groups[1]
+    )
+    P[1, :, 2] += 1.1 * fullness
+    # Smooth the moving cheek and jaw as one continuous surface.
+    pad = (
+        np.exp(-(((abs(x) - 33) / 16) ** 2) - (((y + 67) / 20) ** 2))
+        * ramp(z, 10, 52)
+        * groups[1]
+    )
+    P[1, :, 2] += 2.5 * pad
+    P[1, :, 0] += 0.082 * x * pad
+    blend = (
+        ramp(z, -8, 26)
+        * ramp(-y, 20, 44)
+        * ramp(-y, 111, 92)
+        * ramp(abs(x), 23, 37)
+        * groups[1]
+    )
+    for _ in range(40):
+        P[1] += 0.46 * blend[:, None] * (neighbor_mean(P[1]) - P[1])
     # Continue the GNM surface down to the shirt. Blend into an elliptical
     # section below the jaw so there is no second neck crossing the chin.
     x, y, z = V[0].T

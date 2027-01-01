@@ -10,8 +10,18 @@ export async function yuiGlb(head, body) {
   root.traverse((mesh) => {
     if (!mesh.isMesh || !mesh.geometry.hasAttribute("uv")) return;
     const materials = [].concat(mesh.material);
-    if (materials.some((m) => Object.values(m).some((v) => v?.isTexture)))
+    if (materials.some((m) => Object.values(m).some((v) => v?.isTexture))) {
+      // The live portrait uses local fill light above unity. glTF COLOR_0
+      // must be normalized. Clamp on a private snapshot only.
+      const color = mesh.geometry.getAttribute("color");
+      if (color?.array.some((v) => v > 1)) {
+        mesh.geometry = mesh.geometry.clone();
+        const values = mesh.geometry.getAttribute("color").array;
+        for (let i = 0; i < values.length; i++)
+          values[i] = Math.min(1, values[i]);
+      }
       return;
+    }
     const source = mesh.geometry;
     if (!compact.has(source)) {
       const copy = source.clone();

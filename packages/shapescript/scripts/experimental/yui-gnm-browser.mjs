@@ -21,7 +21,7 @@ function upperArch() {
         const x = position.getX(k),
           z = position.getZ(k);
         const lower = T.MathUtils.smoothstep(-position.getY(k), 2.8, 5);
-        position.setX(k, x * (1 + z / radius) * (1 - 0.129 * lower));
+        position.setX(k, x * (1 + z / radius) * (1 - 0.23 * lower));
         position.setY(
           k,
           position.getY(k) + lower * 0.42 * Math.pow(x / (width / 2), 2),
@@ -35,7 +35,7 @@ function upperArch() {
       );
       for (let k = 0; k < position.count; k++) {
         const shade =
-          1 - 0.49 * T.MathUtils.smoothstep(position.getY(k), -3, 3);
+          1 - 0.64 * T.MathUtils.smoothstep(position.getY(k), -3, 3);
         enamel.setXYZ(k, shade, shade, shade);
       }
       geo.setAttribute("color", enamel);
@@ -51,7 +51,7 @@ function upperArch() {
       const tooth = new T.Mesh(geo, material);
       tooth.position.set(
         side * radius * Math.sin(a),
-        5 + [0, 0.66, 1.24, 1.85, 1.8, 2.0][i],
+        5 + [0, 0.66, 0.95, 1.25, 1.8, 2.0][i],
         radius * (Math.cos(a) - 1) - 2.15,
       );
       tooth.rotation.y = side * a;
@@ -110,21 +110,24 @@ function lashLine(head, side) {
         curve = 4 * u * (1 - u);
       const y = T.MathUtils.lerp(
         0.4 + 6.7 * curve,
-        2.95 - 0.024 * (x - 30) ** 2,
+        2 - 0.022 * (x - 30) ** 2 + side * 0.66,
         t,
       );
       const z =
         78.4 -
         0.047 * (x - 27) ** 2 +
-        0.85 * t +
+        1.45 * t +
+        1.9 * t * (1 - T.MathUtils.smoothstep(u, 0, 0.23)) +
         3.3 * t * T.MathUtils.smoothstep(u, 0.65, 0.94);
       const width =
-        (0.16 + 1.54 * t) * Math.sin(Math.PI * u) ** 0.55 * (0.65 + 0.72 * u);
+        (0.16 + 2.23 * t) *
+        Math.sin(Math.PI * u) ** (0.55 + 0.14 * t) *
+        (0.65 + 0.72 * u);
       for (let j = 0; j < k; j++) {
         const a = (j * Math.PI * 2) / k;
         pos.setXYZ(
           i * k + j,
-          side * x,
+          side * x - 0.95 * t,
           y + width * Math.cos(a),
           z + width * Math.sin(a),
         );
@@ -146,7 +149,7 @@ function lashLine(head, side) {
             (n + 1 + h * rings + r) * k + j,
             x +
               side *
-                (length * v * (0.45 + (5.1 + 1.3 * t) * u) +
+                (length * v * (0.45 + (5.1 + 2.15 * t) * u) +
                   radius * Math.cos(a)),
             y + length * (2.3 * v * v + 0.64 * v) + radius * Math.sin(a),
             z + length * v * 3.8,
@@ -160,6 +163,83 @@ function lashLine(head, side) {
   };
 }
 
+// Sample the closing lid itself so the crease follows the skin in profile.
+function lidCrease(head, side, poses, tri, pos) {
+  const surface = [];
+  for (let j = 0; j < tri.length; j += 3) {
+    const k = 3 * tri[j],
+      x = side * poses[1][k],
+      y = poses[1][k + 1];
+    if (x > 6 && x < 54 && y > -10 && y < 24 && poses[1][k + 2] > 46)
+      surface.push(j);
+  }
+  const steps = 50;
+  const g = new T.BufferGeometry(),
+    points = new T.Float32BufferAttribute(new Float32Array((steps + 1) * 6), 3),
+    indices = [];
+  g.setAttribute("position", points);
+  for (let i = 0; i < 2 * steps; i += 2)
+    indices.push(i, i + 1, i + 2, i + 1, i + 3, i + 2);
+  g.setIndex(indices);
+  const mesh = new T.Mesh(
+    g,
+    new T.MeshStandardMaterial({
+      color: 0x955640,
+      side: T.DoubleSide,
+      roughness: 1,
+    }),
+  );
+  head.add(mesh);
+  function depth(x, y) {
+    let z = 0;
+    for (const j of surface) {
+      const a = tri[j],
+        b = tri[j + 1],
+        c = tri[j + 2],
+        ax = pos.getX(a),
+        ay = pos.getY(a);
+      const bx = pos.getX(b) - ax,
+        by = pos.getY(b) - ay,
+        cx = pos.getX(c) - ax,
+        cy = pos.getY(c) - ay;
+      const det = bx * cy - by * cx;
+      if (Math.abs(det) < 1e-7) continue;
+      const u = ((x - ax) * cy - (y - ay) * cx) / det,
+        v = (bx * (y - ay) - by * (x - ax)) / det;
+      if (u >= 0 && v >= 0 && u + v <= 1)
+        z = Math.max(
+          z,
+          (1 - u - v) * pos.getZ(a) + u * pos.getZ(b) + v * pos.getZ(c),
+        );
+    }
+    return z;
+  }
+  return (t) => {
+    const f = T.MathUtils.smoothstep(t, 0.46, 0.98);
+    mesh.visible = f > 0;
+    if (!mesh.visible) return;
+    for (let i = 0; i <= steps; i++) {
+      const u = i / steps,
+        x = 17 + 26 * u,
+        arc = Math.sin(Math.PI * u);
+      const y =
+        3.0 + side * 0.66 - 0.024 * (x - 30) ** 2 + 3.5 * arc + 4.5 * (1 - t);
+      for (let j = 0; j < 2; j++) {
+        const h = y + (j - 0.5) * 0.76 * arc * f;
+        const px = side * x - 0.95 * t;
+        const z = depth(px, h);
+        if (z <= 0) {
+          mesh.visible = false;
+          return;
+        }
+        points.setXYZ(2 * i + j, px, h, z + 0.095);
+      }
+    }
+    points.needsUpdate = true;
+    g.computeVertexNormals();
+    g.computeBoundingSphere();
+  };
+}
 async function start() {
   const { atlas, poses, tri, uv, weld } = process.env.GNM;
   const map = await new T.TextureLoader().loadAsync(atlas);
@@ -206,6 +286,8 @@ async function start() {
   addBody(body, { continuousNeck: true });
   const g = new T.BufferGeometry(),
     pos = new T.Float32BufferAttribute(poses[0], 3);
+  for (const side of [-1, 1])
+    lashes.push(lidCrease(head, side, poses, tri, pos));
   g.setIndex(tri);
   g.setAttribute("position", pos);
   g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
@@ -233,14 +315,42 @@ async function start() {
     const fold =
       front *
       bell((x - 31) / 15) *
-      bell((y - 6.5 + 0.024 * (x - 30) ** 2) / 1.85);
+      bell((y - 7.0 + 0.024 * (x - 30) ** 2) / 1.22);
     const blush = front * bell((x - 39) / 14) * bell((y + 20) / 13);
 
     const recess =
-      bell((x - 7.5) / 4.2) * bell((y + 35.4) / 2.65) * bell((z - 86) / 3.9);
-    tint[k] = -0.74 * recess - 0.47 * fold;
-    tint[k + 1] = -0.8 * recess - 0.075 * blush - 0.58 * fold;
-    tint[k + 2] = -0.83 * recess - 0.045 * blush - 0.63 * fold;
+      bell((Math.abs(poses[1][k] - 5.0) - 6.1) / 3.5) *
+      bell((y + 27.7) / 2.23) *
+      bell((z - 85) / 6.8);
+    const inner =
+      T.MathUtils.smoothstep(z, 49, 60) *
+      (1 - T.MathUtils.smoothstep(z, 61, 70)) *
+      bell((y + 59) / 10) *
+      bell(x / 17);
+    const lip =
+      T.MathUtils.smoothstep(z, 70, 78) *
+      bell((y + 70 + 0.019 * x * x) / 5.3) *
+      bell(x / 19);
+    const light =
+      front *
+      (0.14 * bell((x - 34) / 20) * bell((y + 41) / 27) +
+        0.1 * bell((y + 75) / 19) * bell(x / 30) +
+        0.09 * bell((y + 31) / 14) * bell(x / 17));
+    tint[k] = -0.64 * inner + light + 0.055 * lip - 0.91 * recess - 0.81 * fold;
+    tint[k + 1] =
+      -0.68 * inner +
+      light -
+      0.07 * lip -
+      0.94 * recess -
+      0.075 * blush -
+      0.93 * fold;
+    tint[k + 2] =
+      -0.7 * inner +
+      light +
+      0.1 * lip -
+      0.96 * recess -
+      0.045 * blush -
+      0.95 * fold;
   }
   const skin = new T.MeshStandardMaterial({
     map,
@@ -338,13 +448,13 @@ async function start() {
         }
       }
       for (let i = 0; i < tint.length; i++)
-        colour.array[i] = 1 + t * t * tint[i];
+        colour.array[i] = Math.max(0.02, 1 + t * t * tint[i]);
       colour.needsUpdate = true;
       pos.needsUpdate = true;
       updateNormals();
       g.computeBoundingSphere();
       lashes.forEach((update) => update(t));
-      arch.position.set(-1.7 * t, -60.4 + 2.33 * t * t, 81 - 7.5 * t);
+      arch.position.set(1.3 * t, -60.4 + 6.6 * t + 1.02 * t * t, 81 - 7.5 * t);
       last = poseKey;
     }
     const a = T.MathUtils.degToRad(+$("yaw").value);
