@@ -786,6 +786,38 @@ def bake():
     fine = variation(0.82) * 2.1 + variation(1.58) * 0.95
     colour[region] += warmth[:, None] * [0.5, 1, 1.2] + fine[:, None]
     pixels += (colour - pixels) * throat[:, None]
+    # The template separates inner skin from the visible nose rim.
+    # Solve for a smooth depth with the exterior held at zero, so the
+    # passage tapers inward without moving the bridge, tip or alae.
+    x, y, z = P[0].T
+    inside = (
+        (groups[0] > 0.5)
+        & (groups[1] < 0.5)
+        & (abs(x) < 15)
+        & (y > -45)
+        & (y < -27)
+        & (z > 80)
+    )
+    passage = np.zeros(len(x))
+    for _ in range(40):
+        passage = inside * (
+            1 + np.bincount(src, weights=passage[dst], minlength=len(x)) / count
+        )
+    passage /= max(1, passage.max())
+    P[:, :, 1] += 4.5 * passage
+    P[:, :, 2] -= 2.6 * passage
+    for pose in P:
+        for _ in range(3):
+            pose[inside] += 0.37 * (neighbor_mean(pose) - pose)[inside]
+    # Bake recessed warm walls and occlusion into the shared atlas.
+    depth = sample(passage[:, None])[:, 0]
+    shade = ramp(depth, 0, 0.16)
+    wall = (
+        np.array([93, 41, 32])
+        + (np.array([29, 10, 10]) - np.array([93, 41, 32]))
+        * ramp(depth, 0.14, 0.65)[:, None]
+    )
+    pixels += (wall - pixels) * shade[:, None]
     atlas = np.zeros((size, size, 3), np.uint8)
     atlas[Y, X] = np.clip(pixels, 0, 255)
     # Some template triangles at the tear ducts have zero area before

@@ -240,6 +240,181 @@ function lidCrease(head, side, poses, tri, pos) {
     g.computeBoundingSphere();
   };
 }
+// Polar guide in head space, in degrees from the brow centre and mm up.
+// A higher part on the pinned side exposes the right temple.
+const pinnedEdge = [
+  [0, 63],
+  [12, 58],
+  [22, 50],
+  [32, 40],
+  [46, 28],
+  [55, 18],
+  [63, 8],
+  [70, 5],
+  [79, 6],
+  [90, -12],
+];
+const looseEdge = [
+  [0, 63],
+  [20, 54],
+  [35, 45],
+  [49, 32],
+  [62, 14],
+  [77, 4],
+  [90, -12],
+];
+function hairline(angle) {
+  const a = Math.abs(angle);
+  const knots = angle > 0 ? pinnedEdge : looseEdge;
+  for (let i = 1; i < knots.length; i++) {
+    const [b, y] = knots[i],
+      [c, h] = knots[i - 1];
+    if (a <= b) return T.MathUtils.lerp(h, y, (a - c) / (b - c));
+  }
+  return -12;
+}
+function addRoots(hair, face) {
+  const positions = [],
+    colors = [],
+    indices = [];
+  let state = 3419;
+  const rand = () =>
+    (state = (Math.imul(1664525, state) + 1013904223) >>> 0) / 4294967296;
+  // Index the rest mesh by height. Each follicle needs only the outer
+  // intersection at its own level, once at construction.
+  const bands = new Map(),
+    g0 = face.geometry;
+  for (let i = 0; i < g0.index.count; i += 3) {
+    const triangle = [0, 1, 2].map((j) =>
+      new T.Vector3().fromBufferAttribute(
+        g0.attributes.position,
+        g0.index.getX(i + j),
+      ),
+    );
+    const heights = triangle.map((p) => Math.floor(p.y / 5));
+    for (
+      let band = Math.max(-4, Math.min(...heights));
+      band <= Math.max(...heights);
+      band++
+    ) {
+      if (!bands.has(band)) bands.set(band, []);
+      bands.get(band).push(triangle);
+    }
+  }
+  const ray = new T.Ray(),
+    hit = new T.Vector3();
+  function scalp(angle, y) {
+    const a = T.MathUtils.degToRad(angle);
+    ray.direction.set(-Math.sin(a), 0, -Math.cos(a));
+    ray.origin.copy(ray.direction).multiplyScalar(-130).setY(y);
+    let distance = Infinity;
+    for (const [a, b, c] of bands.get(Math.floor(y / 5)) ?? []) {
+      if (ray.intersectTriangle(a, b, c, false, hit))
+        distance = Math.min(distance, ray.origin.distanceTo(hit));
+    }
+    return Number.isFinite(distance) ? ray.at(distance, new T.Vector3()) : null;
+  }
+  // A shallow band fills the gaps between roots under the larger locks.
+  const rows = 4;
+  for (let i = 0; i <= 160; i++) {
+    const a = i - 80;
+    const y =
+      hairline(a) + 0.9 * Math.sin(a * 0.52) + 0.52 * Math.cos(a * 1.32);
+    for (let j = 0; j < rows; j++) {
+      const v = scalp(a, y + j * 4);
+      if (!v) return;
+      const lift = [-0.55, 1.2, 3.4, 5][j];
+      v.addScaledVector(v.clone().setY(0).normalize(), lift);
+      positions.push(v.x, v.y, v.z);
+      const color = new T.Color(
+        [0xb67c59, 0x613625, 0x311e18, 0x301c17][j],
+      ).multiplyScalar(0.91 + rand() * 0.19);
+      colors.push(color.r, color.g, color.b);
+      if (i && j) {
+        const k = i * rows + j;
+        indices.push(k - rows - 1, k - 1, k, k, k - rows, k - rows - 1);
+      }
+    }
+  }
+  const steps = 8;
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 175; i++) {
+      const sideburn = i >= 150;
+      const a = sideburn
+        ? side * (64 + 10 * rand())
+        : side * (3 + (76 * (i + rand())) / 150);
+      const edge = hairline(a);
+      const part = 1 - T.MathUtils.smoothstep(Math.abs(a - 12), 4, 18);
+      const fine = i % 3 === 0;
+      const y = sideburn
+        ? -9 + rand() * 21
+        : edge +
+          1.45 * part +
+          (rand() - 0.55) * (fine ? 11 : 5) +
+          1.2 * Math.sin(a * 0.42);
+      const flow = a < 11 ? -1 : 1;
+      const spread = (10 + rand() * 13) * (1 - 0.62 * part);
+      const start = scalp(a, y),
+        end = sideburn
+          ? scalp(side * 78, 18 + rand() * 8)
+          : scalp(
+              a + flow * spread,
+              y + 9 + rand() * 5 + part * 5 - spread * 0.44,
+            );
+      if (!start || !end) continue;
+      const normal = start.clone().setY(0).normalize();
+      const across = new T.Vector3()
+        .subVectors(end, start)
+        .cross(normal)
+        .normalize();
+      const first = positions.length / 3;
+      const height = sideburn ? 5 : 8 + rand() * 5;
+      const width = (sideburn ? 0.19 : fine ? 0.13 : 0.28) * (0.6 + rand());
+      const tone = new T.Color(fine ? 0x74472f : 0x512e1e).multiplyScalar(
+        0.65 + 0.75 * rand(),
+      );
+      for (let j = 0; j <= steps; j++) {
+        const t = j / steps;
+        const p = start
+          .clone()
+          .lerp(end, t)
+          .addScaledVector(normal, -0.25 + height * t);
+        p.y += Math.sin(Math.PI * t) * (sideburn ? 0.5 : 1.5 + 0.05 * spread);
+        if (sideburn) p.x += side * 1.2 * Math.sin(t * Math.PI);
+        const w = width * Math.pow(Math.sin(Math.PI * t), 0.72);
+        const color = tone.clone().multiplyScalar(1.5 - 0.65 * t);
+        for (const s of [-1, 1]) {
+          positions.push(
+            ...p
+              .clone()
+              .addScaledVector(across, s * w)
+              .toArray(),
+          );
+          colors.push(color.r, color.g, color.b);
+        }
+        if (j) {
+          const k = first + j * 2;
+          indices.push(k - 2, k - 1, k, k, k - 1, k + 1);
+        }
+      }
+    }
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
+  g.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+  g.setIndex(indices);
+  g.computeVertexNormals();
+  hair.add(
+    new T.Mesh(
+      g,
+      new T.MeshStandardMaterial({
+        side: T.DoubleSide,
+        roughness: 0.9,
+        vertexColors: true,
+      }),
+    ),
+  );
+}
 async function start() {
   const { atlas, poses, tri, uv, weld } = process.env.GNM;
   const map = await new T.TextureLoader().loadAsync(atlas);
@@ -299,6 +474,7 @@ async function start() {
   );
   g.setAttribute("color", colour);
   const tint = new Float32Array(pos.count * 3);
+  const rootShade = new Float32Array(pos.count);
   const cheekLift = new Float32Array(pos.count);
   const bell = (u) => Math.exp(-u * u);
   for (let i = 0; i < pos.count; i++) {
@@ -306,6 +482,13 @@ async function start() {
       x = Math.abs(poses[1][k]),
       y = poses[1][k + 1],
       z = poses[1][k + 2];
+    const angle = T.MathUtils.radToDeg(
+      Math.atan2(poses[0][k], poses[0][k + 2]),
+    );
+    rootShade[i] =
+      0.67 *
+      (1 - T.MathUtils.smoothstep(Math.abs(angle), 69, 84)) *
+      T.MathUtils.smoothstep(poses[0][k + 1] - hairline(angle), -12, 6);
     cheekLift[i] =
       7.8 *
       T.MathUtils.smoothstep(Math.abs(poses[0][k]), 13, 32) *
@@ -362,6 +545,7 @@ async function start() {
   const clay = new T.MeshStandardMaterial({ color: 0xd3ad95, roughness: 0.86 });
   const face = new T.Mesh(g, skin);
   head.add(face);
+  addRoots(hair, face);
   let renderer;
   try {
     renderer = new WebGPURenderer({ antialias: true });
@@ -422,7 +606,7 @@ async function start() {
       head.rotation.set(0, 0, 0);
       head.position.set(0, 0, 0);
     }
-    const poseKey = portrait ? t + 2 : t;
+    const poseKey = (portrait ? t + 2 : t) + (hair.visible ? 0 : 4);
     if (last !== poseKey) {
       // Raise the cheeks before the jaw opens. Keep the tongue under
       // the lower lip during the half smile.
@@ -448,7 +632,11 @@ async function start() {
         }
       }
       for (let i = 0; i < tint.length; i++)
-        colour.array[i] = Math.max(0.02, 1 + t * t * tint[i]);
+        colour.array[i] = Math.max(
+          0.02,
+          (1 + t * t * tint[i]) *
+            (hair.visible ? 1 - rootShade[Math.floor(i / 3)] : 1),
+        );
       colour.needsUpdate = true;
       pos.needsUpdate = true;
       updateNormals();
@@ -581,6 +769,11 @@ async function start() {
     if (location.hash === "#ear") $("yaw").value = 90;
     $("hair").click();
     if (location.hash === "#lids") $("play").click();
+  }
+  if (location.hash === "#nose" || location.hash === "#temple") {
+    tilt = location.hash === "#nose" ? -0.69 : 0;
+    $("yaw").value = location.hash === "#nose" ? 0 : 43;
+    draw();
   }
   if (location.hash === "#joy") $("portrait").click();
   if (location.hash === "#profile") $("side").click();
