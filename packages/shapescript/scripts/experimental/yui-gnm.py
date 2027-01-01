@@ -1958,7 +1958,7 @@ def bake():
     globe = eyes > 0.5
     ix = px[globe] - np.where(px[globe] > 0, 29.4, -30.1)
     iy = py[globe] - 0.95
-    radius = np.hypot(ix, iy) * 1.033
+    radius = np.hypot(ix, iy) * 1.05
     angle = np.arctan2(iy, ix)
     fibers = 0.071 * np.sin(29 * angle + radius) + 0.055 * np.cos(
         51 * angle - 0.7 * radius
@@ -1968,12 +1968,12 @@ def bake():
         * ramp(radius, 7.1, 5.3)
         * (0.34 + 0.66 * ramp(iy, 3, -5) + fibers)
     )
-    iris = np.array([31, 16, 12]) + amber[:, None] * [82, 49, 25]
+    iris = np.array([31, 16, 12]) + amber[:, None] * [77, 48, 27]
     iris += (np.array([16, 10, 10]) - iris) * ramp(radius, 3.25, 2.7)[:, None]
     # A compact window reflection with a softer surrounding bloom.
-    reflection = ((ix - 2.25) / 0.96) ** 2 + ((iy - 1.79) / 0.78) ** 2
+    reflection = ((ix - 2.25) / 1.12) ** 2 + ((iy - 1.79) / 0.72) ** 2
     gleam = 0.33 * np.exp(-0.46 * reflection) + 0.96 * np.exp(-1.5 * reflection)
-    gleam += 0.70 * np.exp(-(((ix - 3.61) / 0.45) ** 2) - ((iy - 1.80) / 0.44) ** 2)
+    gleam += 0.79 * np.exp(-(((ix - 3.76) / 0.45) ** 2) - ((iy - 1.80) / 0.44) ** 2)
     gleam += 0.18 * np.exp(-(((ix + 2.9) / 1.07) ** 2) - ((iy + 3.65) / 0.52) ** 2)
     iris += (255 - iris) * np.minimum(gleam, 1)[:, None]
     pixels[globe] += (iris - pixels[globe]) * ramp(radius, 7.64, 6.9)[:, None] * 0.94
@@ -2422,6 +2422,20 @@ def bake():
     keys[:, 1:] /= [size + pad, size + 192]
     atlas = np.pad(atlas, ((0, 192), (0, 0), (0, 0)), mode="edge")
     atlas[size:, :192] = np.clip(patch, 0, 255)
+    # Inner walls need a continuous depth ramp even where the sealed
+    # mouth has no usable UV area. Split only the cavity side of the rim.
+    inside = (groups[7, tri] > 0.5).any(1)
+    wall = np.unique(mesh[inside])
+    border = np.intersect1d(wall, mesh[~inside])
+    remap = np.arange(len(ids))
+    remap[border] = len(ids) + np.arange(len(border))
+    mesh[inside] = remap[mesh[inside]]
+    atlas[size:, 216:344] = np.linspace([42, 12, 11], [152, 58, 47], 128)
+    depth = P[1, ids[wall], 2]
+    keys = np.vstack([keys, keys[border]])
+    keys[remap[wall], 1] = (220 + 119 * ramp(depth, 61, 81)) / (size + pad)
+    keys[remap[wall], 2] = (size + 96) / (size + 192)
+    ids = np.concatenate([ids, ids[border]])
     Image.fromarray(atlas).save("skin.png")
     keep = V[0, tri, 1].min(1) > -211
     # Replace the template upper arch and omit the lower teeth that
@@ -2429,11 +2443,16 @@ def bake():
     keep &= ~np.any((groups[11, tri] + groups[12, tri]) > 0.5, axis=1)
     if not np.isfinite(P).all() or len(P) != 2:
         raise ValueError("Invalid portrait coordinates")
+    # GNM v4 semantic regions for local review. Specific labels win at overlaps.
+    regions = np.zeros(len(ids), dtype=np.uint8)
+    for group in (41, 42, 39, 40, 27, 29, 36, 32, 33, 22, 5, 6, 7, 8, 13):
+        regions[groups[group, ids] > 0.5] = group
     with open("head.json", "w") as output:
         json.dump(
             {
                 "weld": ids.tolist(),
                 "eyeIds": np.flatnonzero(groups[13, ids] > 0.5).tolist(),
+                "regions": regions.tolist(),
                 "tongueIds": np.flatnonzero(groups[8, ids] > 0.5).tolist(),
                 "poses": P[:, ids].reshape(2, -1).round(4).tolist(),
                 "tri": mesh[keep].ravel().tolist(),
