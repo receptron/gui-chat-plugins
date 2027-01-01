@@ -500,19 +500,6 @@ def bake():
     P[1, :, 0] += (0.065 * x + 0.45) * cheekline
     for _ in range(18):
         P[1] += 0.42 * cheekline[:, None] * (neighbor_mean(P[1]) - P[1])
-    # Relax the nostril wings and preserve the tip as the cheeks rise.
-    nose = ramp(z, 76, 85) * np.exp(-(((y + 34) / 8) ** 2) - ((x / 16) ** 2))
-    P[1, :, 0] += (1.9 - 0.22 * x) * nose
-    P[1, :, 1] += 1.55 * nose
-    P[1, :, 2] -= 0.85 * nose
-    ala = (
-        ramp(z, 71, 82)
-        * ramp(abs(x), 20, 12)
-        * np.exp(-(((y + 34) / 7) ** 2))
-        * groups[1]
-    )
-    for _ in range(10):
-        P[1] += 0.5 * ala[:, None] * (neighbor_mean(P[1]) - P[1])
     # Tuck the corners back and curve the smile around the dental arch.
     s = abs(x + 1.6)
     corner = np.exp(-(((s - 25) / 10) ** 2) - (((y + 54) / 12) ** 2)) * ramp(z, 45, 62)
@@ -551,6 +538,30 @@ def bake():
     )
     for _ in range(40):
         P[1] += 0.46 * blend[:, None] * (neighbor_mean(P[1]) - P[1])
+    # Keep the bridge and tip in the rest frame. Transfer only a small
+    # upward and outward motion to the alae as the cheeks rise.
+    x, y, z = P[0].T
+    wing = ramp(abs(x), 4, 13) * ramp(-y, 20, 35)
+    nose = ramp(abs(x), 26, 13) * ramp(z, 72, 83) * ramp(-y, -4, 0) * ramp(-y, 56, 42)
+    target = P[0].copy()
+    target[:, 0] += 0.42 * np.sign(x) * wing
+    target[:, 1] += ramp(-y, 15, 34) * (1.85 * wing)
+    # Ease the raised philtrum into the upper lip without folding it
+    # over the columella. Keep the corners higher than the lip centre.
+    mouth = ramp(z, 53, 80) * ramp(-y, 30, 44) * ramp(-P[1, :, 1], 102, 69)
+    P[1, :, 1] -= mouth * (6.7 + 1.65 * ramp(-P[1, :, 1], 64, 41))
+    P[1, :, 2] += mouth * 2.4 * ramp(-P[1, :, 1], 63, 46)
+    P[1, :, 1] -= groups[8] * 7.0
+    # Retain the lip roll under the stable nasal base.
+    roll = (
+        ramp(z, 76, 87)
+        * ramp(abs(x), 21, 6)
+        * ramp(-y, 41, 46)
+        * ramp(-P[1, :, 1], 56, 49)
+    )
+    P[1, :, 1] += roll * (-42 + 0.49 * (y + 42) - P[1, :, 1])
+    P[1, :, 2] += roll * 1.75 * np.exp(-(((y + 55) / 4.8) ** 2))
+    P[1] += nose[:, None] * (target - P[1])
     # Continue the GNM surface down to the shirt. Blend into an elliptical
     # section below the jaw so there is no second neck crossing the chin.
     x, y, z = V[0].T

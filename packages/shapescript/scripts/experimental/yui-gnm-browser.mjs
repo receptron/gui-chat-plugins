@@ -319,9 +319,9 @@ async function start() {
     const blush = front * bell((x - 39) / 14) * bell((y + 20) / 13);
 
     const recess =
-      bell((Math.abs(poses[1][k] - 5.0) - 6.1) / 3.5) *
-      bell((y + 27.7) / 2.23) *
-      bell((z - 85) / 6.8);
+      bell((Math.abs(poses[1][k] - 0.3) - 8.3) / 3.6) *
+      bell((y + 38.5) / 2.23) *
+      bell((z - 91) / 6.8);
     const inner =
       T.MathUtils.smoothstep(z, 49, 60) *
       (1 - T.MathUtils.smoothstep(z, 61, 70)) *
@@ -329,7 +329,7 @@ async function start() {
       bell(x / 17);
     const lip =
       T.MathUtils.smoothstep(z, 70, 78) *
-      bell((y + 70 + 0.019 * x * x) / 5.3) *
+      bell((y + 77 + 0.019 * x * x) / 5.3) *
       bell(x / 19);
     const light =
       front *
@@ -454,7 +454,7 @@ async function start() {
       updateNormals();
       g.computeBoundingSphere();
       lashes.forEach((update) => update(t));
-      arch.position.set(1.3 * t, -60.4 + 6.6 * t + 1.02 * t * t, 81 - 7.5 * t);
+      arch.position.set(1.3 * t, -60.4 + 0.7 * t + 0.24 * t * t, 81 - 7.5 * t);
       last = poseKey;
     }
     const a = T.MathUtils.degToRad(+$("yaw").value);
