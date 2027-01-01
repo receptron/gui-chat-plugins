@@ -10,7 +10,7 @@ import xatlas
 from PIL import Image
 from scipy.interpolate import PchipInterpolator
 from scipy.linalg import solve
-from scipy.ndimage import distance_transform_edt, map_coordinates
+from scipy.ndimage import distance_transform_edt, gaussian_filter, map_coordinates
 from scipy.optimize import least_squares
 from scipy.spatial.transform import Rotation
 
@@ -1893,11 +1893,11 @@ def bake():
     # Transfer the unobstructed brow in the same atlas, below the hairline.
     # Blend sampled colours, never coordinates. Interpolating UVs here
     # dragged a strip of the fringe through the moving upper eyelid.
-    def frontal(u, v):
+    def frontal(u, v, source=im):
         return np.stack(
             [
                 map_coordinates(ch, [v - 0.5, u - 0.5], order=1, mode="nearest")
-                for ch in im.transpose(2, 0, 1)
+                for ch in source.transpose(2, 0, 1)
             ],
             1,
         )
@@ -1907,6 +1907,16 @@ def bake():
     rgb = frontal(fx, fy)
     rgb += (frontal(293 - fx, fy - 2) - rgb) * mirror[:, None]
     sock, tongue, gums, teeth, eyes, bottom = sample(groups[[7, 8, 9, 10, 13, 12]].T).T
+    # Remove the fringe's cast shadow from the right orbit and cheek.
+    # Estimate only the broad colour deficit from the unobstructed side;
+    # keep the local freckles and lid edges, and leave the globe untouched.
+    diffuse = gaussian_filter(im, (3, 3, 0))
+    deficit = frontal(294 - fx, fy - 1.5, diffuse) - frontal(fx, fy, diffuse)
+    mask = ramp(fx, 146, 135) * ramp(fy, 110, 121) * ramp(fy, 195, 168)
+    mask *= (1 - mirror) * (1 - ramp(eyes, 0, 0.4))
+    mask *= 1 - ramp(fy, 141, 171) * ramp(fx, 107, 133)
+    mask *= 1 - 0.42 * ramp(fy, 147, 182)
+    rgb += np.clip(deficit, 0, [81, 66, 54]) * mask[:, None]
     alpha = ramp(z, 36, 68) * ramp(abs(x), 71, 51) * ramp(y, 69, 31)
     alpha *= 1 - ramp(y, 16, 40) * ramp(17 - x, 5, 38)
     # Do not bake the hair behind the jaw onto the side of the cheek.
@@ -2277,8 +2287,6 @@ def bake():
         pixels += (np.array([205, 117, 94]) - pixels) * roll[:, None] * 0.31
 
         # Recover fine pigment variation while preserving the underlying lighting.
-        from scipy.ndimage import gaussian_filter
-
         smooth = gaussian_filter(sheet, (3, 3, 0))
         sheet -= smooth
         pigment = detail_at(tx, ty)

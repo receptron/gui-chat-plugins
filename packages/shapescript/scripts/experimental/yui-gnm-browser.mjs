@@ -600,7 +600,7 @@ async function start() {
       T.MathUtils.smoothstep(rz, 50, 66) *
       bell((rx - 33) / 16) *
       bell((ry + 10) / 6) *
-      (poses[0][k] < 0 ? 0.36 : 0.16);
+      0.16;
     lidWeight[i] =
       T.MathUtils.smoothstep(ry, -32, -12) * T.MathUtils.smoothstep(rz, 30, 53);
     jawWeight[i] =
