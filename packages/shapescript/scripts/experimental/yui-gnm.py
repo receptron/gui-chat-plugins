@@ -1310,6 +1310,97 @@ def bake():
         P[1, :, 2] -= outer * 2.1
         P[1, :, 0] += outer * 0.75
 
+        # Rotate the closed lid margin into the cheek pad.
+        x, y, z = P[1].T.copy()
+        u = abs(x)
+        orbit = (
+            ramp(u, 5, 18)
+            * ramp(u, 55, 43)
+            * ramp(z, 40, 64)
+            * np.exp(-(((y + 1) / 11) ** 2))
+        )
+        P[1, :, 1] += orbit * np.where(
+            x < 0,
+            -1.54 * ramp(u, 17, 27) - 0.94 * np.exp(-(((u - 23) / 6) ** 2)),
+            1.25 * ramp(u, 25, 38),
+        )
+        P[1, :, 2] -= orbit * np.where(x < 0, 2.25 * ramp(u, 12, 29), 0)
+        P[1, :, 2] -= (
+            np.exp(-(((y + 14) / 9) ** 2)) * ramp(-x, 18, 36) * ramp(z, 29, 53) * 3.2
+        )
+        # Ease the inside of the smile into the cheeks.
+        P[1, :, 1] += (
+            groups[0] * np.exp(-(((y + 69) / 5) ** 2)) * ramp(z, 58, 75) * -0.58
+        )
+        P[1, :, 2] += (
+            ramp(z, 46, 65)
+            * np.exp(-(((y + 61) / 9) ** 2) - ((u - 21) / 9) ** 2)
+            * 1.02
+        )
+        for pose in P:
+            x, y, z = pose.T.copy()
+            lobe = (
+                ramp(abs(x), 46, 61)
+                * ramp(z, 34, 19)
+                * ramp(z, -23, 2)
+                * np.exp(-(((y + 45) / 11) ** 2))
+            )
+            pose[:, 2] += lobe * 4
+            pose[:, 1] += lobe * 2
+        x, y, z = P[1].T.copy()
+        # Shape the labial contour at the central incisors and lower rim.
+        P[1, :, 2] -= (
+            ramp(z, 50, 69) * ramp(-x, 5, 19) * np.exp(-(((y + 68) / 9) ** 2)) * 1.52
+        )
+        P[1, :, 1] += (
+            groups[0] * ramp(z, 66, 76) * np.exp(-(((y + 70) / 6) ** 2)) * -0.53
+        )
+        P[1, :, 1] += groups[8] * ramp(z, 40, 63) * ramp(z, 75, 55) * 1.74
+        P[1, :, 1] -= ramp(-y, 87, 96) * ramp(z, 62, 71) * 0.5
+        # Soften the alar transition and the blend into the angle of the jaw.
+        for pose in P:
+            x, y, z = pose.T.copy()
+            wing = (
+                ramp(z, 80, 90)
+                * ramp(z, 100, 96)
+                * np.exp(-(((abs(x) - 10) / 5) ** 2) - ((y + 33) / 9) ** 2)
+            )
+            angle = (
+                ramp(abs(x), 38, 53)
+                * ramp(z, -19, 6)
+                * ramp(z, 49, 22)
+                * ramp(-y, 33, 54)
+                * ramp(-y, 87, 57)
+                * (1 - auricle)
+            )
+            for _ in range(5):
+                pose += (0.34 * wing + 0.58 * angle)[:, None] * (
+                    neighbor_mean(pose) - pose
+                )
+        # Ease the upper lip and round the lower rim beneath the tongue.
+        x, y, z = P[1].T.copy()
+        upper = (
+            groups[0]
+            * ramp(z, 58, 76)
+            * np.exp(-(((y + 46) / 5) ** 2) - ((abs(x) - 13) / 9) ** 2)
+        )
+        P[1, :, 1] += upper * 0.94
+        P[1, :, 2] -= (
+            ramp(-x, 4, 15) * ramp(z, 47, 65) * np.exp(-(((y + 68) / 7) ** 2)) * 1.11
+        )
+        P[1, :, 1] += ramp(-y, 88, 98) * ramp(z, 47, 61) * 0.3
+        P[1, :, 2] += groups[8] * ramp(z, 40, 63) * 0.36
+        x, y, z = P[1].T.copy()
+        P[1, :, 2] -= (
+            ramp(-x, 4, 11) * ramp(z, 42, 64) * np.exp(-(((y + 66) / 8) ** 2)) * 1.55
+        )
+        P[1, :, 1] -= (
+            ramp(x, 11, 21) * ramp(z, 56, 69) * np.exp(-(((y + 61) / 6) ** 2)) * 0.69
+        )
+        P[1, :, 2] -= (
+            np.exp(-(((y + 14) / 8) ** 2)) * ramp(-x, 19, 38) * ramp(z, 29, 54) * 1.08
+        )
+
     fit_three_quarter_contours()
 
     px, py, pz = sample(P[0]).T
@@ -1369,7 +1460,7 @@ def bake():
     groove = np.exp(-(((px[inside] - 2) / 1.35) ** 2)) * ramp(pz[inside], 62, 48)
     pixels[inside] = (
         (1 - 0.15 * groove[:, None])
-        * np.array([191, 96, 83])
+        * np.array([194, 103, 92])
         * (0.28 + 0.72 * ramp(pz[inside], 37, 70)[:, None])
     )
     # Projected eye pigment must stay on the eyeball. The foreground
@@ -1504,14 +1595,14 @@ def bake():
     # mouth. Replace it with a gradient around the inner lower rim.
     lx, ly, lz = sample(P[1]).T
     r = abs(lx - 1.4)
-    drop = -ly - 72.4 + 0.020 * r * r + 0.033 * (lx - 1.4)
+    drop = -ly - 70.2 + 0.020 * r * r + 0.033 * (lx - 1.4)
     lip = (
         sample(groups[6, :, None])[:, 0]
         * ramp(r, 23, 12)
         * ramp(lz, 60, 75)
         * ramp(drop, 5, 1)
     )
-    vermilion = np.array([98, 39, 33]) + ramp(drop, -1.4, 2.9)[:, None] * [112, 81, 65]
+    vermilion = np.array([156, 66, 60]) + ramp(drop, -1.4, 2.9)[:, None] * [64, 58, 50]
     pixels += lip[:, None] * 0.74 * (vermilion - pixels)
     # Taper reflected light across the curved lower lip.
     glint = np.exp(-(((drop - 3.65) / 0.76) ** 2) - ((lx - 7) / 5.7) ** 2) * lip
@@ -1577,10 +1668,70 @@ def bake():
     shade = ramp(depth, 0, 0.37)
     wall = (
         np.array([116, 68, 52])
-        + (np.array([78, 38, 28]) - np.array([116, 68, 52]))
+        + (np.array([98, 49, 39]) - np.array([116, 68, 52]))
         * ramp(depth, 0.14, 0.65)[:, None]
     )
     pixels += (wall - pixels) * shade[:, None]
+
+    # Project local material detail from the three-quarter study into the
+    # shared rest atlas. Keep the fringe, contour and mouth cavity out.
+    study = args.references / "YuiIII-Right45-Side.png"
+    if study.exists():
+        sheet = np.asarray(Image.open(study).convert("RGB"), float)
+        tx = 367.5 + 2.626 * (abs(lx) - lz)
+        ty = 309.75 - 3.715 * ly
+
+        def detail_at(a, b):
+            return np.stack(
+                [
+                    map_coordinates(
+                        ch,
+                        [
+                            (b + 75) * len(ch) / 1168.728,
+                            (a + 265) * ch.shape[1] / 1168.728,
+                        ],
+                        order=1,
+                        mode="nearest",
+                    )
+                    for ch in sheet.transpose(2, 0, 1)
+                ],
+                1,
+            )
+
+        ear = detail_at(tx + 4, ty - 3)
+        region = (
+            ear_surface
+            * ramp(ty, 334, 364)
+            * ramp(tx + ty * 0.48, 655, 678)
+            * ramp(ty, 472, 449)
+            * ramp(tx, 466, 490)
+            * ramp(tx, 577, 559)
+        )
+        pixels += (ear - pixels) * region[:, None] * 0.65
+        brow = detail_at(tx, ty)
+        region = (
+            ramp(tx, 166, 184)
+            * ramp(tx, 339, 321)
+            * ramp(ty, 200, 215)
+            * ramp(ty, 193 + (tx - 230) * 0.43, 203 + (tx - 230) * 0.43)
+            * ramp(ty, 274, 260)
+            * ramp(lz, 55, 67)
+        )
+        pixels += (brow - pixels) * region[:, None] * 0.76
+        cheek = (
+            ramp(lz, 51, 66)
+            * ramp(tx, 180, 215)
+            * ramp(tx, 398, 350)
+            * ramp(ty, 325, 350)
+            * ramp(ty, 441, 399)
+        )
+        pixels += (brow - pixels) * cheek[:, None] * 0.62
+        # Use the rim vertices rather than a luminance threshold to
+        # distinguish reflected light on the tongue from lower lip skin.
+        roll = (
+            sample(groups[5, :, None])[:, 0] * ramp(lz, 65, 78) * ramp(abs(lx), 25, 12)
+        )
+        pixels += (np.array([205, 117, 94]) - pixels) * roll[:, None] * 0.31
 
     atlas = np.zeros((size, size, 3), np.uint8)
     atlas[Y, X] = np.clip(pixels, 0, 255)
