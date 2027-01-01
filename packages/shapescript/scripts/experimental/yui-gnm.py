@@ -1107,6 +1107,211 @@ def bake():
 
     round_inner_lip()
 
+    def fit_three_quarter_contours():
+        for pose in P:
+            x, y, z = pose.T.copy()
+            r = abs(x)
+            temple = ramp(r, 23, 46) * ramp(z, 6, 54) * ramp(-y, -4, 16) * ramp(
+                -y, 50, 19
+            ) + 0.58 * ramp(r, 23, 46) * ramp(z, 6, 54) * ramp(-y, 1, 29) * ramp(
+                -y, 95, 47
+            )
+            pose[:, 2] -= temple * 4.8
+            pose[:, 0] -= 0.021 * x * temple
+            base = (
+                ramp(r, 31, 55)
+                * ramp(z, -72, -20)
+                * ramp(z, 64, 6)
+                * ramp(y, -89, -47)
+                * ramp(y, 51, 0)
+            )
+            ear = base
+            pose[:, 2] += ear * 13
+            pose[:, 0] -= np.sign(x) * ear * 2.5
+            line = -y - (48 + 0.78 * z)
+            inset = (
+                np.exp(-(((line - 10) / 13) ** 2)) * ramp(z, -18, 18) * ramp(z, 72, 46)
+            )
+            pose[:, 0] -= x * inset * 0.16
+            pose[:, 2] -= inset * 3.2
+        x, y, z = P[1].T.copy()
+        r = abs(x - 1.4)
+        central = ramp(z, 31, 72) * ramp(r, 47, 23) * ramp(-y, 0, 30)
+        P[1, :, 1] += central * (
+            4.55 - 3.55 * ramp(-y, 54, 72) - 7.5 * ramp(-y, 74, 94)
+        )
+        P[1, :, 2] += central * (3.1 - 3.4 * ramp(-y, 54, 73) + 1.35 * ramp(-y, 77, 94))
+        # Keep the lip corners high and increase the depth of the lower arch.
+        P[1, :, 1] += (
+            groups[0]
+            * np.exp(-(((r - 26) / 8) ** 2) - ((y + 52) / 10) ** 2)
+            * ramp(z, 40, 60)
+            * 1.02
+        )
+        P[1, :, 1] += groups[8] * ramp(z, 38, 62) * 2.15
+        P[1, :, 2] += groups[8] * ramp(z, 38, 62) * 2.45
+        P[1, :, 0] += groups[8] * ramp(z, 38, 62) * (x - 1) * 0.21
+        # Raise the tongue's back, recessing the tip at the lip.
+        P[1, :, 1] += groups[8] * ramp(z, 32, 59) * ramp(z, 75, 51) * 2.3
+        P[1, :, 2] += groups[8] * ramp(z, 35, 60) * ramp(z, 74, 56) * 3.8
+        # Malar and nasal contour
+        P[1, :, 2] += (
+            ramp(z, 80, 92) * np.exp(-(((y + 37) / 6) ** 2) - ((r - 9) / 7) ** 2) * 1.6
+        )
+        P[1, :, 1] += (
+            ramp(z, 80, 92) * np.exp(-(((y + 37) / 6) ** 2) - ((r - 9) / 7) ** 2) * 1.27
+        )
+        P[1, :, 0] -= (
+            x * 0.04 * groups[0] * ramp(z, 34, 68) * ramp(-y, 44, 70) * ramp(r, 21, 39)
+        )
+        P[1, :, 1] -= (
+            groups[0]
+            * ramp(z, 65, 78)
+            * np.exp(-(((y + 51) / 5) ** 2))
+            * ramp(r, 26, 9)
+            * 0.85
+        )
+        P[1, :, 0] -= x * 0.12 * ramp(-y, 72, 90) * ramp(z, 43, 66)
+        P[1, :, 1] -= (
+            groups[0]
+            * ramp(z, 50, 75)
+            * ramp(r, 29, 10)
+            * np.exp(-(((y + 56) / 7) ** 2))
+            * 1.75
+        )
+        P[1, :, 2] -= (
+            groups[0]
+            * ramp(z, 56, 77)
+            * ramp(r, 26, 13)
+            * np.exp(-(((y + 61) / 9) ** 2))
+            * 1.65
+        )
+        # Rebalance the zygomatic arch and the ear root.
+        for pose in P:
+            x, y, z = pose.T.copy()
+            ear = (
+                ramp(abs(x), 31, 54)
+                * ramp(z, -42, -9)
+                * ramp(z, 44, 15)
+                * ramp(y, -77, -41)
+                * ramp(y, 37, 0)
+            )
+            pose[:, 2] += ear * 4.2
+            pose[:, 1] -= ear * 3.05
+        x, y, z = P[1].T.copy()
+        r = abs(x)
+        malar = ramp(r, 18, 39) * ramp(z, 29, 54) * ramp(-y, 0, 14) * ramp(-y, 79, 42)
+        P[1, :, 2] -= malar * 1.2
+        P[1, :, 0] -= malar * x * 0.033
+        P[1, :, 1] -= ramp(-y, 73, 94) * ramp(z, 47, 65) * 1.3
+        P[1, :, 1] += groups[8] * ramp(z, 34, 55) * ramp(z, 75, 55) * 3.4
+        P[1, :, 1] += groups[0] * ramp(z, 62, 77) * np.exp(-(((y + 70) / 7) ** 2)) * 0.7
+        x, y, z = P[1].T.copy()
+        u = abs(x - 1.4)
+        P[1, :, 1] += (
+            groups[0]
+            * ramp(z, 55, 74)
+            * ramp(u, 29, 14)
+            * np.exp(-(((y + 50) / 6) ** 2))
+            * 3.18
+        )
+        P[1, :, 2] -= (
+            groups[0]
+            * ramp(z, 49, 70)
+            * ramp(u, 7, 24)
+            * np.exp(-(((y + 69) / 10) ** 2))
+            * 2.25
+        )
+        # Carry the lid seam, crease and lashes together on closure.
+        x, y, z = P[1].T.copy()
+        P[1, :, 1] -= (
+            ramp(-x, 4, 21)
+            * ramp(-x, 54, 43)
+            * ramp(z, 47, 64)
+            * np.exp(-(((y - 1) / 12) ** 2))
+            * 2.08
+        )
+        # Roll the lip corners into the rising cheek pads.
+        x, y, z = P[1].T.copy()
+        u = abs(x - 1.4)
+        corner = (
+            groups[0]
+            * ramp(z, 42, 62)
+            * np.exp(-(((u - 25) / 9) ** 2) - ((y + 52) / 11) ** 2)
+        )
+        P[1, :, 1] += corner * 0.96
+        P[1, :, 2] -= corner * 1.35
+        P[1, :, 0] += corner * (x - 1.4) * 0.025
+        pad = ramp(z, 40, 65) * np.exp(-(((u - 33) / 14) ** 2) - ((y + 20) / 13) ** 2)
+        P[1, :, 1] += pad * 2.35
+        P[1, :, 2] += pad * 1.85
+        P[1, :, 1] += groups[0] * ramp(z, 58, 73) * np.exp(-(((y + 69) / 7) ** 2)) * 1.3
+        # Open the helix out from the scalp, preserving the stud on the lobe.
+        for pose in P:
+            x, y, z = pose.T.copy()
+            rim = (
+                ramp(abs(x), 51, 67)
+                * ramp(y, -49, -25)
+                * ramp(z, 36, 18)
+                * ramp(z, -28, -8)
+            )
+            pose[:, 0] += np.sign(x) * rim * 2
+            pose[:, 2] += rim * (z - 9) * 0.39
+            pose[:, 1] += rim * (y + 25) * 0.13
+        # Narrow the transition out of the orbit and retain fullness below it.
+        x, y, z = P[1].T.copy()
+        upper = ramp(abs(x), 22, 39) * ramp(z, 26, 51) * np.exp(-(((y + 12) / 11) ** 2))
+        P[1, :, 2] -= upper * 3.8
+        P[1, :, 0] -= upper * 0.039 * x
+        P[1, :, 2] += (
+            ramp(z, 40, 64)
+            * ramp(abs(x), 22, 36)
+            * np.exp(-(((y + 34) / 9) ** 2))
+            * 1.18
+        )
+        # Refine the lip roll and tuck the submental plane.
+        P[1, :, 2] -= ramp(z, 49, 73) * np.exp(-(((y + 76) / 11) ** 2)) * 1.56
+        P[1, :, 1] += ramp(-y, 82, 96) * ramp(z, 34, 60) * ramp(z, 71, 62) * 1.9
+        # Restore a continuous descending arc from the commissures.
+        x, y, z = P[1].T.copy()
+        span = abs(x - 1.4)
+        arc = (
+            groups[0]
+            * ramp(z, 42, 61)
+            * np.exp(-(((y + 63) / 8) ** 2) - ((span - 21) / 8) ** 2)
+        )
+        P[1, :, 1] += arc * 2.3
+        P[1, :, 0] -= arc * (x - 1.4) * 0.043
+        P[1, :, 2] += arc * 1.18
+        P[1, :, 1] -= (
+            groups[0]
+            * ramp(z, 55, 72)
+            * np.exp(-(((y + 45) / 5) ** 2) - ((span - 18) / 8) ** 2)
+            * 1.0
+        )
+        P[1, :, 1] -= ramp(-y, 87, 96) * ramp(z, 55, 70) * 0.82
+        P[1, :, 1] += groups[8] * ramp(z, 52, 70) * 0.82
+        P[1, :, 2] -= (
+            ramp(z, 50, 73)
+            * ramp(-y, 38, 58)
+            * ramp(-y, 81, 65)
+            * ramp(-x, 5, 16)
+            * 1.35
+        )
+        # Ease the outer lid into the far cheek while retaining the inner canthus.
+        x, y, z = P[1].T.copy()
+        outer = (
+            ramp(-x, 20, 39)
+            * ramp(-x, 57, 46)
+            * ramp(z, 37, 62)
+            * np.exp(-(((y + 1) / 14) ** 2))
+        )
+        P[1, :, 1] -= outer * 1.12
+        P[1, :, 2] -= outer * 2.1
+        P[1, :, 0] += outer * 0.75
+
+    fit_three_quarter_contours()
+
     px, py, pz = sample(P[0]).T
     u, v = 149 - pz, 119 - py
     jaw = edge(np.clip(u, 75, 155))
@@ -1191,8 +1396,8 @@ def bake():
     for _ in range(10):
         smooth += 0.55 * (neighbor_mean(smooth) - smooth)
     fold = sample((abs(P[0, :, 0]) - abs(smooth[:, 0]))[:, None])[:, 0]
-    tone = np.array([221, 149, 115]) + np.clip(fold, -2.5, 1.5)[:, None] * [14, 18, 14]
-    bowl = np.exp(-(((pz + 7) / 6) ** 2) - ((py + 24) / 8) ** 2)
+    tone = np.array([221, 149, 115]) + np.clip(fold, -2.5, 1.5)[:, None] * [23, 29, 21]
+    bowl = np.exp(-(((pz - 10) / 6) ** 2) - ((py + 24) / 8) ** 2)
     tone -= bowl[:, None] * [38, 41, 35]
     tone -= ramp(py, -48, -25)[:, None] * [12, 11, 8]
     pixels += (tone - pixels) * ear_surface[:, None]
@@ -1270,18 +1475,20 @@ def bake():
     )
     rng = np.random.default_rng(348)
     selected = malar > 0.01
-    mx, my = px[selected], py[selected]
+    sx, sy, sz = sample(P[1]).T
+    mx = (0.5 * (px + sx) - 0.24 * np.sign(px) * (sz - 66))[selected]
+    my = (0.5 * (py + sy))[selected]
     speckles = np.zeros_like(mx)
     for side in (-1, 1):
         for cx, cy, radius in zip(
-            rng.normal(36, 11, 78), rng.normal(-22, 7, 78), rng.uniform(0.2, 0.72, 78)
+            rng.normal(36, 11, 78), rng.normal(-22, 7, 78), rng.uniform(0.31, 0.87, 78)
         ):
             hit = (abs(mx - side * cx) < 2) & (abs(my - cy) < 2)
             speckles[hit] += np.exp(
                 -((mx[hit] - side * cx) ** 2 + (my[hit] - cy) ** 2) / radius**2
             )
     pixels[selected] += malar[selected, None] * (
-        [1, -2, -1] - speckles[:, None] * [13, 17, 13]
+        [1, -2, -1] - speckles[:, None] * [21, 26, 21]
     )
     # Small, object-attached variations below the blush and over the
     # chin. Protect the lash margin and mouth from added pigmentation.
@@ -1309,6 +1516,18 @@ def bake():
     # Taper reflected light across the curved lower lip.
     glint = np.exp(-(((drop - 3.65) / 0.76) ** 2) - ((lx - 7) / 5.7) ** 2) * lip
     pixels += glint[:, None] * [19, 20, 19]
+    # Continue the brow beyond the soft end of the frontal crop with
+    # a tapered arc. Its coordinates live in the atlas for both poses.
+    arch = abs(lx)
+    offset = ly - (23.6 - 0.024 * (arch - 29) ** 2)
+    width = 2.05 - 1.56 * ramp(arch, 31, 50)
+    brow_tail = (
+        ramp(arch, 32, 42)
+        * ramp(arch, 50, 47)
+        * ramp(lz, 47, 60)
+        * np.exp(-((offset / width) ** 2))
+    )
+    pixels += (np.array([67, 36, 26]) - pixels) * brow_tail[:, None] * 0.86
     # Remove the flat, projected nostril shadow below the physical opening.
     wing = ramp(pz, 82, 88) * np.exp(
         -(((abs(px) - 8.5) / 5.1) ** 4) - ((py + 39) / 4.8) ** 4
@@ -1344,9 +1563,18 @@ def bake():
     for pose in P:
         for _ in range(3):
             pose[inside] += 0.57 * (neighbor_mean(pose) - pose)[inside]
+    # Compress the rim vertically, maintaining an open nasal passage.
+    for pose, center in zip(P, (-38.5, -32.5)):
+        x, y, z = pose.T.copy()
+        ala = (
+            ramp(z, 80, 87)
+            * ramp(z, 99, 94)
+            * np.exp(-(((abs(x) - 7) / 6) ** 4) - ((y - center) / 5.5) ** 2)
+        )
+        pose[:, 1] -= 0.57 * ala * (y - center)
     # Bake recessed warm walls and occlusion into the shared atlas.
     depth = sample(passage[:, None])[:, 0]
-    shade = ramp(depth, 0, 0.23)
+    shade = ramp(depth, 0, 0.37)
     wall = (
         np.array([116, 68, 52])
         + (np.array([78, 38, 28]) - np.array([116, 68, 52]))

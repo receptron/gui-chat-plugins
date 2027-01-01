@@ -65,12 +65,12 @@ function upperArch() {
       );
       for (let k = 0; k < position.count; k++) {
         const shade =
-          1 - 0.68 * T.MathUtils.smoothstep(position.getY(k), -3.75, 2.6);
+          1 - 0.56 * T.MathUtils.smoothstep(position.getY(k), -3.75, 2.6);
         enamel.setXYZ(k, shade, shade, shade);
       }
       geo.setAttribute("color", enamel);
       geo.computeVertexNormals();
-      const tone = [0xfff2e2, 0xffecd8, 0xd9b89e, 0x906550, 0x55382d, 0x41231f][
+      const tone = [0xfff2e2, 0xffecd8, 0xe8cbb2, 0xc7a48d, 0x886049, 0x41231f][
         i
       ];
       const material = new T.MeshStandardMaterial({
@@ -81,7 +81,7 @@ function upperArch() {
       const tooth = new T.Mesh(geo, material);
       tooth.position.set(
         side * radius * Math.sin(a),
-        5 + [0, 0.46, 1.12, 1.96, 3.2, 3.5][i],
+        5 + [0, 0.62, 1.53, 2.12, 3.2, 3.5][i],
         radius * (Math.cos(a) - 1) - 2.15,
       );
       tooth.rotation.y = side * a;
@@ -127,7 +127,7 @@ function lashLine(head, side) {
   const mesh = new T.Mesh(
     geometry,
     new T.MeshStandardMaterial({
-      color: 0x301915,
+      color: 0x230e09,
       roughness: 0.84,
       side: T.DoubleSide,
     }),
@@ -138,11 +138,13 @@ function lashLine(head, side) {
       const u = i / n,
         x = 18 + 26 * u + t * (3.2 * u - 1.4),
         curve = 4 * u * (1 - u);
+      const outer = side < 0 ? t * T.MathUtils.smoothstep(x, 20, 39) : 0;
       const y = T.MathUtils.lerp(
         0.4 + 6.7 * curve,
         2.8 -
-          0.029 * (x - 30) ** 2 +
-          side * 0.66 +
+          0.025 * (x - 30) ** 2 +
+          side * 1.36 -
+          1.47 +
           1.26 * Math.exp(-(((x - 30) / 9.5) ** 2)),
         t,
       );
@@ -151,31 +153,31 @@ function lashLine(head, side) {
         0.047 * (x - 27) ** 2 +
         1.45 * t +
         1.9 * t * (1 - T.MathUtils.smoothstep(u, 0, 0.23)) +
-        3.3 * t * T.MathUtils.smoothstep(u, 0.65, 0.94);
+        2.4 * t * T.MathUtils.smoothstep(u, 0.65, 0.94);
       const width =
-        (0.16 + 1.65 * t) *
+        (0.16 + 1.39 * t) *
         Math.sin(Math.PI * u) ** (0.55 + 0.14 * t) *
-        (0.77 + 0.68 * u);
+        (0.99 + 0.48 * u);
       for (let j = 0; j < k; j++) {
         const a = (j * Math.PI * 2) / k;
         pos.setXYZ(
           i * k + j,
-          side * x - 0.95 * t,
-          y + width * Math.cos(a),
-          z + width * Math.sin(a),
+          side * x - 0.95 * t + 0.75 * outer,
+          y + width * Math.cos(a) - 1.12 * outer,
+          z + width * Math.sin(a) - 2.1 * outer,
         );
       }
     }
     for (let h = 0; h < hairs; h++) {
       const u = h / (hairs - 1);
-      const anchor = Math.round(n * (0.28 + 0.64 * u)) * k;
+      const anchor = Math.round(n * (0.19 + 0.72 * u)) * k;
       const x = pos.getX(anchor),
         y = pos.getY(anchor + k / 2) * 0.42 + pos.getY(anchor) * 0.58,
         z = pos.getZ(anchor);
-      const length = (0.7 + 0.32 * t) * (0.8 + 0.2 * Math.cos(2.4 * h));
+      const length = (0.7 + 0.39 * t) * (0.8 + 0.2 * Math.cos(2.4 * h));
       for (let r = 0; r < rings; r++) {
         const v = r / (rings - 1),
-          radius = (0.27 + 0.21 * u) * (1 - v ** 1.4);
+          radius = (0.24 + 0.18 * u) * (1 - v ** 1.4);
         for (let j = 0; j < k; j++) {
           const a = (j * Math.PI * 2) / k;
           pos.setXYZ(
@@ -256,7 +258,12 @@ function lidCrease(head, side, poses, tri, pos) {
         x = 17 + 26 * u,
         arc = Math.sin(Math.PI * u);
       const y =
-        3.0 + side * 0.66 - 0.022 * (x - 30) ** 2 + 4.13 * arc + 4.5 * (1 - t);
+        3.0 +
+        side * 1.36 -
+        1.47 -
+        0.022 * (x - 30) ** 2 +
+        4.13 * arc +
+        4.5 * (1 - t);
       for (let j = 0; j < 2; j++) {
         const h = y + (j - 0.5) * 0.55 * arc * f;
         const px = side * x - 0.95 * t;
@@ -481,7 +488,7 @@ async function start() {
   const bead = new T.SphereGeometry(2.55, 24, 16);
   for (const side of [-1, 1]) {
     const stud = new T.Mesh(bead, gold);
-    stud.position.set(side * 66.4 + 0.55, -44.6, -4.4);
+    stud.position.set(side * 63.9 + 0.55, -47.65, 12.8);
     head.add(stud);
   }
   const bendHair = addHair(hair, true);
@@ -489,7 +496,7 @@ async function start() {
   const clasp = hair.children.find(
     (mesh) => mesh.geometry?.type === "CapsuleGeometry",
   );
-  if (clasp) clasp.position.set(-8, -3, 7);
+  if (clasp) clasp.position.set(0, -8.4, 9.5);
   head.add(hair);
   addBody(body, { continuousNeck: true });
   const g = new T.BufferGeometry(),
@@ -580,7 +587,7 @@ async function start() {
       T.MathUtils.smoothstep(z, 47, 58) *
       (1 - T.MathUtils.smoothstep(z, 65, 71));
     const chinShade =
-      0.3 *
+      0.19 *
       T.MathUtils.smoothstep(-y, 76, 96) *
       (1 - T.MathUtils.smoothstep(-y, 100, 122)) *
       T.MathUtils.smoothstep(z, 0, 25) *
@@ -591,9 +598,14 @@ async function start() {
       bell((y + 0.55 + 0.022 * (x - 30) ** 2) / 3.9);
     const smileCrease =
       front * bell((x - 21 + 0.88 * (y + 46)) / 4.3) * bell((y + 46) / 9);
+    const throat =
+      bell((y + 57 + 0.78 * z) / 13) *
+      T.MathUtils.smoothstep(z, -8, 12) *
+      (1 - T.MathUtils.smoothstep(z, 46, 70));
     const light =
-      -0.29 * lidShadow -
-      0.21 * smileCrease -
+      -0.25 * throat -
+      0.29 * lidShadow -
+      0.32 * smileCrease -
       chinShade -
       0.48 * cornerShade +
       front *
@@ -607,31 +619,31 @@ async function start() {
       0.08 * lip +
       0.25 * recess +
       0.03 * upper -
-      0.41 * fold;
+      0.24 * fold;
     tint[k + 1] =
       -0.54 * inner +
       light -
-      0.4 * lip +
+      0.17 * lip +
       0.26 * recess -
-      0.15 * upper -
+      0.035 * upper -
       0.045 * blush -
-      0.64 * fold;
+      0.44 * fold;
     tint[k + 2] =
       -0.54 * inner +
       light -
-      0.35 * lip +
+      0.12 * lip +
       0.24 * recess -
-      0.14 * upper -
+      0.025 * upper -
       0.03 * blush -
-      0.67 * fold;
+      0.46 * fold;
   }
   // Keep the lit center of the tongue and shade the edges under the arch.
   for (const i of tongueIds) {
     const k = 3 * i;
     const occlusion =
-      0.54 *
+      0.79 *
       (1 -
-        bell((poses[1][k] - 2) / 11) *
+        bell((poses[1][k] - 2) / 10) *
           T.MathUtils.smoothstep(poses[1][k + 2], 48, 67) *
           T.MathUtils.smoothstep(-poses[1][k + 1], 59, 66));
     for (let j = k; j < k + 3; j++)
@@ -772,8 +784,8 @@ async function start() {
       lashes.forEach((update) => update(eyes));
       arch.position.set(
         1.3 * t,
-        -60.4 + 0.7 * t + 3.29 * t * t - 4.07 * jaw,
-        81 - 1.1 * t,
+        -60.4 + 0.7 * t + 3.29 * t * t + 2.35 * jaw,
+        81 + 1.0 * t,
       );
       last = poseKey;
     }
@@ -996,6 +1008,11 @@ async function start() {
   if (location.hash === "#skull") {
     $("clay").click();
     $("side").click();
+  }
+  if (location.hash === "#right45") {
+    $("yaw").value = 45;
+    $("amount").value = 100;
+    draw();
   }
   if (location.hash === "#laugh") {
     portrait = true;
