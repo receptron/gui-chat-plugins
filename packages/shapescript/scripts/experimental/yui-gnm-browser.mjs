@@ -170,14 +170,14 @@ async function start() {
   head.add(arch);
   // Round studs stay on the lobes as the view crosses the profile.
   const gold = new T.MeshStandardMaterial({
-    color: 0xfabc58,
+    color: 0xe9ae65,
     roughness: 0.24,
     metalness: 0.36,
   });
-  const bead = new T.SphereGeometry(2.65, 24, 16);
+  const bead = new T.SphereGeometry(2.3, 24, 16);
   for (const side of [-1, 1]) {
     const stud = new T.Mesh(bead, gold);
-    stud.position.set(side * 64.6 + 0.55, -40, -8.2);
+    stud.position.set(side * 62.2 + 0.55, -44.6, -7.1);
     head.add(stud);
   }
   addHair(hair);

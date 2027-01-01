@@ -369,6 +369,13 @@ def bake():
     P[:, :, 0] -= (
         np.sign(ex) * auricle * ramp(ey, -43, -17) * ramp(abs(ex), 56, 74) * 5.2
     )
+    # Ease the helix into the temple and seat the lobe lower.
+    P[:, :, 1] -= auricle * (1.1 + 3.3 * ramp(-ey, 24, 43))
+    P[:, :, 0] += np.sign(ex) * auricle * (2.7 * ramp(ey, -38, -12) - 1.6)
+    # Round the outer edge, preserving the folds inside the pinna.
+    outer = auricle * ramp(abs(ex), 64, 72) * ramp(ey, -36, -17)
+    for _ in range(4):
+        P += (neighbor_mean(P[0]) - P[0]) * outer[:, None] * 0.45
     # Round the turn below the lower lip into the chin.
     P[:, :, 2] -= (
         1.35 * np.exp(-(((sy + 94) / 5) ** 2) - (sx / 17) ** 2) * ramp(sz, 60, 79)
@@ -522,10 +529,15 @@ def bake():
     orbit = sample((groups[32] + groups[33])[:, None])[:, 0]
     lid = orbit * ramp(abs(px), 13, 18) * ramp(abs(px), 47, 42) * ramp(pz, 59, 68)
     margin = -5.2 + 0.018 * (abs(px) - 28) ** 2
-    lower_lid = lid * ramp(py, margin - 5, margin - 1.2) * ramp(py, 4, 0)
+    lower_lid = lid * ramp(py, margin - 2.3, margin + 0.35) * ramp(py, 3, 0)
     rim = ramp(py, margin - 1.7, margin + 0.65)
-    pigment = np.array([210, 143, 111]) - rim[:, None] * [54, 55, 38]
+    pigment = np.array([196, 139, 115]) - rim[:, None] * [60, 47, 39]
     pixels += (pigment - pixels) * lower_lid[:, None]
+    # Neutralize only the bright, low-chroma sclera spill below the
+    # tear line, leaving the cheek and lower lash shadows intact.
+    spill = lid * ramp(py, margin - 5, margin - 2) * ramp(py, 1, -2)
+    spill *= ramp(rgb[:, 0] - rgb[:, 1], 66, 34) * ramp(rgb[:, 1], 105, 146)
+    pixels += (np.array([181, 118, 95]) - pixels) * spill[:, None]
     # Soften the two dots left by the painted inner corner below the fold.
     corner = np.exp(-(((abs(px) - 16.1) / 2.1) ** 2) - ((py + 5.4) / 2.4) ** 2) * lid
     pixels += (np.array([208, 138, 105]) - pixels) * corner[:, None]
@@ -539,6 +551,7 @@ def bake():
     tone = np.array([221, 149, 115]) + np.clip(fold, -2.5, 1.5)[:, None] * [14, 18, 14]
     bowl = np.exp(-(((pz + 7) / 6) ** 2) - ((py + 24) / 8) ** 2)
     tone -= bowl[:, None] * [38, 41, 35]
+    tone -= ramp(py, -48, -25)[:, None] * [12, 11, 8]
     pixels += (tone - pixels) * ear_surface[:, None]
     # Feather the transition below the jaw into the neck.
     under = (
@@ -578,10 +591,22 @@ def bake():
     )
     pad = 16
     atlas = np.pad(atlas, ((0, 0), (0, pad), (0, 0)), mode="edge")
-    atlas[:, size + 4 :] = [163, 88, 68]
+    atlas[:, size + 4 :] = [86, 42, 34]
     keys[:, 1] *= size / (size + pad)
     keys[tear, 1:] = [(size + 10) / (size + pad), 0.5]
     Image.fromarray(atlas).save("skin.png")
+    # Open the lower lid in the relaxed pose without moving the iris
+    # or transferring its painted edge to the moving skin.
+    x, y, z = P[0].T.copy()
+    orbit = (groups[32] + groups[33]) * ramp(z, 59, 71)
+    aperture = (
+        orbit
+        * np.exp(-(((abs(x) - 30) / 11.8) ** 2))
+        * ramp(y, 2, -3)
+        * ramp(y, -16, -6)
+    )
+    P[0, :, 1] -= 1.28 * aperture
+    P[0, :, 2] -= 0.6 * aperture
     keep = V[0, tri, 1].min(1) > -211
     keep &= ~np.any(groups[11, tri] > 0.5, axis=1)
     if not np.isfinite(P).all() or len(P) != 2:
