@@ -176,6 +176,8 @@ def bake():
         ).T
         alpha = ramp(z, 36, 68) * ramp(abs(x), 71, 51) * ramp(y, 69, 31)
         alpha *= 1 - ramp(y, 16, 40) * ramp(17 - x, 5, 38)
+        # Do not bake the hair behind the jaw onto the side of the cheek.
+        alpha *= 1 - ramp(-y, 39, 70) * ramp(abs(x), 39, 56)
         base = np.tile([220.0, 159, 122], (len(X), 1))
         base[teeth > 0.4] = [239, 221, 205]
         base[gums > 0.4] = [156, 75, 62]
@@ -223,6 +225,19 @@ def bake():
             ]
         )
 
+    # Shape the sagittal profile in rest coordinates so that expression
+    # changes do not move landmarks through the correction field.
+    rx, ry, rz = V[0].T
+
+    def relief(y0, width, height):
+        return np.exp(-(((ry - y0) / height) ** 2) - (rx / width) ** 2)
+
+    bridge = 2.8 * relief(-17, 13, 21) - 1.4 * relief(1, 14, 10)
+    brow = 3.0 * relief(19, 37, 21) + 2.6 * relief(-29, 46, 18)
+    muzzle = -1.5 * relief(-67, 35, 17)
+    chin = 1.1 * relief(-102, 26, 14)
+    turn = -5.0 * ramp(abs(rx), 28, 63) * np.exp(-(((ry - 1) / 47) ** 2))
+    profile = (bridge + brow + muzzle + chin + turn) * ramp(rz, 33, 77)
     P = V.copy()
     for j, p in enumerate(P):
         x, y, z = V[j].T
@@ -232,7 +247,7 @@ def bake():
         ) * ramp(z, 25, 75)
         p[:, 1] = y * 0.89 + 2 + j * 9 * ramp(-y, 62, 100) * ramp(z, 35, 70)
         nose = np.exp(-(((y + 30) / 22) ** 2) - (x / 18) ** 2)
-        p[:, 2] = z * 0.85 - 10 * nose * ramp(z, 82, 108) + 3
+        p[:, 2] = z * 0.85 - 6.4 * nose * ramp(z, 82, 108) + 3 + profile
         p[:, 2] -= groups[11] * j * 6 + groups[12] * j * 4
         p[:, 0] += j * groups[11] * x * 0.13
         p[:, 1] += groups[11] * j * 0.26 * (y + 74)
@@ -245,6 +260,8 @@ def bake():
         p[:, 2] -= j * 3 * ramp(-y, 90, 112) * ramp(z, 46, 75)
         p[:, 0] -= x * 0.06 * j * np.exp(-(((y + 71) / 19) ** 2)) * ramp(z, 45, 76)
         p[:, 1] += ramp(abs(x), 60, 85) * ramp(z, 55, 10) * 8
+        # Raise the underside behind the chin, away from the visible face.
+        p[:, 1] += 5.5 * ramp(-ry, 88, 111) * ramp(rz, 87, 47) * ramp(rz, 15, 45)
         # Close the lower ring inside the torso even in the tipped pose.
         collar = ramp(-V[0, :, 1], 89, 119) * ramp(V[0, :, 2], 68, 42)
         p[:, [0, 2]] *= 1 - 0.43 * collar[:, None]
