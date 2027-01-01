@@ -344,6 +344,43 @@ def bake():
     for _ in range(4):
         rest += 0.52 * corner[:, None] * (neighbor_mean(rest) - rest)
     P += rest - P[0]
+    # The globe is occluded by the eyelids at full smile. The two edges
+    # converge to a common arc, preserving their individual thickness.
+    x, y, z = P[1].T.copy()
+    arc = 2.95 - 0.032 * (abs(x) - 30) ** 2
+    weight = ramp(abs(x), 10, 19) * ramp(abs(x), 50, 40) * ramp(z, 54, 69)
+    lid = 0.93 * ramp(abs(y - arc), 15, 3) * weight * groups[0]
+    P[1, :, 1] += (arc - y) * lid
+    P[1, :, 2] -= groups[13] * 5
+    # Relax closed-lid creases without relaxing the open eye.
+    smooth = weight * ramp(abs(y - arc), 16, 7) * groups[1]
+    for _ in range(5):
+        P[1] += 0.46 * smooth[:, None] * (neighbor_mean(P[1]) - P[1])
+    # Continue the GNM surface down to the shirt. Blend into an elliptical
+    # section below the jaw so there is no second neck crossing the chin.
+    x, y, z = V[0].T
+    h = -y
+    neck = ramp(h, 81, 122) * ramp(z, 76, 39) * groups[0]
+    angle = np.arctan2(x, z + 1)
+    level = h * 0.89 - 2
+    stations = [75, 94, 101, 123, 147, 170, 189]
+
+    def section(values):
+        return PchipInterpolator(stations, values)(np.clip(level, 75, 189))
+
+    target = np.column_stack(
+        [
+            2 + section([32, 34, 35, 37, 47, 64, 81]) * np.sin(angle),
+            -level,
+            section([0, 2, -3, -9, -14, -17, -19])
+            - 14 * ramp(level, 85, 149)
+            + section([38, 40, 38, 38, 42, 45, 47]) * np.cos(angle),
+        ]
+    )
+    P += (target - P[0]) * neck[:, None]
+    relax = ramp(h, 94, 122) * ramp(h, 174, 160) * ramp(z, 75, 43) * groups[0]
+    for _ in range(5):
+        P += (neighbor_mean(P[0]) - P[0]) * relax[:, None] * 0.55
     # Side reference in the same portrait-space registration as the jaw.
     # Blend the ear and preauricular region into the UVs of the rest pose.
     px, py, pz = sample(P[0]).T
@@ -364,74 +401,89 @@ def bake():
         * ramp(v, 87, 130)
         * ramp(v, jaw + 22, jaw + 6)
     )
+    # Exclude hair above the ear and the narrow sideburn in the side photo.
+    mask *= ramp(v, 117, 144) * ramp(u, 135, 149) + (1 - ramp(u, 135, 149)) * ramp(
+        v, 150, 171
+    )
     mask *= 1 - ramp(u, 148, 157) * ramp(v, 164, 169)
-    for j, name in enumerate(["FrontRef", "Laugh"]):
-        im = np.asarray(
-            Image.open(args.references / ("Yui" + name + ".png")).convert("RGB"), float
-        )
-        q = sample(uv[j])
-        x, y, z = sample(V[j]).T
-        rgb = np.stack(
-            [
-                map_coordinates(
-                    ch, [q[:, 1] - 0.5, q[:, 0] - 0.5], order=1, mode="nearest"
-                )
-                for ch in im.transpose(2, 0, 1)
-            ],
-            1,
-        )
-        sock, tongue, gums, teeth, eyes, bottom = sample(
-            groups[[7, 8, 9, 10, 13, 12]].T
-        ).T
-        alpha = ramp(z, 36, 68) * ramp(abs(x), 71, 51) * ramp(y, 69, 31)
-        alpha *= 1 - ramp(y, 16, 40) * ramp(17 - x, 5, 38)
-        # Do not bake the hair behind the jaw onto the side of the cheek.
-        alpha *= 1 - ramp(-y, 39, 70) * ramp(abs(x), 39, 56)
-        base = np.tile([220.0, 159, 122], (len(X), 1))
-        base[teeth > 0.4] = [239, 221, 205]
-        base[gums > 0.4] = [156, 75, 62]
-        base[sock > 0.4] = [74, 26, 21]
-        base[eyes > 0.4] = [219, 198, 181]
-        alpha = np.where((eyes + teeth + sock + gums + tongue) > 0.4, 1, alpha)
-        alpha *= ramp(-y, 110 + j * 15, 95 + j * 15)
-        alpha *= 1 - ramp(-y, 67, 95) * ramp(abs(x), 16, 43)
-        if j:
-            rgb[teeth > 0.5] = [227, 206, 190]
-            rgb[(gums > 0.5) | (sock > 0.5)] = [61, 24, 22]
-            rgb[tongue > 0.5] = [85, 32, 33]
-        pixels = base + (rgb - base) * alpha[:, None]
-        if j:
-            depth = ramp(z, 60, 96) * ramp(abs(x), 35, 18)
-            dental = (teeth > 0.4) | (gums > 0.4)
-            pixels[dental] *= 0.31 + 0.69 * depth[dental, None]
-            pixels[gums > 0.5] = [102, 45, 39]
-            pixels[bottom > 0.5] = [66, 26, 21]
-            pixels[(tongue > 0.4) | (sock > 0.4)] = [68, 24, 22]
-        pixels += (lateral - pixels) * mask[:, None] * 0.90
-        # Feather the transition below the jaw into the neck.
-        under = (
-            ramp(v, jaw - 3, jaw + 6)
-            * ramp(v, jaw + 32, jaw + 14)
-            * ramp(u, 85, 112)
-            * ramp(u, 161, 145)
-            * ramp(abs(px), 9, 30)
-        )
-        pixels += (np.array([230, 174, 139]) - pixels) * under[:, None] * 0.68
-        cheek = (
-            ramp(u, 83, 112)
-            * ramp(u, 157, 139)
-            * ramp(v, 126, 165)
-            * ramp(v, jaw + 4, jaw - 12)
-            * ramp(abs(px), 20, 40)
-        )
-        pixels += (np.array([243, 180, 141]) - pixels) * cheek[:, None] * 0.31
-        atlas = np.zeros((size, size, 3), np.uint8)
-        atlas[Y, X] = np.clip(pixels, 0, 255)
-        Image.fromarray(atlas[tuple(indices)]).save("map%d.png" % j)
-    keep = V[0, tri, 1].min(1) > -124
-    # Finish the exposed cut ring in the anatomy view.
-    cut = np.intersect1d(tri[keep], tri[~keep])
-    P[:, cut, 1] = -109
+    im = np.asarray(Image.open(args.references / refs[0]).convert("RGB"), float)
+    q = sample(uv[0])
+    x, y, z = sample(V[0]).T
+    # The left brow in the frontal painting is covered by the fringe.
+    # Transfer the unobstructed brow in the same atlas, below the hairline.
+    mirror = ramp(q[:, 1], 117, 111) * ramp(q[:, 0], 157, 147)
+    q[:, 0] += mirror * (293 - 2 * q[:, 0])
+    q[:, 1] -= mirror * 2
+    rgb = np.stack(
+        [
+            map_coordinates(ch, [q[:, 1] - 0.5, q[:, 0] - 0.5], order=1, mode="nearest")
+            for ch in im.transpose(2, 0, 1)
+        ],
+        1,
+    )
+    sock, tongue, gums, teeth, eyes, bottom = sample(groups[[7, 8, 9, 10, 13, 12]].T).T
+    alpha = ramp(z, 36, 68) * ramp(abs(x), 71, 51) * ramp(y, 69, 31)
+    alpha *= 1 - ramp(y, 16, 40) * ramp(17 - x, 5, 38)
+    # Do not bake the hair behind the jaw onto the side of the cheek.
+    alpha *= 1 - ramp(-y, 39, 70) * ramp(abs(x), 39, 56)
+    # The frontal crop also contains fringe at the temples.
+    alpha *= 1 - ramp(abs(x), 47, 61) * ramp(y, -18, 12)
+    alpha *= 1 - ramp(y, 22, 36) * ramp(-x, 1, 27)
+    # Discard dark strands at the edge of the fringe, keeping brows and lashes.
+    alpha *= ramp(q[:, 1], 85, 97)
+    alpha *= 1 - ramp(q[:, 0], 192, 201) * ramp(q[:, 1], 127, 99)
+    alpha *= 1 - ramp(abs(x), 42, 54) * ramp(y, -9, 8)
+    alpha *= 1 - ramp(q[:, 1], 119, 114) * ramp(q[:, 0], 160, 151) * ramp(
+        rgb[:, 0], 165, 104
+    )
+    alpha *= 1 - ramp(y, 6, 15) * ramp(abs(x), 15, 8)
+    alpha *= 1 - ramp(abs(x), 21, 12) * ramp(y, 15, 23)
+    alpha *= 1 - ramp(q[:, 1], 104, 95) * ramp(q[:, 0], 166, 159)
+    base = np.tile([220.0, 159, 122], (len(X), 1))
+    base[teeth > 0.4] = [239, 221, 205]
+    base[gums > 0.4] = [156, 75, 62]
+    base[sock > 0.4] = [74, 26, 21]
+    base[eyes > 0.4] = [219, 198, 181]
+    alpha = np.where((eyes + teeth + sock + gums + tongue) > 0.4, 1, alpha)
+    alpha *= ramp(-y, 110, 95)
+    alpha *= 1 - ramp(-y, 67, 95) * ramp(abs(x), 16, 43)
+    pixels = base + (rgb - base) * alpha[:, None]
+    pixels[(sock > 0.25) | (gums > 0.25) | (bottom > 0.25)] = [58, 19, 19]
+    pixels[tongue > 0.25] = [90, 33, 33]
+    mask *= 1 - ramp(u, 156, 177) * ramp(v, 148, 126)
+    ear_surface = sample(groups[22, :, None])[:, 0]
+    mask *= 1 - ramp(u, 146, 157) * (1 - ear_surface)
+    mask *= ramp(lateral[:, 0], 77, 116)
+    mask *= 1 - ramp(u, 182, 186)
+    pixels += (lateral - pixels) * mask[:, None] * 0.90
+    # Feather the transition below the jaw into the neck.
+    under = (
+        ramp(v, jaw - 3, jaw + 6)
+        * ramp(v, jaw + 32, jaw + 14)
+        * ramp(u, 85, 112)
+        * ramp(u, 161, 145)
+        * ramp(abs(px), 9, 30)
+    )
+    pixels += (np.array([230, 174, 139]) - pixels) * under[:, None] * 0.68
+    cheek = (
+        ramp(u, 83, 112)
+        * ramp(u, 157, 139)
+        * ramp(v, 126, 165)
+        * ramp(v, jaw + 4, jaw - 12)
+        * ramp(abs(px), 20, 40)
+    )
+    pixels += (np.array([243, 180, 141]) - pixels) * cheek[:, None] * 0.31
+    throat = sample(neck[:, None])[:, 0]
+    pixels += (
+        np.array([224, 165, 126]) * (1 - 0.19 * ramp(v, 260, 211)[:, None]) - pixels
+    ) * throat[:, None]
+    # A soft collar shadow beneath the sweater opening.
+    pixels *= 1 - 0.20 * ramp(-py, 141, 169)[:, None] * throat[:, None]
+    atlas = np.zeros((size, size, 3), np.uint8)
+    atlas[Y, X] = np.clip(pixels, 0, 255)
+    Image.fromarray(atlas[tuple(indices)]).save("skin.png")
+    keep = V[0, tri, 1].min(1) > -211
+    keep &= ~np.any(groups[11, tri] > 0.5, axis=1)
     if not np.isfinite(P).all() or len(P) != 2:
         raise ValueError("Invalid portrait coordinates")
     json.dump(

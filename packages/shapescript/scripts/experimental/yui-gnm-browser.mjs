@@ -1,23 +1,115 @@
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import * as T from "three";
 import { WebGPURenderer } from "three/webgpu";
 import { yuiGlb } from "./yui-export.mjs";
 import { addHair } from "./yui-hair.mjs";
 import { addBody } from "./yui-body.mjs";
 const $ = (id) => document.getElementById(id);
-async function start() {
-  const { maps, poses, tri, uv, weld } = process.env.GNM;
-  const imgs = await Promise.all(
-    maps.map(async (src) => {
-      const img = new Image();
-      img.src = src;
-      await img.decode();
-      return img;
+// Shared upper arch. Parameterize by arc length so the contact points
+// stay together as the incisors turn into canines and premolars.
+function upperArch() {
+  const arch = new T.Group();
+  const widths = [7.7, 6.45, 6.4, 6.1, 6.1, 6.1];
+  for (const side of [-1, 1]) {
+    let s = 0;
+    widths.forEach((width, i) => {
+      const radius = 31;
+      const a = (s + width / 2) / radius;
+      const geo = new RoundedBoxGeometry(width + 0.06, 10, 4.2, 4, 1.42);
+      const position = geo.attributes.position;
+      for (let k = 0; k < position.count; k++) {
+        const x = position.getX(k),
+          z = position.getZ(k);
+        const lower = T.MathUtils.smoothstep(-position.getY(k), 2.8, 5);
+        position.setX(k, x * (1 + z / radius) * (1 - 0.088 * lower));
+        position.setY(
+          k,
+          position.getY(k) + lower * 0.28 * Math.pow(x / (width / 2), 2),
+        );
+        position.setZ(k, z - (x * x) / (2 * radius));
+      }
+      geo.computeVertexNormals();
+      const tone = [0xffeedb, 0xf8e5d2, 0xead0bb, 0xc2a08b, 0x976e59, 0x694338][
+        i
+      ];
+      const material = new T.MeshStandardMaterial({
+        color: tone,
+        roughness: 0.43,
+      });
+      const tooth = new T.Mesh(geo, material);
+      tooth.position.set(
+        side * radius * Math.sin(a),
+        5 + [0, 0.54, 0.8, 1.45, 1.8, 2.0][i],
+        radius * (Math.cos(a) - 1) - 2.15,
+      );
+      tooth.rotation.y = side * a;
+      arch.add(tooth);
+      s += width;
+    });
+  }
+  return arch;
+}
+
+// Anchor the lashes to the fitted upper lid. Reuse a single geometry per
+// eye and carry its contour from the open lid into the smiling arc.
+function lashLine(head, side) {
+  const geometry = new T.BufferGeometry();
+  const n = 38,
+    k = 8;
+  const pos = new T.Float32BufferAttribute(
+    new Float32Array((n + 1) * k * 3),
+    3,
+  );
+  geometry.setAttribute("position", pos);
+  const triangles = [];
+  for (let i = 0; i < n; i++)
+    for (let j = 0; j < k; j++) {
+      const a = i * k + j,
+        b = i * k + ((j + 1) % k);
+      triangles.push(a, b, a + k, b, b + k, a + k);
+    }
+  geometry.setIndex(triangles);
+  const mesh = new T.Mesh(
+    geometry,
+    new T.MeshStandardMaterial({
+      color: 0x301915,
+      roughness: 0.84,
+      side: T.DoubleSide,
     }),
   );
-  const tex = document.createElement("canvas");
-  tex.width = tex.height = imgs[0].width;
-  const ctx = tex.getContext("2d");
-  const map = new T.CanvasTexture(tex);
+  head.add(mesh);
+  return (t) => {
+    for (let i = 0; i <= n; i++) {
+      const u = i / n,
+        x = 18 + 26 * u,
+        curve = 4 * u * (1 - u);
+      const y = T.MathUtils.lerp(
+        0.4 + 6.7 * curve,
+        2.95 - 0.032 * (x - 30) ** 2,
+        t,
+      );
+      const z = 78.4 - 0.047 * (x - 27) ** 2 + 0.35 * t;
+      const width = (0.16 + 1.14 * t) * Math.sin(Math.PI * u) ** 0.53;
+      for (let j = 0; j < k; j++) {
+        const a = (j * Math.PI * 2) / k;
+        pos.setXYZ(
+          i * k + j,
+          side * x,
+          y + width * Math.cos(a),
+          z + width * Math.sin(a),
+        );
+      }
+    }
+    pos.needsUpdate = true;
+    geometry.computeVertexNormals();
+    geometry.computeBoundingSphere();
+  };
+}
+
+async function start() {
+  const { atlas, poses, tri, uv, weld } = process.env.GNM;
+  const map = await new T.TextureLoader().loadAsync(atlas);
+  const arch = upperArch();
   map.flipY = false;
   map.colorSpace = T.SRGBColorSpace;
   const scene = new T.Scene(),
@@ -36,14 +128,16 @@ async function start() {
     light.position.set(x, y, z);
     scene.add(light);
   }
+  const lashes = [-1, 1].map((side) => lashLine(head, side));
+  head.add(arch);
   addHair(hair);
   // Align the clasp with the exposed temple in the side sheet.
   const clasp = hair.children.find(
     (mesh) => mesh.geometry?.type === "CapsuleGeometry",
   );
-  if (clasp) clasp.position.set(9, -3, -29);
+  if (clasp) clasp.position.set(5, -3, -23);
   head.add(hair);
-  addBody(body, { shortNeck: true });
+  addBody(body, { continuousNeck: true });
   const g = new T.BufferGeometry(),
     pos = new T.Float32BufferAttribute(poses[0], 3);
   g.setIndex(tri);
@@ -107,19 +201,6 @@ async function start() {
     portrait = false;
   function draw() {
     const t = +$("amount").value / 100;
-    if (last !== t) {
-      for (let k = 0; k < pos.array.length; k++)
-        pos.array[k] = T.MathUtils.lerp(poses[0][k], poses[1][k], t);
-      pos.needsUpdate = true;
-      updateNormals();
-      g.computeBoundingSphere();
-      ctx.globalAlpha = 1;
-      ctx.drawImage(imgs[0], 0, 0);
-      ctx.globalAlpha = t * t * (3 - 2 * t);
-      ctx.drawImage(imgs[1], 0, 0);
-      map.needsUpdate = true;
-      last = t;
-    }
     if (portrait) {
       head.rotation.set(-0.225 * t, 0.17 * t, 0.19 * t);
       head.position
@@ -130,6 +211,32 @@ async function start() {
     } else {
       head.rotation.set(0, 0, 0);
       head.position.set(0, 0, 0);
+    }
+    const poseKey = portrait ? t + 2 : t;
+    if (last !== poseKey) {
+      for (let k = 0; k < pos.array.length; k++)
+        pos.array[k] = T.MathUtils.lerp(poses[0][k], poses[1][k], t);
+      // Counter-rotate the neck base into torso space, fading to rigid
+      // head motion above the throat. Recompute from rest on every seek.
+      if (portrait) {
+        const inverse = head.quaternion.clone().invert();
+        const v = new T.Vector3(),
+          fixed = new T.Vector3();
+        for (let i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i);
+          const amount = T.MathUtils.smoothstep(-poses[0][3 * i + 1], 94, 137);
+          if (amount > 0) {
+            fixed.copy(v).sub(head.position).applyQuaternion(inverse);
+            v.lerp(fixed, amount).toArray(pos.array, i * 3);
+          }
+        }
+      }
+      pos.needsUpdate = true;
+      updateNormals();
+      g.computeBoundingSphere();
+      lashes.forEach((update) => update(t));
+      arch.position.set(-1.7 * t, -60.4 + 2.4 * t, 81 - 5.3 * t);
+      last = poseKey;
     }
     const a = T.MathUtils.degToRad(+$("yaw").value);
     camera.position.set(
@@ -153,7 +260,34 @@ async function start() {
     camera.updateProjectionMatrix();
     draw();
   }
-  $("yaw").oninput = $("amount").oninput = draw;
+  let frame = 0;
+  function stopPreview() {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    $("play").textContent = "表情を再生";
+  }
+  $("play").onclick = () => {
+    if (frame) {
+      stopPreview();
+      return;
+    }
+    $("play").textContent = "停止";
+    const start = performance.now();
+    function tick(now) {
+      const phase = ((now - start) / 4200) % 1;
+      $("amount").value = 50 - 50 * Math.cos(phase * Math.PI * 2);
+      draw();
+      frame = requestAnimationFrame(tick);
+    }
+    frame = requestAnimationFrame(tick);
+  };
+  $("yaw").oninput = draw;
+  $("amount").oninput = () => {
+    stopPreview();
+    draw();
+  };
+  for (const id of ["rest", "joy", "portrait", "save"])
+    $(id).addEventListener("click", stopPreview);
   $("rest").onclick = () => {
     portrait = false;
     tilt = 0;
@@ -179,9 +313,20 @@ async function start() {
     $("yaw").value = 90;
     draw();
   };
+  let showHair = true;
+  $("hair").onclick = () => {
+    showHair = !showHair;
+    hair.visible = showHair;
+    body.visible = true;
+    face.material = skin;
+    $("hair").textContent = showHair ? "髪を隠す" : "髪を表示";
+    draw();
+  };
   $("clay").onclick = () => {
-    hair.visible = body.visible = !hair.visible;
-    face.material = hair.visible ? skin : clay;
+    const bare = face.material === skin;
+    body.visible = !bare;
+    hair.visible = !bare && showHair;
+    face.material = bare ? clay : skin;
     draw();
   };
   $("save").onclick = async () => {
@@ -212,12 +357,14 @@ async function start() {
   };
   window.onresize = resize;
   resize();
+  if (location.hash === "#skin") $("hair").click();
   if (location.hash === "#joy") $("portrait").click();
   if (location.hash === "#profile") $("side").click();
   if (location.hash === "#skull") {
     $("clay").click();
     $("side").click();
   }
+  if (location.hash === "#smile") $("play").click();
   window.ready = true;
 }
 start().catch((e) => {
