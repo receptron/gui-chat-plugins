@@ -70,7 +70,7 @@ function upperArch() {
       }
       geo.setAttribute("color", enamel);
       geo.computeVertexNormals();
-      const tone = [0xffe6d7, 0xffdfcd, 0xe7c3ac, 0xa07664, 0x644234, 0x41231f][
+      const tone = [0xffe6d7, 0xffdfcd, 0xe1bca3, 0x8b6151, 0x644234, 0x41231f][
         i
       ];
       const material = new T.MeshStandardMaterial({
@@ -81,7 +81,7 @@ function upperArch() {
       const tooth = new T.Mesh(geo, material);
       tooth.position.set(
         side * radius * Math.sin(a),
-        5.21 + [0.45, 0.85, 1.29, 2.08, 3.1, 3.6][i],
+        5.21 + [1.3, 1.34, 1.02, 0.69, 0.5, 0.6][i],
         radius * (Math.cos(a) - 1) - 2.15,
       );
       tooth.rotation.y = side * a;
@@ -323,7 +323,8 @@ function lashLine(head, side, depth) {
       const u = h / (hairs - 1);
       const fan = winking ? 1 : 1 - t;
       const clump = fan * Math.sin(2.09 * h);
-      const anchor = Math.round(n * (0.12 + 0.84 * u + 0.013 * clump)) * k;
+      const anchor =
+        Math.round(n * (0.13 + 0.82 * u ** 0.74 + 0.013 * clump)) * k;
       const x = pos.getX(anchor),
         y = pos.getY(anchor + k / 2) * 0.42 + pos.getY(anchor) * 0.58,
         z = pos.getZ(anchor);
@@ -334,7 +335,7 @@ function lashLine(head, side, depth) {
         (0.81 + 0.21 * Math.cos(2.4 * h) + 0.11 * Math.sin(1.35 * h));
       for (let r = 0; r < rings; r++) {
         const v = r / (rings - 1),
-          radius = (0.125 + 0.19 * u + 0.006 * (1 - t)) * (1 - v ** 1.4);
+          radius = (0.105 + 0.192 * u + 0.006 * (1 - t)) * (1 - v ** 1.4);
         for (let j = 0; j < k; j++) {
           const a = (j * Math.PI * 2) / k;
           pos.setXYZ(
@@ -418,7 +419,8 @@ function lidCrease(head, side, poses, tri, pos) {
   return (t, winking, yaw) => {
     lash(t, winking, yaw);
     const f = T.MathUtils.smoothstep(t, 0.46, 0.98);
-    const weight = f + 0.65 * (1 - T.MathUtils.smoothstep(t, 0.05, 0.42));
+    const weight =
+      0.54 * f + 0.65 * (1 - T.MathUtils.smoothstep(t, 0.05, 0.42));
     mesh.visible = weight > 0;
     if (!mesh.visible) return;
     for (let i = 0; i <= steps; i++) {
@@ -431,7 +433,7 @@ function lidCrease(head, side, poses, tri, pos) {
         closedLidOffset(side, x, t) -
         1.47 -
         0.022 * (x - 30) ** 2 +
-        (winking ? 3.5 : 4.42) * arc +
+        (winking ? 3.2 : 3.83) * arc +
         4.5 * (1 - t);
       // A thin crease tracks the lid rather than crossing the moving globe.
       const open =
@@ -567,7 +569,7 @@ function addRoots(hair, face) {
       const part = 1 - T.MathUtils.smoothstep(Math.abs(a - 12), 4, 18);
       const fine = i % 3 === 0;
       const y = sideburn
-        ? -9 + rand() * 21
+        ? -5 + rand() * 19 + 3 * Math.cos(a * 0.7)
         : edge +
           1.45 * part +
           (rand() - 0.55) * (fine ? 11 : 5) +
@@ -589,7 +591,7 @@ function addRoots(hair, face) {
         .normalize();
       const first = positions.length / 3;
       const height = sideburn ? 5 : 8 + rand() * 5;
-      const width = (sideburn ? 0.19 : fine ? 0.13 : 0.28) * (0.6 + rand());
+      const width = (sideburn ? 0.12 : fine ? 0.13 : 0.28) * (0.6 + rand());
       const tone = new T.Color(fine ? 0x74472f : 0x512e1e).multiplyScalar(
         0.65 + 0.75 * rand(),
       );
@@ -600,7 +602,11 @@ function addRoots(hair, face) {
           .lerp(end, t)
           .addScaledVector(normal, -0.25 + height * t);
         p.y += Math.sin(Math.PI * t) * (sideburn ? 0.5 : 1.5 + 0.05 * spread);
-        if (sideburn) p.x += side * 1.2 * Math.sin(t * Math.PI);
+        if (sideburn) {
+          const arc = Math.sin(t * Math.PI);
+          p.x += side * (1.2 + 0.65 * Math.cos(i)) * arc;
+          p.z += (2.3 + Math.sin(i)) * arc;
+        }
         const w = width * Math.pow(Math.sin(Math.PI * t), 0.72);
         const color = tone.clone().multiplyScalar(1.5 - 0.65 * t);
         for (const s of [-1, 1]) {
@@ -729,6 +735,7 @@ async function start() {
   const lipLead = new Float32Array(pos.count);
   // Keep the slight tilt of the open lids without tilting the whole head.
   const eyeLift = new Float32Array(pos.count);
+  const laughWidth = new Float32Array(pos.count);
   const laughLift = new Float32Array(pos.count);
   const laughDepth = new Float32Array(pos.count);
   const cheekLift = new Float32Array(pos.count);
@@ -775,8 +782,8 @@ async function start() {
         (lipSeam(rx) * 0.68 + 0.23 * Math.tanh(dx / 14));
     softness[i] =
       smoothstep(rz, 50, 71) *
-      (0.24 * bell((rx - 33) / 22) * bell((ry + 29) / 22) +
-        0.36 * bell(distance / 14) * bell((rx - 14) / 17) +
+      (0.38 * bell((rx - 33) / 22) * bell((ry + 29) / 22) +
+        0.48 * bell(distance / 14) * bell((rx - 14) / 17) +
         0.28 * bell((ry + 40) / 9) * bell(rx / 17));
     // A warm transition instead of a white edge under the lower lid.
     const waterline =
@@ -788,11 +795,20 @@ async function start() {
     const fade =
       bell((rx - 16) / 5) * bell((distance + 4) / 3) * smoothstep(rz, 68, 79);
     const sheen = rose * bell((dx - 6) / 4.4) * bell((distance + 3.2) / 1.18);
-    restTint[k] = bounce + 0.03 * waterline - 0.035 * rose + 0.31 * sheen;
+    restTint[k] = bounce + 0.06 * waterline - 0.1 * rose + 0.31 * sheen;
     restTint[k + 1] =
-      bounce - 0.11 * waterline + 0.25 * fade + 0.085 * rose + 0.46 * sheen;
+      bounce - 0.04 * waterline + 0.25 * fade - 0.07 * rose + 0.46 * sheen;
     restTint[k + 2] =
-      bounce - 0.13 * waterline + 0.15 * fade + 0.03 * rose + 0.49 * sheen;
+      bounce - 0.05 * waterline + 0.15 * fade - 0.06 * rose + 0.49 * sheen;
+    // Subtle ambient occlusion at the nostril rims and the lip seam.
+    const nostril =
+      smoothstep(rz, 78, 89) *
+      bell((rx - 7.2) / 2.6) *
+      bell((ry + 39.6) / 1.65);
+    const seam = rim * bell(distance / 1.24);
+    const socketLight = socket * bell((rx - 30) / 17) * bell((ry + 8) / 5);
+    for (let j = k; j < k + 3; j++)
+      restTint[j] += 0.18 * socketLight - 0.65 * nostril - 0.22 * seam;
     underEye[i] =
       T.MathUtils.smoothstep(rz, 50, 66) *
       bell((rx - 33) / 16) *
@@ -836,7 +852,7 @@ async function start() {
       bell(x / 17);
     const lip =
       T.MathUtils.smoothstep(z, 70, 78) *
-      bell((y + 76 - 0.019 * x * x) / 5.3) *
+      bell((y + 73.9 - 0.019 * x * x) / 4.3) *
       bell(x / 19);
     const upper =
       T.MathUtils.smoothstep(z, 66, 79) *
@@ -878,6 +894,28 @@ async function start() {
       1.84 * front * bell(x / 15) * bell((y + 46) / 7.5) +
       0.51 * front * bell(x / 5) * bell((y + 47) / 6);
     laughDepth[i] = 1.24 * mound - 0.56 * smileCrease + 1.11 * roll;
+    // Carry the cheek volume around the mandibular arc as the jaw drops.
+    const jawPad = smoothstep(z, 3, 40) * bell((y + 75) / 29);
+    const chin = smoothstep(z, 30, 65) * bell((y + 99) / 19) * bell(x / 34);
+    laughWidth[i] =
+      Math.tanh(poses[1][k] / 17) *
+      jawPad *
+      (3.0 * bell((x - 39) / 22) + 1.8 * bell((x - 19) / 13));
+    laughLift[i] +=
+      2.45 * chin -
+      0.85 * smoothstep(z, 42, 61) * bell((x - 26) / 12) * bell((y + 49) / 12);
+    laughDepth[i] -= 1.65 * chin;
+    const edge =
+      smoothstep(z, 36, 57) *
+      smoothstep(x, 12, 29) *
+      (1 - smoothstep(x, 29, 43)) *
+      bell((y + 52) / 15);
+    laughLift[i] -= 0.44 * (y + 51.2) * edge;
+    // Round the lower vermilion across the turn into each corner.
+    const lipTurn =
+      smoothstep(z, 50, 69) * bell((y + 67) / 7) * bell((x - 16) / 8);
+    laughLift[i] += 0.38 * lipTurn - 0.68 * roll * bell(x / 14);
+    laughDepth[i] += 0.69 * lipTurn;
     const throat =
       bell((y + 57 + 0.78 * z) / 13) *
       T.MathUtils.smoothstep(z, -8, 12) *
@@ -885,9 +923,9 @@ async function start() {
     const glint =
       smoothstep(z, 68, 76) *
       bell((y + 72.0 - 0.018 * x * x) / 1.29) *
-      bell((poses[1][k] - 8) / 4.7);
+      bell((poses[1][k] - 6) / 10.7);
     const light =
-      1.03 * glint +
+      0.49 * glint +
       0.08 * lip -
       0.06 * throat -
       0.23 * lidShadow -
@@ -896,21 +934,22 @@ async function start() {
       0.3 * cornerShade +
       front *
         (0.17 * bell((x - 34) / 20) * bell((y + 35) / 23) +
-          0.11 * bell((y + 78) / 17) * bell(x / 30) +
+          0.1 * bell((y + 78) / 17) * bell(x / 30) +
           0.18 * bell((y + 50) / 6) * bell(x / 20) -
-          0.62 * bell((y + 42.1) / 3.1) * bell(x / 12) +
+          0.66 * bell((y + 41) / 4.4) * bell(x / 15) -
+          0.54 * bell((poses[1][k] - 5.3) / 5) * bell((y + 40) / 3.5) +
           0.09 * bell((y + 31) / 14) * bell(x / 17));
     tint[k] =
       -0.07 * inner +
       light -
-      0.07 * lip +
+      0.1 * lip +
       0.91 * recess +
       0.03 * upper -
       0.24 * fold;
     tint[k + 1] =
       -0.54 * inner +
       light -
-      0.29 * lip +
+      0.24 * lip +
       0.93 * recess -
       0.035 * upper -
       0.045 * blush -
@@ -918,7 +957,7 @@ async function start() {
     tint[k + 2] =
       -0.54 * inner +
       light -
-      0.23 * lip +
+      0.18 * lip +
       0.91 * recess -
       0.025 * upper -
       0.03 * blush -
@@ -933,13 +972,17 @@ async function start() {
       poses[0][k] - (poses[0][k] > 0 ? 29.4 : -30.1),
       poses[0][k + 1] - 0.95,
     );
-    restTint.fill(0.34 * smoothstep(r, 7, 9), k, k + 3);
+    restTint.fill(
+      0.74 * smoothstep(r, 6.6, 8.3) + 0.09 * bell((r - 5) / 1.7),
+      k,
+      k + 3,
+    );
   }
   // Keep the lit center of the tongue and shade the edges under the arch.
   for (const i of tongueIds) {
     const k = 3 * i;
     const occlusion =
-      0.58 *
+      0.48 *
       (1 -
         bell((poses[1][k] - 2) / 10) *
           T.MathUtils.smoothstep(poses[1][k + 2], 48, 67) *
@@ -1163,6 +1206,7 @@ async function start() {
           (wonder ? 0 : onset) * cheekLift[k / 3] +
           part * 3.05 * lipLead[k / 3] +
           laugh * laughLift[k / 3];
+        pos.array[k] += laugh * laughWidth[k / 3];
         pos.array[k + 2] += laugh * laughDepth[k / 3];
       }
       // Turn the corneas around their own centres, never slide the irises.
@@ -1188,7 +1232,7 @@ async function start() {
       // Draw the tongue down as the lips part and release it at full laugh.
       for (const i of tongueIds)
         pos.array[3 * i + 1] -=
-          part * (wonder ? 6.3 : 8.0) + 2.83 * smoothstep(t, 0.64, 1);
+          part * (wonder ? 6.3 : 8.0) + 2.2 * smoothstep(t, 0.64, 1);
       // Counter-rotate the neck base into torso space, fading to rigid
       // head motion above the throat. Recompute from rest on every seek.
       if (portrait || expression) {

@@ -1443,7 +1443,7 @@ export function addHair(head, animate = false) {
           104 +
             67 * n +
             18 * sin(a * 37) +
-            39 * sin(a * 6 + sin(b)) +
+            (animate ? 66 : 39) * sin(a * 6 + sin(b)) +
             glint * 42,
         ),
       );
@@ -3351,12 +3351,12 @@ export function addHair(head, animate = false) {
       const u = i / 74;
       const z = -25 + 70 * u;
       const drift = sin(4.31 * i);
-      const lift = 2.1 * drift - 0.0038 * z * z;
+      const lift = 3.2 * drift - 0.0038 * z * z - 4;
       const start = p.length;
       const path = new T.CatmullRomCurve3([
         new V(-29, 91, z + 15),
-        new V(-10, 111 + lift, z + 6),
-        new V(14, 114 + lift, z),
+        new V(-10, 113 + lift, z + 6),
+        new V(14, 111 + lift, z),
         new V(36, 108 + lift, z + 5),
         new V(55, 91 + lift, z + 9),
         new V(73, 72 + lift, z + 2),
@@ -3381,6 +3381,69 @@ export function addHair(head, animate = false) {
         true,
       );
       fibers.push({ start, m: 23, n: 2 });
+    }
+    // Vary the warmth and sheen across each lock, along the comb lines.
+    for (const { start, m, n } of fibers) {
+      const phase = 4.21 * start;
+      for (let row = 0; row <= m; row++) {
+        const t = row / m;
+        for (let col = 0; col < n; col++) {
+          const i = start + 3 * (row * n + col);
+          const x = p[i],
+            y = p[i + 1],
+            z = p[i + 2];
+          const ridge = cos(phase + 1.83 * col + 0.53 * sin(6 * t));
+          const band = falloff(
+            (y - 51 - 0.25 * x + 10 * sin(phase)) / 24,
+            (z - 65) / 66,
+          );
+          const wave = falloff(
+            (y + 17 + 0.32 * z) / 24,
+            (Math.abs(x) - 86) / 28,
+          );
+          const light =
+            (0.025 + 0.975 * (0.5 + 0.5 * ridge) ** 3) *
+            (0.75 + 2.13 * band + 1.33 * wave);
+          const gain = 0.33 + 0.26 * cos(phase) + 2.1 * light;
+          const value = Math.min(0.239, (c[i] * 0.58 + 0.045) * gain);
+          c[i] = value;
+          c[i + 1] = value * (0.41 + 0.082 * light);
+          c[i + 2] = value * (0.25 + 0.075 * light);
+
+          const fringe =
+            falloff((x + 28) / 32, (y - 23) / 20) * smooth(z, 50, 80);
+          p[i + 1] += 7 * fringe;
+          p[i] -= 3 * fringe;
+          // Comb the fine fringe and the main lock into the same arc.
+          const brow =
+            smooth(z, 77, 90) *
+            smooth(x, -32, -13) *
+            smooth(10 - x, 0, 16) *
+            smooth(35 - y, 0, 21);
+          p[i + 1] +=
+            brow * 0.85 * (11.7 + 0.043 * Math.max(0, x + 12) ** 2 - p[i + 1]);
+          p[i] -= 3.4 * brow;
+          if (n === 2) {
+            const temple =
+              falloff((Math.abs(x) - 66) / 10, y / 15) * smooth(z, 0, 30);
+            p[i + 1] += temple * (2 + 6 * sin(phase));
+            p[i] += Math.sign(x) * temple * (1 + 2 * cos(phase));
+            const drift =
+              smooth(Math.abs(x), 70, 95) * falloff((y - 4) / 48, z / 70);
+            p[i] += Math.sign(x) * drift * (2.8 + 3.8 * sin(phase));
+            // Thin the two edges of each ribbon together at the temple.
+            if (col === 1) {
+              const taper = temple * smooth(-y, -10, 12) * 0.4;
+              for (let j = i; j < i + 3; j++) {
+                const inset = (p[j] - p[j - 3]) * taper;
+                p[j] -= inset;
+                p[j - 3] += inset;
+              }
+            }
+          }
+          p[i + 1] += 5 * falloff((x + 11) / 24, (y - 107) / 21);
+        }
+      }
     }
   }
   const g = new T.BufferGeometry();
@@ -3414,7 +3477,8 @@ export function addHair(head, animate = false) {
       map,
       color: new T.Color(0.32, 0.32, 0.32),
       vertexColors: true,
-      roughness: animate ? 0.91 : 0.83,
+      roughness: animate ? 1 : 0.83,
+      metalness: animate ? 0.17 : 0,
       side: T.DoubleSide,
     }),
   );
@@ -3429,6 +3493,7 @@ export function addHair(head, animate = false) {
     }),
   );
   clip.position.set(81, 39, 37);
+  if (animate) clip.position.add(new V(-10, 9, 17));
   clip.quaternion.setFromUnitVectors(
     new V(0, 1, 0),
     new V(0.5, 0.25, -1).normalize(),

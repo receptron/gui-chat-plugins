@@ -1979,13 +1979,13 @@ def bake():
         * ramp(radius, 7.1, 5.3)
         * (0.34 + 0.66 * ramp(iy, 3, -5) + fibers)
     )
-    iris = np.array([31, 16, 12]) + amber[:, None] * [77, 48, 27]
+    iris = np.array([31, 16, 12]) + amber[:, None] * [85, 54, 27]
     iris += (np.array([16, 10, 10]) - iris) * ramp(radius, 3.25, 2.7)[:, None]
     # A compact window reflection with a softer surrounding bloom.
-    reflection = ((ix - 2.25) / 1.12) ** 2 + ((iy - 1.79) / 0.72) ** 2
+    reflection = ((ix - 2.25) / 1.04) ** 2 + ((iy - 1.79) / 0.84) ** 2
     gleam = 0.33 * np.exp(-0.46 * reflection) + 0.96 * np.exp(-1.5 * reflection)
     gleam += 0.79 * np.exp(-(((ix - 3.76) / 0.45) ** 2) - ((iy - 1.80) / 0.44) ** 2)
-    gleam += 0.18 * np.exp(-(((ix + 2.9) / 1.07) ** 2) - ((iy + 3.65) / 0.52) ** 2)
+    gleam += 0.095 * np.exp(-(((ix + 2.9) / 1.07) ** 2) - ((iy + 3.65) / 0.52) ** 2)
     iris += (255 - iris) * np.minimum(gleam, 1)[:, None]
     pixels[globe] += (iris - pixels[globe]) * ramp(radius, 7.64, 6.9)[:, None] * 0.94
     # Projected eye pigment must stay on the eyeball. The foreground
@@ -2107,14 +2107,14 @@ def bake():
     speckles = np.zeros_like(mx)
     for side in (-1, 1):
         for cx, cy, radius in zip(
-            rng.normal(36, 11, 78), rng.normal(-22, 7, 78), rng.uniform(0.31, 0.87, 78)
+            rng.normal(36, 11, 78), rng.normal(-22, 7, 78), rng.uniform(0.34, 0.96, 78)
         ):
             hit = (abs(mx - side * cx) < 2) & (abs(my - cy) < 2)
             speckles[hit] += np.exp(
                 -((mx[hit] - side * cx) ** 2 + (my[hit] - cy) ** 2) / radius**2
             )
     pixels[selected] += malar[selected, None] * (
-        [1, -2, -1] - speckles[:, None] * [21, 26, 21]
+        [1, -2, -1] - speckles[:, None] * [29, 34, 28]
     )
     # Small, object-attached variations below the blush and over the
     # chin. Protect the lash margin and mouth from added pigmentation.
@@ -2297,7 +2297,7 @@ def bake():
             * ramp(ty, 325, 350)
             * ramp(ty, 441, 399)
         )
-        pixels += (brow - pixels) * cheek[:, None] * 0.79
+        pixels += (brow - pixels) * cheek[:, None] * 0.52
         # Use the rim vertices rather than a luminance threshold to
         # distinguish reflected light on the tongue from lower lip skin.
         roll = (
@@ -2321,7 +2321,7 @@ def bake():
             + ramp(ty, 450, 419)
             + ramp(ty, 605, 635) * ramp(tx, 292, 269)
         )
-        pixels += np.clip(pigment, -13, 9) * grain[:, None] * 0.57
+        pixels += np.clip(pigment, -13, 9) * grain[:, None] * 0.35
         # Wrap a warm shadow beneath the lobe, into the mandibular angle.
         under = (
             ramp(abs(lx), 23, 43)
