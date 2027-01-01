@@ -199,6 +199,34 @@ async function start() {
     $(id).append(b);
     return b;
   }
+  let joyButton;
+  const intensity = document.createElement("input");
+  if (process.env.YUI_GEN2) {
+    const label = document.createElement("label");
+    intensity.type = "range";
+    intensity.max = "100";
+    intensity.value = "0";
+    label.append("笑顔の強さ ", intensity);
+    $("angles").prepend(label);
+    intensity.oninput = () => {
+      const amount = intensity.valueAsNumber / 100;
+      playing = false;
+      for (const el of $("moods").children)
+        el.classList.toggle("active", el === joyButton);
+      selected = {
+        rotation: studies.joy.rotation.map((a, i) =>
+          T.MathUtils.lerp(i === 1 ? 0.05 : 0, a, amount),
+        ),
+      };
+      selectPose();
+      expression = {
+        smile: amount,
+        blink: amount,
+        open: studies.joy.expression.open * amount,
+      };
+      draw();
+    };
+  }
   for (const [label, values] of Object.entries({
     自然: {},
     左を見る: { gaze: -1 },
@@ -216,6 +244,7 @@ async function start() {
   })) {
     const b = button("moods", label, () => {
       playing = false;
+      intensity.value = values === studies.joy ? "100" : "0";
       selected = values;
       selectPose();
       for (const el of $("moods").children) el.classList.remove("active");
@@ -223,6 +252,7 @@ async function start() {
       expression = values.expression ?? values;
       draw();
     });
+    if (values === studies.joy) joyButton = b;
   }
   for (const [label, a] of [
     ["正面", 0],
@@ -393,7 +423,8 @@ async function start() {
   main.onlostpointercapture = () => (main.onpointermove = null);
   window.onresize = resize;
   resize();
-  $("moods").firstChild.click();
+  if (process.env.YUI_GEN2 && location.hash === "#joy") joyButton.click();
+  else $("moods").firstChild.click();
   if (query.has("eyes")) {
     close = true;
     yaw.value = 0;

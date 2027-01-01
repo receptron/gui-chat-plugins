@@ -202,7 +202,7 @@ function bind(head, skin, lids, lips) {
   const p = new T.Vector3(),
     q = new T.Vector3(),
     tmp = new T.Vector3();
-  return () => {
+  return ({ smile = 0, open = 0 }) => {
     for (let i = 0; i < vertices.length; i++) {
       const v = vertices[i];
       if (!v.src) continue;
@@ -239,7 +239,7 @@ function bind(head, skin, lids, lips) {
       vertices[index].guide ??= new T.Vector3();
       vertices[index].guide
         .set(read(src.normal, 0), read(src.normal, 1), read(src.normal, 2))
-        .multiplyScalar(f);
+        .multiplyScalar(smoothstep(t, 0, 0.27));
     }
     for (const a of [pos, col, uv]) a.needsUpdate = true;
     relax(pos, 4, 0.46);
@@ -258,7 +258,13 @@ function bind(head, skin, lids, lips) {
       if (src !== skin.geometry.attributes) continue;
       p.fromBufferAttribute(normals, i);
       q.fromBufferAttribute(src.normal, id);
-      if (p.dot(q) > 0) p.lerp(q, 0.93 * (1 - w)).normalize();
+      if (p.dot(q) > 0)
+        p.lerp(
+          q,
+          0.93 *
+            (1 -
+              w * (1 - smile * open * 0.93 * smoothstep(-pos.getY(i), 38, 70))),
+        ).normalize();
       normals.setXYZ(i, p.x, p.y, p.z);
     }
     relax(normals, 5, 0.78);

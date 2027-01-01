@@ -68,4 +68,16 @@ for (const state of [
     assert(attr.array.every(Number.isFinite));
 }
 assert.deepEqual(g.attributes.position.array, rest);
+// A scrub backwards must recover the same cheek shape and shading.
+const snapshot = (amount) => {
+  pose({ smile: amount, blink: amount, open: 0.94 * amount });
+  return [
+    g.attributes.position.array.slice(),
+    g.attributes.normal.array.slice(),
+  ];
+};
+const levels = [0.1, 0.25, 0.5, 0.75, 1];
+const samples = levels.map(snapshot);
+for (const i of [2, 0, 4, 1, 3])
+  assert.deepEqual(snapshot(levels[i]), samples[i]);
 console.log({ vertices: adjacent.length, triangles: a.length / 3, loops });
