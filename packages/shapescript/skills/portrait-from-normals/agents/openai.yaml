@@ -1,0 +1,4 @@
+interface:
+  display_name: "Portrait from Normals"
+  short_description: "Build 3D likeness from normal maps and separate eye layers"
+  default_prompt: "Use $portrait-from-normals to turn a character sheet into a verifiable 3D portrait with moving eyes."
