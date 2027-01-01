@@ -544,8 +544,8 @@ def bake():
     wing = ramp(abs(x), 4, 13) * ramp(-y, 20, 35)
     nose = ramp(abs(x), 26, 13) * ramp(z, 72, 83) * ramp(-y, -4, 0) * ramp(-y, 56, 42)
     target = P[0].copy()
-    target[:, 0] += 0.42 * np.sign(x) * wing
-    target[:, 1] += ramp(-y, 15, 34) * (1.85 * wing)
+    target[:, 0] += 1.15 * np.sign(x) * wing
+    target[:, 1] += ramp(-y, 15, 34) * (1.72 * wing)
     # Ease the raised philtrum into the upper lip without folding it
     # over the columella. Keep the corners higher than the lip centre.
     mouth = ramp(z, 53, 80) * ramp(-y, 30, 44) * ramp(-P[1, :, 1], 102, 69)
@@ -773,10 +773,10 @@ def bake():
         lower = (groups[6] > 0.5) & (groups[4] < 0.5)
         rim = upper | lower
         delta = np.zeros_like(P[1])
-        center, width = 1.4, 24.8
+        center, width = 1.4, 25.55
 
         def lower_edge(q, v):
-            return -54.1 + 1.05 * q - 13.4 * v**1.15
+            return -54.1 + 1.05 * q - 14.1 * v**1.39
 
         for arc in (upper, lower):
             ids = np.flatnonzero(arc)
@@ -796,7 +796,9 @@ def bake():
             target = np.column_stack(
                 [
                     center + width * s,
-                    -54.1 + 1.05 * s + 3.35 * v if arc is upper else lower_edge(s, v),
+                    -54.1 + 0.28 * s + 2.76 * v + 0.57
+                    if arc is upper
+                    else lower_edge(s, v),
                     60 + (23.5 if arc is upper else 17.7) * v**1.35,
                 ]
             )
@@ -817,17 +819,20 @@ def bake():
         soften[rim] = 0
         for _ in range(10):
             P[1] += soften[:, None] * 0.35 * (neighbor_mean(P[1]) - P[1])
-        # Smooth the tongue dome and recess the tip behind the lip.
+        # Raise the dorsum into the opening. Advance just the tip,
+        # keeping the underside inside the jaw.
         for _ in range(9):
             P[1] += groups[8, :, None] * 0.43 * (neighbor_mean(P[1]) - P[1])
         a, h, d = P[1].T.copy()
         tongue = groups[8] * ramp(d, 28, 60)
-        P[1, :, 1] += tongue * (2.25 - 1.8 * ((a - 2) / 13) ** 2)
-        P[1, :, 2] -= tongue * 1.6
+        P[1, :, 1] += tongue * (
+            7.72 - 0.62 * ((a - 2) / 13) ** 2 - 0.016 * (d - 58) ** 2 + 0.21 * (d - 60)
+        )
+        P[1, :, 2] += tongue * (3.0 + 5.6 * ramp(P[1, :, 1], -75, -67))
         # Roll the tissue along each of the five lower lip rows.
         row = lower.copy()
         visited = row.copy()
-        for drop, bulge in [(0, 0), (1.3, 1.35), (3.3, 2.3), (5.4, 2.1), (7.1, 1.35)]:
+        for drop, bulge in [(0, 0), (1.6, 1.5), (3.6, 2.7), (6.1, 2.5), (8.1, 1.35)]:
             a, h, d = P[1].T.copy()
             q = (a - center) / width
             v = np.sqrt(np.maximum(0, 1 - q * q))
@@ -848,8 +853,8 @@ def bake():
         )
         pad = np.exp(-(((r - 32) / 8) ** 2) - ((h + 45) / 12) ** 2)
         face = groups[1] * ramp(d, 42, 57)
-        P[1, :, 2] += face * (0.88 * pad - 0.64 * fold)
-        P[1, :, 1] += face * (0.65 * pad + 0.48 * fold)
+        P[1, :, 2] += face * (2.4 * pad - 1.12 * fold)
+        P[1, :, 1] += face * (1.6 * pad + 1.1 * fold)
 
     shape_laugh_profile()
     refine_laugh()
@@ -866,11 +871,241 @@ def bake():
             * ramp(-h, 44, 51)
             * ramp(-h, 68, 57)
         )
-        P[1, :, 2] += joint * 2.6
+        P[1, :, 2] += joint * 1.8
         for _ in range(8):
-            P[1] += joint[:, None] * 0.41 * (neighbor_mean(P[1]) - P[1])
+            P[1] += joint[:, None] * 0.63 * (neighbor_mean(P[1]) - P[1])
 
     round_commissures()
+
+    def shape_lip_roll():
+        a, h, d = P[1].T.copy()
+        r = abs(a - 1.4)
+        lift = (
+            groups[0]
+            * ramp(d, 43, 60)
+            * np.exp(-(((r - 23) / 12) ** 2) - ((h + 55) / 11) ** 2)
+        )
+        P[1, :, 1] += lift * 1.8
+        P[1, :, 0] += lift * (a - 1.4) * 0.078
+
+        # Blend the underside of the lip into the labiomental fold.
+        smooth = groups[1] * ramp(d, 60, 74) * ramp(-h, 71, 75) * ramp(-h, 86, 80)
+        for _ in range(12):
+            P[1] += smooth[:, None] * 0.46 * (neighbor_mean(P[1]) - P[1])
+        # Roll the upper lip out of the philtrum. Hollow the crease on the
+        # inside of the cheek pad along the direction of the smile.
+        u = abs(a - 1.4)
+        ridge = (
+            np.exp(-(((h + 48 + 0.005 * u * u) / 3.2) ** 2) - (u / 20) ** 4)
+            * ramp(d, 61, 75)
+            * groups[1]
+        )
+        P[1, :, 2] += ridge * 0.7
+        P[1, :, 1] += ridge * 1.86
+        fold = (
+            np.exp(-(((u - 18 + 0.92 * (h + 44)) / 4.0) ** 2) - ((h + 44) / 9) ** 2)
+            * groups[1]
+            * ramp(d, 45, 60)
+        )
+        P[1, :, 2] -= 1.4 * fold
+        # Keep the lower rim rounded across the centre and soften the
+        # join where the upper vermilion rolls into the oral cavity.
+        roll = groups[1] * ramp(d, 68, 77) * np.exp(-((u / 17) ** 4))
+        lip = roll * (
+            0.72 * np.exp(-(((h + 73) / 3.5) ** 2))
+            + 0.55 * np.exp(-(((h + 49) / 3.2) ** 2))
+        )
+        for _ in range(5):
+            P[1] += lip[:, None] * 0.45 * (neighbor_mean(P[1]) - P[1])
+        # Restore a continuous convex roll across the midline.
+        x, y, z = P[1].T.copy()
+        lip_core = (
+            groups[1]
+            * np.exp(-(((y + 73) / 4.8) ** 2) - ((x - 1.4) / 9) ** 2)
+            * ramp(z, 70, 75)
+        )
+        for _ in range(10):
+            P[1] += lip_core[:, None] * 0.52 * (neighbor_mean(P[1]) - P[1])
+        P[1, :, 2] += lip_core * 0.4
+        # Lift the malar pad under the closed lids; keep the nose and temples fixed.
+        x, y, z = P[1].T.copy()
+        pad = (
+            groups[1]
+            * ramp(z, 38, 65)
+            * np.exp(-(((abs(x) - 34) / 16) ** 2) - ((y + 26) / 17) ** 2)
+        )
+        P[1, :, 2] += pad * 4.1
+        P[1, :, 1] += pad * 2.2
+        # Follow the same arc as the closed lash strip on both sides of the seam.
+        arc = np.exp(-(((abs(x) - 30) / 9.5) ** 2) - (y / 9) ** 2) * ramp(z, 58, 72)
+        P[1, :, 1] += 1.26 * arc
+
+    shape_lip_roll()
+
+    def balance_jaw():
+        # Continue the cheek into the jaw as one convex form. Pull the corner
+        # back into the cheek, leaving room for the lip to turn into the mouth.
+        x, y, z = P[1].T.copy()
+        r = abs(x - 1.4)
+        cheek = (
+            groups[0]
+            * ramp(z, 6, 43)
+            * ramp(r, 24, 42)
+            * np.exp(-(((y + 51) / 34) ** 2))
+        )
+        P[1, :, 0] += 0.06 * (x - 1.4) * cheek
+        P[1, :, 2] += 2.2 * cheek
+        fair = (
+            groups[0]
+            * ramp(z, 1, 29)
+            * ramp(-y, 28, 60)
+            * ramp(-y, 117, 99)
+            * np.maximum(ramp(r, 24, 40), ramp(-y, 74, 87))
+        )
+        for _ in range(20):
+            P[1] += fair[:, None] * 0.46 * (neighbor_mean(P[1]) - P[1])
+        # Let the mandible open down and slightly back. Preserve the
+        # philtrum, rather than drawing the upper lip up under the nose.
+        x, y, z = P[1].T.copy()
+        u = abs(x - 1.4)
+        release = (
+            ramp(-y, 39, 50) * ramp(-y, 94, 75) * ramp(z, 34, 70) * ramp(u, 43, 21)
+        )
+        P[1, :, 1] -= release * 4.07
+        chin = groups[0] * ramp(-y, 70, 89) * ramp(-y, 108, 91) * ramp(z, 29, 59)
+        P[1, :, 2] -= chin * 2.5
+        P[1, :, 0] += chin * (x - 1.4) * 0.115
+        P[1, :, 1] -= chin * 1.75
+
+    balance_jaw()
+
+    def lift_smile():
+        # Cross-section through the philtrum and upper vermilion.
+        x, y, z = P[1].T.copy()
+        r = abs(x - 1.4)
+        distance = -y - 0.003 * r * r
+        bow = groups[1] * ramp(z, 66, 82) * np.exp(-((r / 18) ** 4))
+        P[1, :, 2] += bow * (
+            0.85 * np.exp(-(((distance - 50) / 3.4) ** 2))
+            - 1.3 * np.exp(-(((distance - 45) / 2.0) ** 2))
+        )
+        # Form a shallow cup across the lower vermilion, keeping the edges soft.
+        lip = groups[1] * ramp(z, 64, 77) * np.exp(-((r / 19) ** 4))
+        P[1, :, 2] += lip * (
+            1.6 * np.exp(-(((y + 75 - 0.019 * r * r) / 4) ** 2))
+            - 1.5 * np.exp(-(((y + 81 - 0.01 * r * r) / 3.8) ** 2))
+        )
+        # Draw the corners back along the arch. The displacement peaks
+        # just behind the lip seam and fades over the surrounding cheek.
+        x, y, z = P[1].T.copy()
+        r = abs(x - 1.4)
+        pull = (
+            groups[0]
+            * ramp(z, 39, 60)
+            * np.exp(-(((r - 27) / 11) ** 2) - ((y + 54) / 12) ** 2)
+        )
+        P[1, :, 0] += pull * (x - 1.4) * 0.079
+        P[1, :, 1] += pull * 1.75
+        P[1, :, 2] -= pull * 2.56
+        # Raise a soft crescent just below the lashes.
+        height = y + 7 + 0.024 * (r - 31) ** 2
+        crescent = (
+            groups[1]
+            * ramp(z, 38, 63)
+            * np.exp(-((height / 5.8) ** 2) - ((r - 31) / 14) ** 4)
+        )
+        mid = (
+            groups[1]
+            * ramp(z, 40, 65)
+            * np.exp(-(((r - 37) / 14) ** 2) - ((y + 27) / 17) ** 2)
+        )
+        P[1, :, 2] += 2.08 * crescent + 1.4 * mid
+        P[1, :, 1] += 0.85 * crescent + 3.1 * mid
+        P[1, :, 2] -= (
+            1.7
+            * np.exp(-(((r - 19) / 8) ** 2) - ((y + 28) / 13) ** 2)
+            * ramp(z, 60, 73)
+        )
+
+    lift_smile()
+
+    def finish_profile():
+        # Round the wing transition and preserve nasal length in both poses.
+        for pose in P:
+            a, h, d = pose.T.copy()
+            tip = ramp(d, 84, 101) * np.exp(-(((h + 34) / 14) ** 2))
+            pose[:, 2] -= tip * 2.65
+            rim = ramp(d, 82, 90) * np.exp(
+                -(((h + 38) / 5.0) ** 2) - ((abs(a) - 9) / 5.2) ** 2
+            )
+            for _ in range(4):
+                pose += rim[:, None] * 0.43 * (neighbor_mean(pose) - pose)
+        # Carry the soft cheek around the sides of the chin. Smooth only the
+        # visible tissue, locking the vermilion, nose opening and ear.
+        x, y, z = P[1].T.copy()
+        r = abs(x - 1.4)
+        side = (
+            groups[1]
+            * ramp(r, 20, 36)
+            * ramp(z, 5, 32)
+            * np.exp(-(((y + 72) / 17) ** 2))
+        )
+        P[1, :, 0] += side * (x - 1.4) * 0.082
+        P[1, :, 2] += side * 1.65
+        P[1, :, 1] -= side * 1.7
+        plane = (
+            groups[1]
+            * np.exp(-(((r - 15) / 6.0) ** 2) - ((y + 36) / 7.8) ** 2)
+            * ramp(z, 68, 80)
+        )
+        for _ in range(14):
+            P[1] += (side * 0.48 + plane * 0.28)[:, None] * (neighbor_mean(P[1]) - P[1])
+        # Blend the lower cheeks across the body of the jaw. Keep the
+        # mental crease and the chin tip out of the smoothing mask.
+        x, y, z = P[1].T.copy()
+        r = abs(x - 1.4)
+        jaw = (
+            groups[0]
+            * ramp(z, 4, 40)
+            * ramp(-y, 56, 75)
+            * ramp(-y, 111, 97)
+            * ramp(r, 12, 29)
+        )
+        for _ in range(18):
+            P[1] += jaw[:, None] * 0.52 * (neighbor_mean(P[1]) - P[1])
+        P[1, :, 0] += 0.052 * x * jaw
+        P[1, :, 1] -= 2.1 * jaw
+        # Roll the nasal tip up around the bridge with the laugh.
+        nasal = groups[0] * ramp(z, 80, 93) * ramp(-y, 13, 34) * ramp(-y, 49, 41)
+        P[1, :, 1] += nasal * 0.85
+        P[1, :, 2] += nasal * 0.52
+        P[:, :, 0] += np.sign(P[0, :, 0]) * auricle * 2.9
+        P[:, :, 2] += auricle * 1.7
+
+    finish_profile()
+
+    def round_inner_lip():
+        # Fit the final lower rim to a continuous parabola, distributing
+        # the correction over adjacent rows to avoid a pinch at the midline.
+        x, y, z = P[1].T.copy()
+        u = x - 1.4
+        rim = (groups[6] > 0.5) & (groups[4] < 0.5)
+        delta = np.zeros_like(P[1])
+        delta[rim, 1] = -72.4 + 0.020 * u[rim] ** 2 + 0.033 * u[rim] - y[rim]
+        delta[rim, 2] = 79.1 - 0.033 * u[rim] ** 2 - z[rim]
+        weight = (
+            groups[0]
+            * ramp(abs(u), 22, 11)
+            * ramp(z, 62, 74)
+            * ramp(-y, 55, 67)
+            * ramp(-y, 83, 74)
+        )
+        for _ in range(12):
+            delta[~rim] = neighbor_mean(delta)[~rim]
+        P[1] += weight[:, None] * delta
+        P[1, :, 1] -= groups[8] * (-0.48 + 2.4 * ramp(z, 75, 54))
+
+    round_inner_lip()
 
     px, py, pz = sample(P[0]).T
     u, v = 149 - pz, 119 - py
@@ -925,8 +1160,12 @@ def bake():
     pixels = base + (rgb - base) * alpha[:, None]
     pixels[(sock > 0.25) | (gums > 0.25) | (bottom > 0.25)] = [45, 15, 14]
     inside = tongue > 0.25
-    pixels[inside] = np.array([148, 61, 54]) * (
-        0.28 + 0.72 * ramp(pz[inside], 37, 70)[:, None]
+    # Darken the median groove, retain warm bounce around the tip.
+    groove = np.exp(-(((px[inside] - 2) / 1.35) ** 2)) * ramp(pz[inside], 62, 48)
+    pixels[inside] = (
+        (1 - 0.15 * groove[:, None])
+        * np.array([191, 96, 83])
+        * (0.28 + 0.72 * ramp(pz[inside], 37, 70)[:, None])
     )
     # Projected eye pigment must stay on the eyeball. The foreground
     # lower lid travels across the iris and needs its own warm skin tone.
@@ -1018,6 +1257,70 @@ def bake():
     fine = variation(0.82) * 2.1 + variation(1.58) * 0.95
     colour[region] += warmth[:, None] * [0.5, 1, 1.2] + fine[:, None]
     pixels += (colour - pixels) * throat[:, None]
+    # Fade projected portrait marks that stretch across the lateral jaw.
+    sidewall = (
+        ramp(abs(px), 30, 42) * ramp(-py, 42, 59) * ramp(pz, 29, 58) * ramp(-py, 88, 70)
+    )
+    pixels += (np.array([220.0, 159, 122]) - pixels) * sidewall[:, None] * 0.8
+    # Continue the soft flush and speckling onto the underpainted sides.
+    malar = (
+        ramp(pz, 31, 58)
+        * ramp(abs(px), 17, 29)
+        * np.exp(-(((abs(px) - 42) / 17) ** 2) - ((py + 22) / 15) ** 2)
+    )
+    rng = np.random.default_rng(348)
+    selected = malar > 0.01
+    mx, my = px[selected], py[selected]
+    speckles = np.zeros_like(mx)
+    for side in (-1, 1):
+        for cx, cy, radius in zip(
+            rng.normal(36, 11, 78), rng.normal(-22, 7, 78), rng.uniform(0.2, 0.72, 78)
+        ):
+            hit = (abs(mx - side * cx) < 2) & (abs(my - cy) < 2)
+            speckles[hit] += np.exp(
+                -((mx[hit] - side * cx) ** 2 + (my[hit] - cy) ** 2) / radius**2
+            )
+    pixels[selected] += malar[selected, None] * (
+        [1, -2, -1] - speckles[:, None] * [13, 17, 13]
+    )
+    # Small, object-attached variations below the blush and over the
+    # chin. Protect the lash margin and mouth from added pigmentation.
+    flesh = (
+        sample(groups[1, :, None])[:, 0]
+        * ramp(pz, 14, 42)
+        * ramp(-py, 6, 20)
+        * ramp(-py, 100, 81)
+    )
+    flesh *= np.maximum(ramp(abs(px), 22, 35), ramp(-py, 47, 36))
+    pixels += rng.standard_normal(len(px))[:, None] * flesh[:, None] * [2.1, 2.4, 2.3]
+    # A line from the original closed lips stretches into the open
+    # mouth. Replace it with a gradient around the inner lower rim.
+    lx, ly, lz = sample(P[1]).T
+    r = abs(lx - 1.4)
+    drop = -ly - 72.4 + 0.020 * r * r + 0.033 * (lx - 1.4)
+    lip = (
+        sample(groups[6, :, None])[:, 0]
+        * ramp(r, 23, 12)
+        * ramp(lz, 60, 75)
+        * ramp(drop, 5, 1)
+    )
+    vermilion = np.array([98, 39, 33]) + ramp(drop, -1.4, 2.9)[:, None] * [112, 81, 65]
+    pixels += lip[:, None] * 0.74 * (vermilion - pixels)
+    # Taper reflected light across the curved lower lip.
+    glint = np.exp(-(((drop - 3.65) / 0.76) ** 2) - ((lx - 7) / 5.7) ** 2) * lip
+    pixels += glint[:, None] * [19, 20, 19]
+    # Remove the flat, projected nostril shadow below the physical opening.
+    wing = ramp(pz, 82, 88) * np.exp(
+        -(((abs(px) - 8.5) / 5.1) ** 4) - ((py + 39) / 4.8) ** 4
+    )
+    pixels += (np.array([212, 143, 112]) - pixels) * wing[:, None] * 0.87
+    # Warm the inside of the smile and deepen its upper recess.
+    inner = (sock > 0.25) | (gums > 0.25) | (bottom > 0.25)
+    pixels[inner] = np.array([34, 11, 10]) + ramp(-ly[inner], 54, 73)[:, None] * [
+        39,
+        12,
+        11,
+    ]
     # The template separates inner skin from the visible nose rim.
     # Solve for a smooth depth with the exterior held at zero, so the
     # passage tapers inward without moving the bridge, tip or alae.
@@ -1036,20 +1339,21 @@ def bake():
             1 + np.bincount(src, weights=passage[dst], minlength=len(x)) / count
         )
     passage /= max(1, passage.max())
-    P[:, :, 1] += 4.5 * passage
+    P[:, :, 1] += 3.7 * passage
     P[:, :, 2] -= 2.6 * passage
     for pose in P:
         for _ in range(3):
-            pose[inside] += 0.37 * (neighbor_mean(pose) - pose)[inside]
+            pose[inside] += 0.57 * (neighbor_mean(pose) - pose)[inside]
     # Bake recessed warm walls and occlusion into the shared atlas.
     depth = sample(passage[:, None])[:, 0]
-    shade = ramp(depth, 0, 0.16)
+    shade = ramp(depth, 0, 0.23)
     wall = (
-        np.array([93, 41, 32])
-        + (np.array([29, 10, 10]) - np.array([93, 41, 32]))
+        np.array([116, 68, 52])
+        + (np.array([78, 38, 28]) - np.array([116, 68, 52]))
         * ramp(depth, 0.14, 0.65)[:, None]
     )
     pixels += (wall - pixels) * shade[:, None]
+
     atlas = np.zeros((size, size, 3), np.uint8)
     atlas[Y, X] = np.clip(pixels, 0, 255)
     # Some template triangles at the tear ducts have zero area before
@@ -1059,11 +1363,19 @@ def bake():
     tear = (
         (keys[:, 1:] == 0).all(axis=1) & (P[0, ids, 1] > -15) & (groups[0, ids] > 0.5)
     )
-    pad = 16
+    # Opening the sealed lips exposes previously degenerate triangles.
+    # Give them a warm transition from the vermilion into the mouth.
+    seam = (
+        (keys[:, 1:] == 0).all(axis=1) & (groups[4, ids] > 0.5) & (P[1, ids, 1] < -40)
+    )
+    pad = 40
     atlas = np.pad(atlas, ((0, 0), (0, pad), (0, 0)), mode="edge")
     atlas[:, size + 4 :] = [86, 42, 34]
     keys[:, 1] *= size / (size + pad)
     keys[tear, 1:] = [(size + 10) / (size + pad), 0.5]
+    atlas[:, size + 20 :] = np.linspace([75, 28, 23], [179, 91, 72], 20)
+    keys[seam, 1] = (size + 22 + 15 * ramp(P[1, ids[seam], 2], 57, 72)) / (size + pad)
+    keys[seam, 2] = 0.5
     Image.fromarray(atlas).save("skin.png")
     # Open the lower lid in the relaxed pose without moving the iris
     # or transferring its painted edge to the moving skin.

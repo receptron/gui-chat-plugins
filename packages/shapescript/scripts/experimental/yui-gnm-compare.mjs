@@ -170,6 +170,7 @@ writeFileSync(
       last;
     const t = $("amount"),
       y = $("yaw");
+    if (location.hash === "#right45") y.value = "45";
     function draw() {
       if (!ready) return;
       t.nextElementSibling.value = Math.round(+t.value) + "%";

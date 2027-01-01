@@ -3034,6 +3034,25 @@ export function addHair(head, animate = false) {
       fibers.push({ start, m: 13, n: 7 });
     }
   }
+  if (animate) {
+    // Let the bob frame the GNM cheek rather than following its outline.
+    // Open out the ends below the ears and sweep the fringe over the brow.
+    for (let i = 0; i < p.length; i += 3) {
+      const x = p[i],
+        y = p[i + 1],
+        z = p[i + 2],
+        side = Math.sign(x);
+      const ends =
+        T.MathUtils.smoothstep(Math.abs(x), 48, 80) * falloff((y + 42) / 44, 0);
+      const sweep =
+        falloff((x + 29) / 35, (y - 29) / 25) *
+        T.MathUtils.smoothstep(z, 50, 78);
+      p[i] +=
+        side * ends * (6 + 3 * Math.sin(0.066 * z + 0.045 * y)) + 5 * sweep;
+      p[i + 1] -= 6 * sweep + ends * 3 * Math.sin(0.096 * z);
+      p[i + 2] += sweep * 4 + ends * 4;
+    }
+  }
   const g = new T.BufferGeometry();
   g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
   g.setAttribute("position", new T.Float32BufferAttribute(p, 3));
