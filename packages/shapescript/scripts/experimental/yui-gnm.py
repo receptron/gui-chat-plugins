@@ -204,6 +204,25 @@ def bake():
         np.column_stack([tri.ravel(), U.reshape(-1, 2)]), axis=0, return_inverse=True
     )
     ids = keys[:, 0].astype(int)
+    # The portraits constrain the face, but neither sees the occiput. Restore
+    # the GNM cranial vault with a single rest-space offset for both poses.
+    template = a["template_vertex_positions"] * 1000 - [0, 303, 25]
+    rear = ramp(-template[:, 2], 0, 62) * ramp(template[:, 1], -99, -40)
+    offset = (template * [0.845, 0.89, 0.92] - V[0] * [0.805, 0.89, 0.85]) * rear[
+        :, None
+    ]
+    edges = tri[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2)
+    src, dst = edges.T
+    count = np.bincount(src, minlength=len(V[0])).clip(1)
+
+    def neighbor_mean(values):
+        return np.column_stack(
+            [
+                np.bincount(src, weights=axis[dst], minlength=len(values)) / count
+                for axis in values.T
+            ]
+        )
+
     P = V.copy()
     for j, p in enumerate(P):
         x, y, z = V[j].T
@@ -222,7 +241,7 @@ def bake():
         neck = ramp(-y, 64, 100) * ramp(z, 74, 38)
         p[:, 0] *= 1 - 0.23 * neck
         p[:, 2] -= neck * 6
-        p[:, 2] += ramp(-z, 8, 64) * 17
+        p += offset
         p[:, 2] -= j * 3 * ramp(-y, 90, 112) * ramp(z, 46, 75)
         p[:, 0] -= x * 0.06 * j * np.exp(-(((y + 71) / 19) ** 2)) * ramp(z, 45, 76)
         p[:, 1] += ramp(abs(x), 60, 85) * ramp(z, 55, 10) * 8
@@ -231,18 +250,12 @@ def bake():
         p[:, [0, 2]] *= 1 - 0.43 * collar[:, None]
         # Relax the underside only. The shared mask keeps the two poses aligned.
         mask = ramp(-V[0, :, 1], 65, 102) * ramp(V[0, :, 2], 85, 50) * groups[1]
-        edges = tri[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2)
-        src, dst = edges.T
-        count = np.bincount(src, minlength=len(p)).clip(1)
         for _ in range(4):
-            mean = np.column_stack(
-                [
-                    np.bincount(src, weights=axis[dst], minlength=len(p)) / count
-                    for axis in p.T
-                ]
-            )
-            p += (mean - p) * mask[:, None] * 0.55
+            p += (neighbor_mean(p) - p) * mask[:, None] * 0.55
     keep = V[0, tri, 1].min(1) > -124
+    # Finish the exposed cut ring in the anatomy view.
+    cut = np.intersect1d(tri[keep], tri[~keep])
+    P[:, cut, 1] = -109
     if not np.isfinite(P).all() or len(P) != 2:
         raise ValueError("Invalid portrait coordinates")
     json.dump(

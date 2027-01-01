@@ -208,6 +208,10 @@ async function start() {
   window.onresize = resize;
   resize();
   if (location.hash === "#joy") $("portrait").click();
+  if (location.hash === "#skull") {
+    $("clay").click();
+    $("side").click();
+  }
   window.ready = true;
 }
 start().catch((e) => {
