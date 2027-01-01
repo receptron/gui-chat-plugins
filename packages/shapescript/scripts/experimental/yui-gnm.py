@@ -562,6 +562,7 @@ def bake():
     P[1, :, 1] += roll * (-42 + 0.49 * (y + 42) - P[1, :, 1])
     P[1, :, 2] += roll * 1.75 * np.exp(-(((y + 55) / 4.8) ** 2))
     P[1] += nose[:, None] * (target - P[1])
+
     # Continue the GNM surface down to the shirt. Blend into an elliptical
     # section below the jaw so there is no second neck crossing the chin.
     x, y, z = V[0].T
@@ -640,6 +641,62 @@ def bake():
     rise = anterior * (2.0 * band - 2.6 * notch + 1.85 * clavicle)
     P[:, :, 2] += rise
     P[:, :, 0] += rise * (cx - 2) / 48
+
+    def refine_laugh():
+        # Carry the soft tissue over the opening jaw without pulling the
+        # mouth corners' lateral stretch into the chin.
+        x, y, z = P[0].T.copy()
+        side = abs(x)
+        jaw = ramp(-y, 64, 82) * ramp(z, 8, 44) * groups[1]
+        support = ramp(side, 12, 33) * ramp(-y, 44, 72) * ramp(z, 9, 43) * groups[1]
+        rest = P[0].copy()
+        rest[:, 1] -= 4.1 * ramp(z, 20, 68)
+        rest[:, 2] -= 7.9 * ramp(z, 19, 71)
+        P[1] += np.maximum(0.69 * jaw, 0.56 * support)[:, None] * (rest - P[1])
+        P[1, :, 0] += 0.094 * x * support
+        P[1, :, 2] += 3.6 * support
+        mask = np.maximum(jaw, support)
+        for _ in range(16):
+            P[1] += 0.36 * mask[:, None] * (neighbor_mean(P[1]) - P[1])
+
+        X, Y, Z = P[1].T.copy()
+        lip = ramp(Z, 56, 72) * ramp(-y, 44, 55) * ramp(-y, 83, 71)
+        distance = abs(X - 1.2)
+        upper = ramp(-Y, 65, 51)
+        P[1, :, 1] += lip * (
+            1.1 * upper * np.exp(-((distance / 11) ** 2))
+            + 0.4 * ramp(distance, 10, 29)
+            + 0.6
+            + 2.1 * (1 - upper)
+        )
+        P[1, :, 0] -= 0.097 * (X - 1.2) * lip
+        P[1, :, 2] += lip * (0.8 * upper - 0.45)
+        corner = (
+            np.exp(-(((distance - 27) / 13) ** 2) - ((y + 58) / 24) ** 2)
+            * ramp(Z, 32, 63)
+            * ramp(side, 9, 19)
+        )
+        P[1, :, 1] += 2.25 * corner
+        P[1, :, 2] -= 1.4 * corner
+
+        # Round the lower lip, keeping the opening tucked behind its rim.
+        rim = np.exp(
+            -(((Y + 71 + 0.015 * distance**2) / 6) ** 2) - (distance / 19) ** 2
+        ) * ramp(Z, 66, 79)
+        P[1, :, 2] += 0.55 * rim
+        P[1, :, 1] += 0.6 * rim
+        cheek = ramp(side, 17, 38) * ramp(-y, 17, 47) * ramp(z, 8, 42) * groups[1]
+        for _ in range(32):
+            P[1] += 0.45 * cheek[:, None] * (neighbor_mean(P[1]) - P[1])
+
+        chin = ramp(-y, 70, 91) * ramp(z, 36, 66)
+        P[1, :, 1] += chin * 2.6
+        P[1, :, 0] += chin * x * 0.07
+        P[1, :, 2] += (
+            np.exp(-(((y + 77) / 8) ** 2) - (x / 22) ** 2) * ramp(z, 60, 75) * 1.6
+        )
+
+    refine_laugh()
     px, py, pz = sample(P[0]).T
     u, v = 149 - pz, 119 - py
     jaw = edge(np.clip(u, 75, 155))
