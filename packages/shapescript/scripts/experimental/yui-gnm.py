@@ -696,6 +696,76 @@ def bake():
             np.exp(-(((y + 77) / 8) ** 2) - (x / 22) ** 2) * ramp(z, 60, 75) * 1.6
         )
 
+    def shape_laugh_profile():
+        x, y, z = P[0].T
+        X, Y, Z = P[1].T.copy()
+        r = abs(X - 1.3)
+        # Restore cheek volume below the lifted corners.
+        outer = groups[1] * ramp(z, 3, 42) * ramp(-y, 25, 62)
+        fullness = outer * np.exp(-(((y + 69) / 26) ** 2)) * ramp(abs(x), 14, 40)
+        P[1, :, 0] += x * 0.067 * fullness
+        P[1, :, 2] += 1.3 * fullness
+        soft = outer * np.maximum(ramp(r, 17, 35), ramp(-Y, 70, 88))
+        for _ in range(18):
+            P[1] += 0.39 * soft[:, None] * (neighbor_mean(P[1]) - P[1])
+        # Sweep the lip corners back along the arch.
+        mouth = ramp(-y, 43, 56) * ramp(-y, 84, 69) * ramp(Z, 49, 73)
+        P[1, :, 2] -= mouth * (1.6 * ramp(r, 7, 25) + 0.4)
+        P[1, :, 0] -= mouth * (X - 1.3) * 0.048
+        P[1, :, 1] += mouth * (0.45 * ramp(r, 15, 25) - 0.3)
+        P[1, :, 1] -= 0.7 * groups[8] * ramp(Z, 20, 61)
+        skin = (
+            groups[1]
+            * ramp(z, 10, 50)
+            * ramp(-y, 17, 49)
+            * np.maximum(ramp(r, 17, 33), ramp(-Y, 71, 83))
+        )
+        for _ in range(25):
+            P[1] += 0.40 * skin[:, None] * (neighbor_mean(P[1]) - P[1])
+        lower = groups[1] * ramp(-Y, 69, 93) * ramp(z, 29, 76)
+        P[1, :, 2] += lower * 4.3
+        P[1, :, 1] -= lower * 2.4
+        P[1, :, 0] += lower * (X - 1) * 0.094
+        # Fair the jaw transition across the face/neck boundary.
+        border = (
+            ramp(-y, 48, 76)
+            * ramp(-y, 117, 97)
+            * ramp(z, 1, 28)
+            * groups[0]
+            * np.maximum(ramp(r, 21, 37), ramp(-Y, 76, 88))
+        )
+        for _ in range(29):
+            P[1] += 0.44 * border[:, None] * (neighbor_mean(P[1]) - P[1])
+        a, h, d = P[1].T.copy()
+        edge = np.exp(-(((h + 52) / 7.4) ** 2)) * ramp(d, 54, 71) * ramp(-y, 41, 50)
+        P[1, :, 1] += edge * (
+            1.45 * np.exp(-(((a + 13) / 7.5) ** 2))
+            + 1.06 * np.exp(-(((a - 14) / 5.5) ** 2))
+            - 1.7 * ramp(a, 14, 26)
+        )
+        P[1, :, 1] -= (
+            0.66 * np.exp(-(((h + 71) / 6) ** 2) - (a / 15) ** 2) * ramp(d, 67, 78)
+        )
+        a, h, d = P[1].T.copy()
+        neck = groups[0] * ramp(-h, 72, 93) * ramp(-h, 133, 108)
+        P[1, :, 1] += neck * (
+            7.8 * np.exp(-(((d - 35) / 19) ** 2))
+            - 2.0 * np.exp(-(((d - 65) / 10) ** 2))
+        )
+        P[1, :, 2] += neck * 1.6 * ramp(d, 37, 59)
+        P[1, :, 0] += neck * a * 0.08 * ramp(d, 25, 60)
+        P[1, :, 1] += 0.95 * np.exp(-(((h + 71) / 9) ** 2)) * ramp(d, 55, 74)
+        a, h, d = P[1].T.copy()
+        roundness = (
+            ramp(abs(a), 13, 37)
+            * ramp(d, 0, 45)
+            * np.exp(-(((h + 72) / 23) ** 2))
+            * groups[0]
+        )
+        P[1, :, 0] += a * roundness * 0.065
+        P[1, :, 2] += roundness * 1.6
+
+    shape_laugh_profile()
     refine_laugh()
     px, py, pz = sample(P[0]).T
     u, v = 149 - pz, 119 - py

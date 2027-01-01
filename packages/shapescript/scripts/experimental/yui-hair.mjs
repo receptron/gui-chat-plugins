@@ -2956,6 +2956,9 @@ export function addHair(head, animate = false) {
     for (let j = start; j < start + (m + 1) * n * 3; j += 3) {
       const back = T.MathUtils.smoothstep(-p[j + 2], 28, 94);
       const down = T.MathUtils.smoothstep(118 - p[j + 1], 0, 63);
+      const nape = T.MathUtils.smoothstep(-p[j + 1], 24, 83);
+      p[j + 1] += nape * (19 + 4 * sin(p[j] * 0.34));
+      p[j] *= 1 - 0.12 * nape;
       p[j + 2] += back * down * (n === 52 ? 22 : 19);
     }
   }
@@ -2991,6 +2994,44 @@ export function addHair(head, animate = false) {
           .fromArray(p, offset + 3 * j)
           .lerp(center, mix)
           .toArray(p, offset + 3 * j);
+    }
+  }
+  // A short inner row frames the lobes. Keep the roots behind the ear
+  // and fan the ends out over the dark underside of the bob.
+  for (const side of [-1, 1]) {
+    for (let k = 0; k < 10; k++) {
+      const u = k / 9;
+      const path = new T.CatmullRomCurve3([
+        new V(side * (85 - 11 * u), -8, -13 - 12 * u),
+        new V(side * (79 - 13 * u), -39, -11 - 6 * u),
+        new V(side * (67 - 11 * u), -62 + 7 * u, -3 - 7 * u),
+        new V(side * (57 - 12 * u), -78 + 12 * u, -6 - 8 * u),
+        new V(
+          side * (62 - 19 * u + 6 * cos(k * 4)),
+          -86 + 11 * u + 6 * sin(2 * k),
+          -17 - 8 * u,
+        ),
+      ]);
+      const start = p.length;
+      grid(
+        13,
+        7,
+        (t) => {
+          const at = path.getPoint(t);
+          const w = (3.7 + 1.1 * cos(4 * k)) * Math.pow(sin(PI * t), 0.6);
+          return (v) => [
+            new V(
+              at.x + side * w * cos(2 * PI * v),
+              at.y - 0.38 * w * cos(2 * PI * v),
+              at.z + 0.63 * w * sin(2 * PI * v),
+            ),
+            (0.89 + 0.34 * cos(3 * k)) * (0.62 + 0.35 * sin(2 * PI * v)),
+          ];
+        },
+        true,
+        true,
+      );
+      fibers.push({ start, m: 13, n: 7 });
     }
   }
   const g = new T.BufferGeometry();
