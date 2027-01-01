@@ -5638,6 +5638,21 @@ it("publishes a terrain part pinned to its archive, and gives it to whoever impo
   );
   const reopened = await them(PRESENT_TOOL, { draft });
   assert.equal(modelUrlOf(reopened), pinnedUrl(one?.id, key));
+  // The draft's own page, opened by its bare link, is told where that
+  // archive is: nothing else there names it.
+  const saved = db.raw
+    .prepare("SELECT script,source FROM drafts WHERE id=?")
+    .get(String(draft));
+  const { draftPartMaps } = await import("../src/parts");
+  assert.deepEqual(
+    await draftPartMaps(
+      db,
+      ORIGIN,
+      String(saved?.source),
+      String(saved?.script),
+    ),
+    { modelUrl: pinnedUrl(one?.id, key) },
+  );
   assert.deepEqual(
     [publishOf(reopened)?.partTerrain, publishOf(reopened)?.modelId],
     [true, undefined],
