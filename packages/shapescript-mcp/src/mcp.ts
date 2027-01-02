@@ -3446,6 +3446,14 @@ async function frames(
           script: expanded,
         } = await resolveKept(sharing.db, loaded.source, loaded.script);
         if (loaded.source === loaded.script) script = expanded;
+        // Imported maps are pictures to the renderer, not surfaces, here as
+        // for a draft of textured parts alone: scripts/renderService.ts
+        // takes one map (texture.png) at the map budget and holds every
+        // other picture to the reference budget, and refuses a job past it
+        // (400). So a second large map is left out of the frames, as it
+        // was before a terrain part could stand beside it, and is not sent
+        // whole to be refused. Raising the renderer's bounds is its own
+        // change (RENDER-PREFLIGHT.md), in both places together.
         if (images.size)
           sent = {
             ...sent,
