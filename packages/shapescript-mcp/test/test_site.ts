@@ -5788,6 +5788,18 @@ it("shows and shares a terrain part beside a textured part from their pinned fil
     ),
     files,
   );
+  assert.match(wordsOf(shown), /Sharing keeps no copy of them/);
+  // A renderer asked for frames of the draft is handed the archive too.
+  const host = swatchHost();
+  const rendering = callsAs({
+    ...bob,
+    env: { ...bob.env, animation: host.animation },
+  });
+  fine(await rendering("render_frames", { draft, times: [0] }));
+  assert.equal(
+    (host.jobs[0] as { glb?: string }).glb,
+    Buffer.from(zip).toString("base64"),
+  );
   // Something of the caller's own beside them is still one file too many.
   const own = await them(SHARE_TOOL, {
     title: "Round",
@@ -5807,6 +5819,20 @@ it("shows and shares a terrain part beside a textured part from their pinned fil
   const round = await them(SHARE_TOOL, { draft, acceptLicense: true });
   assert.deepEqual(filesOf(round), files);
   assert.equal(published, 0);
+  assert.match(wordsOf(round), /stops drawing if one of them is withdrawn/);
+  // (With a renderer the map is read as pixels: still not sent as pixels.)
+  const drawn = fine(
+    await rendering(SHARE_TOOL, {
+      draft,
+      acceptLicense: true,
+      update: round.structuredContent?.id,
+    }),
+  );
+  assert.deepEqual(filesOf(drawn), files);
+  assert.equal(
+    (drawn._meta?.shape as { textures?: unknown }).textures,
+    undefined,
+  );
   const id = round.structuredContent?.id;
   assert.equal(keyOf(id), null);
   const html = await (

@@ -1992,12 +1992,26 @@ async function share(
   }
   const maps = { assets };
   const bundle = Object.keys(assets).some((name) => name !== "texture.png");
+  // A terrain part beside textured parts: two files, and a work keeps one.
+  // Every one of them is a pinned version's own public file (nothing of the
+  // caller's was sent), so the work keeps no copy and is shown from the pins
+  // in its source, as a draft is.
+  const pins =
+    !!env.glb &&
+    !!partTerrain &&
+    Object.keys(assets).length > 0 &&
+    !!source &&
+    source !== given.script &&
+    args.textures == null &&
+    args.textureImage == null &&
+    args.texture_id == null;
   const built = await build(given.script, withPictures(env, maps), undefined, {
     authoring: true,
     fontFetch: env.fontFetch,
     glb: env.glb,
     expanded: !!source && source !== given.script,
-    remote: bundle ? assets : undefined,
+    // (Maps the View fetches by address are never sent to it as pixels.)
+    remote: bundle || pins ? assets : undefined,
   });
   if (!built.ok)
     return failed(
@@ -2098,19 +2112,6 @@ async function share(
   const pixels = maps.assets["texture.png"];
   const store = env.textureStore;
   let assetKey: string | undefined;
-  // A terrain part beside textured parts: two files, and a work keeps one.
-  // Every one of them is a pinned version's own public file (nothing of the
-  // caller's was sent), so the work keeps no copy and is shown from the pins
-  // in its source, as a draft is.
-  const pins =
-    !!env.glb &&
-    !!partTerrain &&
-    !!(pixels || bundle) &&
-    !!source &&
-    source !== given.script &&
-    args.textures == null &&
-    args.textureImage == null &&
-    args.texture_id == null;
   if (env.glb && (pixels || bundle) && !pins)
     return failed(
       isPhysics(env.glb.bytes)
@@ -2232,6 +2233,11 @@ async function share(
       ...(stream
         ? [
             "The page loads pinned levels on demand and depends on those parts remaining public.",
+          ]
+        : []),
+      ...(pins
+        ? [
+            "No copy of the terrain part's archive or of the textured parts' maps is kept with it: the page draws them from those pinned part versions, and stops drawing if one of them is withdrawn. Tell the user so.",
           ]
         : []),
       "No picture of it is made here, so its address posted on X shows words alone.",
@@ -3381,9 +3387,11 @@ async function besideReference(
 
 async function frames(
   args: Record<string, unknown>,
-  { env, request, user }: Calling,
+  { env: given, request, user }: Calling,
   sent: Sent,
 ): Promise<ToolResult> {
+  // (A draft that imports a terrain part is given its archive below.)
+  let env = given;
   const refused = (why: string): ToolResult =>
     failed(`No frames were drawn: ${why}.`);
   // All that can be refused is, before anything is built or read.
@@ -3418,12 +3426,13 @@ async function frames(
     script = loaded.script;
     if (
       loaded.source &&
-      (loaded.source === loaded.script || loaded.script.includes("texture.png"))
+      (loaded.source === loaded.script || importsFile(loaded.script))
     ) {
       try {
         const {
           image,
           images,
+          terrain,
           script: expanded,
         } = await resolveParts(
           sharing.db,
@@ -3443,6 +3452,8 @@ async function frames(
           const { asset } = await importedImage(env, image, args);
           sent = { ...sent, assets: { ...sent.assets, "texture.png": asset } };
         }
+        if (terrain)
+          env = { ...env, glb: await importedTerrain(env, terrain, args) };
       } catch (error) {
         return refused(String(error));
       }
@@ -4078,7 +4089,7 @@ async function present(
       ? " with this title and script (which publishes it WITHOUT the synthesized voice: tell the user first)"
       : " with this title and script";
   const sharing = shares(env)
-    ? ` Nothing was published: if the user asks to share it, call ${SHARE_TOOL}${how}.${partTerrain ? " The part supplies its own published terrain ZIP, and sharing publishes a copy of that archive with this model. Keep the original import or draft and omit model_id." : ""}${imported ? " Keep the import source and all pinned part maps. Resubmit any named scene maps with explicit permission." : uploaded && !args.texture_id ? " The part supplies its own published texture. Keep the original import or draft and omit image arguments." : built?.textures["texture.png"] ? " Include the same surface map again and confirm publication of the surface image too." : ""}`
+    ? ` Nothing was published: if the user asks to share it, call ${SHARE_TOOL}${how}.${partTerrain ? (imported || uploaded ? " The parts supply their own published terrain ZIP and maps. Sharing keeps no copy of them: the shared page draws from those pinned part versions and stops drawing if one is withdrawn, so say so before sharing. Keep the original imports or draft, omit model_id and send no files." : " The part supplies its own published terrain ZIP, and sharing publishes a copy of that archive with this model. Keep the original import or draft and omit model_id.") : ""}${partTerrain && (imported || uploaded) ? "" : imported ? " Keep the import source and all pinned part maps. Resubmit any named scene maps with explicit permission." : uploaded && !args.texture_id ? " The part supplies its own published texture. Keep the original import or draft and omit image arguments." : built?.textures["texture.png"] ? " Include the same surface map again and confirm publication of the surface image too." : ""}`
     : "";
   const sound = voiced
     ? " The speech is in the model: it is heard after the user presses the sound button (tell them). You have not heard it."
