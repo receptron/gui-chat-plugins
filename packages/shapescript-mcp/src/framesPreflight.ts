@@ -88,13 +88,19 @@ export function jobRefusal(
     }
   const bytes =
     new TextEncoder().encode(JSON.stringify(job.script)).length + lettering;
-  // (As they are in the job: base64, with what stands around each.)
+  // (As they are in the job: base64, with what stands around each. A name
+  // with no picture is a few bytes, and no picture.)
   let pictures = 0;
   for (const picture of Object.values(job.textures ?? {}))
-    pictures += (picture?.rgba?.length ?? 0) + 80;
-  const files = (job.glb?.length ?? 0) + pictures;
-  if (job.glb !== undefined && pictures > 0 && bytes + files > mostBytes)
+    if (picture?.rgba) pictures += picture.rgba.length + 80;
+  const files =
+    job.glb !== undefined && pictures > 0 ? job.glb.length + pictures : 0;
+  // The files alone past the bound: nothing of the script's would help.
+  if (files > mostBytes)
     return `the model file (a GLB or a terrain ZIP, a part's included) and the pictures are about ${megabytes(files)} MB together as they are sent, and the renderer takes a job of ${megabytes(mostBytes)} MB. The script is not at fault, and each file is one the View draws: frames of this scene cannot be drawn with both, so say so and go by the View`;
+  // They fit, and the script and its lettering beside them do not.
+  if (files > 0 && bytes <= mostBytes && bytes + files > mostBytes)
+    return `the script and the outlines of its lettering are about ${megabytes(bytes)} MB, and beside the model file and the pictures (about ${megabytes(files)} MB as they are sent) the renderer takes a job of ${megabytes(mostBytes)} MB: use fewer different characters, or one font family and weight`;
   if (bytes > mostBytes)
     return `the script and the outlines of its lettering are about ${megabytes(bytes)} MB, and the renderer takes a job of ${megabytes(mostBytes)} MB: use fewer different characters, or one font family and weight`;
   return undefined;

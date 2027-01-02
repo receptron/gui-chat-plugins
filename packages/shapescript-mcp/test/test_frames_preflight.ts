@@ -366,6 +366,34 @@ describe("the preflight's own parts", () => {
       jobRefusal({ script: CUBE, glb, textures }, most) ?? "",
       /model file .* and the pictures are about .* MB together/,
     );
+    // (Files that fit, with lettering that does not fit beside them: said of
+    // the lettering, which can be made less. A name with no picture is none.)
+    const room = 200_000;
+    const fitting = {
+      "texture.png": { rgba: "A".repeat(most - MOST_GLB_BASE64 - room) },
+      lost: null,
+    };
+    const long = { ha: 1, o: "m".repeat(MOST_OUTLINE_LENGTH - 1) };
+    const letters = {
+      A: Object.fromEntries(
+        Array.from({ length: 4 }, (_, at) => [String(at), long]),
+      ),
+    };
+    assert.equal(
+      jobRefusal({ script: CUBE, glb, textures: fitting }, most),
+      undefined,
+    );
+    assert.match(
+      jobRefusal(
+        { script: CUBE, glb, textures: fitting, fonts: letters },
+        most,
+      ) ?? "",
+      /outlines of its lettering .* beside the model file and the pictures .* fewer different characters/,
+    );
+    assert.equal(
+      jobRefusal({ script: CUBE, glb, textures: { lost: null } }, most),
+      undefined,
+    );
     assert.equal(jobRefusal({ script: CUBE, glb }, most), undefined);
     assert.equal(jobRefusal({ script: CUBE, textures }, most), undefined);
     assert.equal(
