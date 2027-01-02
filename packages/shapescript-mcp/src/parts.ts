@@ -1126,6 +1126,8 @@ export async function resolveKept(
   const draws = (name: string) => {
     const line = new RegExp(
       `\\b(?:texture|normalMap|metalnessMap|roughnessMap|displacementMap)\\s+"${name.replace(".", "\\.")}"`,
+      // (Keywords are read whatever their case, as the parser reads them.)
+      "i",
     );
     return lines.some((text) => {
       const at = text.search(line);

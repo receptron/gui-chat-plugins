@@ -5958,6 +5958,18 @@ it("shows and shares a terrain part beside a textured part from their pinned fil
     files,
   );
   assert.deepEqual(
+    await draftPartMaps(
+      db,
+      ORIGIN,
+      String(notedDraft?.source),
+      String(notedDraft?.script).replace(
+        'texture "texture.png"',
+        'Texture "texture.png"',
+      ) + "\n// rewritten",
+    ),
+    files,
+  );
+  assert.deepEqual(
     filesOf(
       await them(SHARE_TOOL, {
         draft: notedShown.structuredContent?.draft,
