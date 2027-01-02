@@ -4056,6 +4056,8 @@ async function present(
   if (
     shares(env) &&
     !surfaces(args).size &&
+    // (What the share would refuse, the View does not offer.)
+    !ownBeside &&
     !user?.blocked &&
     (!built?.textures["texture.png"] || env.textureStore)
   ) {
