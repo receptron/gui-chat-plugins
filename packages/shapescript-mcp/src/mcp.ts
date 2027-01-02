@@ -154,8 +154,8 @@ import {
   example,
   resolveParts,
   pinnedParts,
+  resolveKept,
   resolveStream,
-  draftNames,
   preparePart,
   partImages,
   holdsTerrain,
@@ -1893,10 +1893,10 @@ async function share(
       }
     } else if (source && importsFile(loaded.script)) {
       try {
-        const { image, terrain, images } = await resolveParts(
+        const { image, terrain, images } = await resolveKept(
           db,
           source,
-          draftNames(loaded.script),
+          loaded.script,
         );
 
         if (images.size) imported = await loadMaps(env, images);
@@ -2827,7 +2827,7 @@ async function dispatch(
         (importsFile(loaded.script) || /\blod\s*\{/.test(loaded.script))
       ) {
         const { image, terrain, images, script, layout, stream } =
-          await resolveParts(site.db, loaded.source, draftNames(loaded.script));
+          await resolveKept(site.db, loaded.source, loaded.script);
         if (script === loaded.script)
           calling = {
             ...calling,
@@ -3387,14 +3387,15 @@ async function besideReference(
 
 async function frames(
   args: Record<string, unknown>,
-  { env: given, request, user }: Calling,
+  { env: given, request, user, imported }: Calling,
   sent: Sent,
 ): Promise<ToolResult> {
   // (A draft that imports a terrain part is given its archive below.)
   let env = given;
-  // The maps a draft's imported parts give: surfaces, drawn whole like a
-  // sent surface map, not reference pictures held to their small budget.
-  const partSurfaces = new Set<string>();
+  // The maps imported parts give (a script's, and a draft's below):
+  // surfaces, drawn whole like a sent surface map, not reference pictures
+  // held to their small budget.
+  const partSurfaces = new Set<string>(Object.keys(imported?.assets ?? {}));
   const refused = (why: string): ToolResult =>
     failed(`No frames were drawn: ${why}.`);
   // All that can be refused is, before anything is built or read.
@@ -3437,11 +3438,7 @@ async function frames(
           images,
           terrain,
           script: expanded,
-        } = await resolveParts(
-          sharing.db,
-          loaded.source,
-          draftNames(loaded.script),
-        );
+        } = await resolveKept(sharing.db, loaded.source, loaded.script);
         if (loaded.source === loaded.script) script = expanded;
         for (const name of images.keys()) partSurfaces.add(name);
         if (image) partSurfaces.add("texture.png");
@@ -4053,10 +4050,15 @@ async function present(
   // A terrain part's archive beside maps: the parts' own (shared from their
   // pinned files, with no copy), or with one of the caller's (never shared:
   // a work keeps one file).
+  // (Reference pictures are private and never shared: they are no file of
+  // the work's.)
   const own =
     args.texture_id != null ||
     args.textureImage != null ||
-    args.textures != null;
+    (Array.isArray(args.textures) &&
+      args.textures.some(
+        (t) => t?.name === "texture.png" || t?.surface === true,
+      ));
   const pinned = !!partTerrain && !!(imported || uploaded) && !own;
   const ownBeside = !!partTerrain && own;
   if (

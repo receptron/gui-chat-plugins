@@ -1106,6 +1106,29 @@ export function draftNames(script: string) {
   const names = /^\/\/ @reserved-maps ([^\n]+)\n/.exec(script)?.[1];
   return new Set(names?.split(",").filter((name) => slotName.test(name)));
 }
+/**
+ * A kept script's imports, resolved as they were when it was linked. The
+ * names its maps are drawn by depend on which were reserved then, and a kept
+ * script says so in a leading `// @reserved-maps` line only where the server
+ * wrote one: a line its maker wrote there reads the same. So the layout is
+ * the one whose every name the script draws, with that line or without it.
+ * Every reader of a draft or a shared work asks this, so that they agree.
+ */
+export async function resolveKept(
+  db: Database,
+  source: string,
+  script: string,
+): ReturnType<typeof resolveParts> {
+  const drawn = (found: Awaited<ReturnType<typeof resolveParts>>) =>
+    [...found.images.keys(), ...(found.image ? ["texture.png"] : [])].every(
+      (name) => script.includes(`"${name}"`),
+    );
+  const reserved = draftNames(script);
+  const first = await resolveParts(db, source, reserved);
+  if (!reserved.size || drawn(first)) return first;
+  const plain = await resolveParts(db, source);
+  return drawn(plain) ? plain : first;
+}
 export async function draftPartMaps(
   db: Database,
   origin: string,
@@ -1123,7 +1146,7 @@ export async function draftPartMaps(
     terrain,
     stream,
     script: expanded,
-  } = await resolveParts(db, source, draftNames(script));
+  } = await resolveKept(db, source, script);
   if (stream && expanded === script)
     return { script: stream.script, stream: { ...stream, origin } };
   if (image) images.set("texture.png", image);
@@ -1171,11 +1194,8 @@ export async function pinnedPartFiles(
   return filesAt(origin, terrain, images);
 }
 /** The files a linked script's imports give, under the names that script
- *  draws them by. The names depend on which were reserved when it was linked,
- *  and a kept script says so in a leading `// @reserved-maps` line only where
- *  the server wrote one: a line its maker wrote there reads the same. So the
- *  layout is the one whose every name the script draws, with that line or
- *  without it. */
+ *  draws them by (`resolveKept`), the one map of a single textured part
+ *  among them. */
 export async function pinnedParts(
   db: Database,
   source: string,
@@ -1184,16 +1204,7 @@ export async function pinnedParts(
   images: Map<string, { key: string; id: string }>;
   terrain: { key: string; id: string } | undefined;
 }> {
-  const laid = async (reserved: ReadonlySet<string>) => {
-    const { image, images, terrain } = await resolveParts(db, source, reserved);
-    if (image) images.set("texture.png", image);
-    return { images, terrain };
-  };
-  const drawn = (found: Awaited<ReturnType<typeof laid>>) =>
-    [...found.images.keys()].every((name) => script.includes(`"${name}"`));
-  const reserved = draftNames(script);
-  const first = await laid(reserved);
-  if (!reserved.size || drawn(first)) return first;
-  const plain = await laid(new Set());
-  return drawn(plain) ? plain : first;
+  const { image, images, terrain } = await resolveKept(db, source, script);
+  if (image) images.set("texture.png", image);
+  return { images, terrain };
 }

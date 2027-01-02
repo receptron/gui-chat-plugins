@@ -5799,6 +5799,12 @@ it("shows and shares a terrain part beside a textured part from their pinned fil
   assert.match(wordsOf(fine(logo)), /cannot be shared as it is/);
   assert.doesNotMatch(wordsOf(logo), /Sharing keeps no copy/);
   assert.equal((logo._meta?.shape as { publish?: unknown }).publish, undefined);
+  // (A call with no surface map of its own is shared from the pins still.)
+  const bare = fine(
+    await them(PRESENT_TOOL, { title: "Bare", script: placed, textures: [] }),
+  );
+  assert.match(wordsOf(bare), /Sharing keeps no copy of them/);
+  assert.ok((bare._meta?.shape as { publish?: unknown }).publish);
   const offered = (result: ToolResult) =>
     (fine(result)._meta?.shape as { publish?: { parts?: string[] } }).publish
       ?.parts;
@@ -5912,6 +5918,35 @@ it("shows and shares a terrain part beside a textured part from their pinned fil
       ?.split("</script>")[0] ?? "",
   );
   assert.deepEqual(notedPage.partMaps, files.partMaps);
+  // (Shown, its draft's page and its draft shared agree on that name.)
+  const notedShown = fine(
+    await them(PRESENT_TOOL, {
+      title: "Noted",
+      script: `// @reserved-maps texture.png\n${placed}`,
+    }),
+  );
+  const notedDraft = db.raw
+    .prepare("SELECT script,source FROM drafts WHERE id=?")
+    .get(String(notedShown.structuredContent?.draft));
+  assert.deepEqual(
+    await draftPartMaps(
+      db,
+      ORIGIN,
+      String(notedDraft?.source),
+      String(notedDraft?.script),
+    ),
+    files,
+  );
+  assert.deepEqual(
+    filesOf(
+      await them(SHARE_TOOL, {
+        draft: notedShown.structuredContent?.draft,
+        acceptLicense: true,
+        update: noted.structuredContent?.id,
+      }),
+    ),
+    files,
+  );
   assert.deepEqual(
     filesOf(
       await tool(alice.env, SHOW_TOOL, { shape: noted.structuredContent?.id }),
@@ -5948,25 +5983,25 @@ it("shows and shares a terrain part beside a textured part from their pinned fil
       script: `${placed}\nimport "${String(flag?.partRef)}" as Flag\nFlag`,
     }),
   );
-  const before = host.jobs.length;
-  fine(
-    await rendering("render_frames", {
-      draft: three.structuredContent?.draft,
-      times: [0],
-    }),
-  );
-  const job = host.jobs[before] as {
-    glb?: string;
-    textures?: Record<string, unknown>;
-  };
-  assert.ok(job.glb);
-  assert.deepEqual(
-    Object.entries(job.textures ?? {})
-      .filter(([, map]) => map)
-      .map(([name]) => name)
-      .sort(),
-    ["part-2.png", "texture.png"],
-  );
+  for (const asked of [
+    { draft: three.structuredContent?.draft },
+    { script: `${placed}\nimport "${String(flag?.partRef)}" as Flag\nFlag` },
+  ]) {
+    const before = host.jobs.length;
+    fine(await rendering("render_frames", { ...asked, times: [0] }));
+    const job = host.jobs[before] as {
+      glb?: string;
+      textures?: Record<string, unknown>;
+    };
+    assert.ok(job.glb);
+    assert.deepEqual(
+      Object.entries(job.textures ?? {})
+        .filter(([, map]) => map)
+        .map(([name]) => name)
+        .sort(),
+      ["part-2.png", "texture.png"],
+    );
+  }
   const part = await them(SHARE_TOOL, {
     title: "Resort",
     script: `export define Resort {\n import "${String(links?.partRef)}" as Course\n import "${String(ball?.partRef)}" as Ball\n Course\n Ball\n}\nResort`,
