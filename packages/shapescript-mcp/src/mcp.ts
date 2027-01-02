@@ -3387,15 +3387,11 @@ async function besideReference(
 
 async function frames(
   args: Record<string, unknown>,
-  { env: given, request, user, imported }: Calling,
+  { env: given, request, user }: Calling,
   sent: Sent,
 ): Promise<ToolResult> {
   // (A draft that imports a terrain part is given its archive below.)
   let env = given;
-  // The maps imported parts give (a script's, and a draft's below):
-  // surfaces, drawn whole like a sent surface map, not reference pictures
-  // held to their small budget.
-  const partSurfaces = new Set<string>(Object.keys(imported?.assets ?? {}));
   const refused = (why: string): ToolResult =>
     failed(`No frames were drawn: ${why}.`);
   // All that can be refused is, before anything is built or read.
@@ -3440,8 +3436,6 @@ async function frames(
           script: expanded,
         } = await resolveKept(sharing.db, loaded.source, loaded.script);
         if (loaded.source === loaded.script) script = expanded;
-        for (const name of images.keys()) partSurfaces.add(name);
-        if (image) partSurfaces.add("texture.png");
         if (images.size)
           sent = {
             ...sent,
@@ -3471,7 +3465,6 @@ async function frames(
       fontFetch: env.fontFetch,
       authoring: args.draft === undefined,
       glb: env.glb,
-      ...(partSurfaces.size ? { surfaces: partSurfaces } : {}),
     });
   // A script with no pictures and no model is read and not built: the
   // renderer builds it, once (./framesPreflight, RENDER-PREFLIGHT.md).
