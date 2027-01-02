@@ -220,7 +220,7 @@ const keeps = (env: Env): boolean => sharingOf(env) !== null;
 const shares = (env: Env): boolean => keeps(env) && signsIn(env);
 
 /** This package's version: what a host is told, and part of the view's name. */
-export const SERVER_VERSION = "0.46.0";
+export const SERVER_VERSION = "0.47.0";
 
 /** What a deployment gives the server (and the site around it: `site`). */
 export type McpEnv = Env & {
@@ -1320,6 +1320,7 @@ const shown = async (
     url?: string;
     modelUrl?: string;
     mapsUrl?: string;
+    partMaps?: Record<string, string>;
     stream?: Calling["stream"];
   },
 ): Promise<{ shape: Record<string, unknown> }> => ({
@@ -1850,7 +1851,7 @@ async function share(
   calling: Calling,
 ): Promise<ToolResult> {
   const { request, user } = calling;
-  let { env, uploaded, source, imported, stream } = calling;
+  let { env, uploaded, source, imported, stream, partTerrain } = calling;
   const sharing = sharingOf(env);
   if (!sharing || !signsIn(env))
     return failed(
@@ -1899,8 +1900,10 @@ async function share(
 
         if (images.size) imported = await loadMaps(env, images);
         if (image) uploaded = await importedImage(env, image, args);
-        if (terrain)
+        if (terrain) {
           env = { ...env, glb: await importedTerrain(env, terrain, args) };
+          partTerrain = true;
+        }
       } catch (error) {
         return failed(String(error));
       }
@@ -2095,7 +2098,20 @@ async function share(
   const pixels = maps.assets["texture.png"];
   const store = env.textureStore;
   let assetKey: string | undefined;
-  if (env.glb && (pixels || bundle))
+  // A terrain part beside textured parts: two files, and a work keeps one.
+  // Every one of them is a pinned version's own public file (nothing of the
+  // caller's was sent), so the work keeps no copy and is shown from the pins
+  // in its source, as a draft is.
+  const pins =
+    !!env.glb &&
+    !!partTerrain &&
+    !!(pixels || bundle) &&
+    !!source &&
+    source !== given.script &&
+    args.textures == null &&
+    args.textureImage == null &&
+    args.texture_id == null;
+  if (env.glb && (pixels || bundle) && !pins)
     return failed(
       isPhysics(env.glb.bytes)
         ? "Not shared: a physics take and texture uploads need separate asset slots."
@@ -2103,7 +2119,11 @@ async function share(
           ? "Not shared: only one public file is supported, and a terrain ZIP cannot be shared with texture.png."
           : "Embed the texture in the GLB before sharing. Only one public file is supported.",
     );
-  if (env.glb || pixels || bundle) {
+  if (pins && part)
+    return failed(
+      "Not shared: a scene of a terrain part and textured parts keeps no file of its own to publish a part with. Share it without `part`.",
+    );
+  if (!pins && (env.glb || pixels || bundle)) {
     if (!store)
       return failed("Not shared: permanent texture storage is unavailable.");
     const data = pixels?.data;
@@ -2238,36 +2258,46 @@ async function share(
         ...stoodIn(built),
       },
       _meta: withSource(
-        bundle && store && assetKey
+        pins && env.glb
           ? await shown(built, {
               title,
               script: given.script,
               url: address,
-              mapsUrl: terrainUrl(store.origin, kept.id, assetKey),
+              modelUrl: env.glb.url,
+              partMaps:
+                imported?.urls ??
+                (uploaded ? { "texture.png": uploaded.url } : {}),
             })
-          : env.glb && store && assetKey
+          : bundle && store && assetKey
             ? await shown(built, {
                 title,
                 script: given.script,
                 url: address,
-                modelUrl: terrainUrl(store.origin, kept.id, assetKey),
+                mapsUrl: terrainUrl(store.origin, kept.id, assetKey),
               })
-            : assetKey && store
-              ? await presentedView(
-                  built,
-                  title,
-                  given.script,
-                  undefined,
-                  pixels,
-                  sharedViewMap(store.origin, kept.id, assetKey).url,
-                  address,
-                )
-              : await shown(built, {
+            : env.glb && store && assetKey
+              ? await shown(built, {
                   title,
                   script: given.script,
-                  ...(stream ? { stream } : {}),
                   url: address,
-                }),
+                  modelUrl: terrainUrl(store.origin, kept.id, assetKey),
+                })
+              : assetKey && store
+                ? await presentedView(
+                    built,
+                    title,
+                    given.script,
+                    undefined,
+                    pixels,
+                    sharedViewMap(store.origin, kept.id, assetKey).url,
+                    address,
+                  )
+                : await shown(built, {
+                    title,
+                    script: given.script,
+                    ...(stream ? { stream } : {}),
+                    url: address,
+                  }),
         source,
       ),
     },
@@ -2313,6 +2343,7 @@ async function open(
   let glb: McpEnv["glb"];
   let mapsUrl: string | undefined;
   let mapUrl: string | undefined;
+  let partMaps: Record<string, string> | undefined;
   if (shape.assetKey?.startsWith("permanent/")) {
     const store = env.textureStore;
     if (!store) return failed("Shared texture unavailable.");
@@ -2338,6 +2369,32 @@ async function open(
         };
       } else return failed("Unknown shared asset.");
     }
+  } else if (
+    !stream &&
+    shape.source &&
+    shape.source !== shape.script &&
+    importsFile(shape.script)
+  ) {
+    // Shared by its imports' pins, with no copy of their files: they are
+    // where those versions keep them. (A work that imports none has none,
+    // and is built as it always was, whatever became of its parts.)
+    try {
+      const { image, images, terrain } = await resolveParts(
+        sharing.db,
+        shape.source,
+        draftNames(shape.script),
+      );
+      if (image) images.set("texture.png", image);
+      if (images.size) {
+        const maps = await loadMaps(env, images);
+        saved = maps.assets;
+        partMaps = maps.urls;
+      }
+      if (terrain) glb = await importedTerrain(env, terrain, {});
+    } catch {
+      glb = partMaps = saved = undefined;
+    }
+    saved ??= texturesIn(await assetOf(sharing.db, shape));
   } else {
     saved = texturesIn(await assetOf(sharing.db, shape));
   }
@@ -2351,7 +2408,7 @@ async function open(
           glb,
           fontFetch: env.fontFetch,
           expanded: true,
-          remote: mapsUrl ? saved : undefined,
+          remote: mapsUrl || partMaps ? saved : undefined,
         },
       );
   const original = shape.source ?? shape.script;
@@ -2421,6 +2478,7 @@ async function open(
         : await shown(built, {
             title: shape.title,
             ...(mapsUrl ? { mapsUrl } : {}),
+            ...(partMaps ? { partMaps } : {}),
             ...(glb ? { modelUrl: glb.url } : {}),
             script: shape.script,
             url: address,

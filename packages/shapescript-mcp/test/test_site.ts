@@ -5505,18 +5505,13 @@ it("gives a terrain part's exact archive by ref, and refuses what conflicts with
     wordsOf(mixed),
     /already provides the terrain ZIP\. Omit model_id/,
   );
-  // One part file a scene: not two archives, and not an archive and a map.
+  // One terrain a scene: not two archives.
   const twice = await me(PRESENT_TOOL, {
     title: "Two",
     script: `import "${ref}" as A\nimport "Alice_3D/links@2.0" as B\nA\nB`,
   });
   assert.match(wordsOf(twice), /Only one terrain part/);
   assert.equal(twice.isError, true);
-  const both = await me(CHECK_TOOL, {
-    script: `import "${ref}" as A\nimport "Alice_3D/flag@1.0" as B\nA\nB`,
-  });
-  assert.match(wordsOf(both), /a terrain part or a textured part, not both/);
-  assert.equal(both.isError, true);
   // Offered as the part is: not off its maker's page, hidden or deleted.
   for (const [off, on] of [
     ["listed=0", "listed=1"],
@@ -5718,6 +5713,144 @@ it("publishes a terrain part pinned to its archive, and gives it to whoever impo
     modelUrlOf(await me(PRESENT_TOOL, { title: "Stay", script: again })),
     pinnedUrl(resort?.id, nested?.key ?? ""),
   );
+});
+
+it("shows and shares a terrain part beside a textured part from their pinned files, with no copy", async () => {
+  const alice = await member();
+  const { db } = alice;
+  const bob = await member(BOB, db);
+  const store =
+    (alice.env.textureStore =
+    bob.env.textureStore =
+      privateStore());
+  const [me, them] = [callsAs(alice), callsAs(bob)];
+  const zip = await surveyZip([0, 1, 2, 3]);
+  const links = fine(
+    await me(SHARE_TOOL, {
+      title: "Links",
+      script: `export define Links {\n terrain {\n${TERRAIN_LINES}\n }\n}\nLinks`,
+      part: { name: "Links" },
+      acceptLicense: true,
+      model_id: await uploadZip(me, zip),
+    }),
+  ).structuredContent;
+  const png = Buffer.from(
+    await encodePng(new Uint8Array(32).fill(9), 4, 2, 4),
+  ).toString("base64");
+  const ball = fine(
+    await me(SHARE_TOOL, {
+      title: "Ball",
+      script: `export define Ball {\n sphere { texture "texture.png" }\n}\nBall`,
+      part: { name: "Ball" },
+      acceptLicense: true,
+      textures: [{ name: "texture.png", data: png }],
+    }),
+  ).structuredContent;
+  const keyOf = (id: unknown) =>
+    db.raw.prepare("SELECT asset_key FROM works WHERE id=?").get(String(id))
+      ?.asset_key;
+  type Files = { modelUrl?: string; partMaps?: Record<string, string> };
+  const filesOf = (result: ToolResult): Files => {
+    const { modelUrl, partMaps } = fine(result)._meta?.shape as Files;
+    return {
+      ...(modelUrl ? { modelUrl } : {}),
+      ...(partMaps ? { partMaps } : {}),
+    };
+  };
+  const placed = `import "${String(links?.partRef)}" as Course\nimport "${String(ball?.partRef)}" as Ball\nCourse\nBall`;
+  fine(await them(CHECK_TOOL, { script: placed }));
+  // Shown, the View is given the archive and the one map, each by address.
+  const shown = fine(
+    await them(PRESENT_TOOL, { title: "Round", script: placed }),
+  );
+  const seen = shown._meta?.shape as {
+    modelUrl?: string;
+    mapAsset?: { url: string };
+  };
+  const files = {
+    modelUrl: pinnedUrl(links?.id, String(keyOf(links?.id))),
+    partMaps: { "texture.png": String(seen.mapAsset?.url) },
+  };
+  assert.equal(seen.modelUrl, files.modelUrl);
+  assert.ok(seen.mapAsset?.url);
+  // The draft's own page is told of both.
+  const draft = shown.structuredContent?.draft;
+  const saved = db.raw
+    .prepare("SELECT script,source FROM drafts WHERE id=?")
+    .get(String(draft));
+  const { draftPartMaps } = await import("../src/parts");
+  assert.deepEqual(
+    await draftPartMaps(
+      db,
+      ORIGIN,
+      String(saved?.source),
+      String(saved?.script),
+    ),
+    files,
+  );
+  // Something of the caller's own beside them is still one file too many.
+  const own = await them(SHARE_TOOL, {
+    title: "Round",
+    script: `${placed}\ncube { texture "logo.png" }`,
+    acceptLicense: true,
+    textures: [{ name: "logo.png", data: png, surface: true }],
+  });
+  assert.equal(own.isError, true);
+  // Shared, it keeps no file: the page and whoever opens it are told where
+  // the pinned versions keep theirs.
+  const written = store.publish.bind(store);
+  let published = 0;
+  store.publish = async (...args) => {
+    published++;
+    return written(...args);
+  };
+  const round = await them(SHARE_TOOL, { draft, acceptLicense: true });
+  assert.deepEqual(filesOf(round), files);
+  assert.equal(published, 0);
+  const id = round.structuredContent?.id;
+  assert.equal(keyOf(id), null);
+  const html = await (
+    await at(bob.env, new URL(String(round.structuredContent?.url)).pathname)
+  ).text();
+  const page = JSON.parse(
+    html.split('id="shared">')[1]?.split("</script>")[0] ?? "",
+  );
+  assert.equal(page.id, id);
+  assert.equal(page.source, placed);
+  assert.match(page.script, /part define Course/);
+  assert.deepEqual({ modelUrl: page.modelUrl, partMaps: page.partMaps }, files);
+  const opened = await tool(alice.env, SHOW_TOOL, { shape: id });
+  assert.deepEqual(filesOf(opened), files);
+  assert.equal(builtOf(opened), builtOf(shown));
+  // Shared as a script too, and never as a part: it has no file of its own.
+  assert.deepEqual(
+    filesOf(
+      await them(SHARE_TOOL, {
+        title: "Round",
+        script: placed,
+        acceptLicense: true,
+        update: id,
+      }),
+    ),
+    files,
+  );
+  const part = await them(SHARE_TOOL, {
+    title: "Resort",
+    script: `export define Resort {\n import "${String(links?.partRef)}" as Course\n import "${String(ball?.partRef)}" as Ball\n Course\n Ball\n}\nResort`,
+    part: { name: "Resort" },
+    acceptLicense: true,
+  });
+  assert.equal(part.isError, true);
+  // A part of it taken down, the page is the script alone, with no address.
+  db.raw.prepare("UPDATE works SET listed=0 WHERE id=?").run(String(ball?.id));
+  const after = await (
+    await at(bob.env, new URL(String(round.structuredContent?.url)).pathname)
+  ).text();
+  const left = JSON.parse(
+    after.split('id="shared">')[1]?.split("</script>")[0] ?? "",
+  );
+  assert.equal(left.id, id);
+  assert.deepEqual([left.modelUrl, left.partMaps], [undefined, undefined]);
 });
 
 // (Needs an engine whose `partDirectives().sceneOnly` reads `surface 9 water`

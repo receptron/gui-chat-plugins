@@ -581,7 +581,7 @@ describe("mulmo3d: terrain and textured imports", () => {
     texture: PNG,
   });
 
-  it("refuses a terrain part beside a textured part, in either order", async () => {
+  it("takes a terrain part beside a textured part, in either order", async () => {
     const { fetch } = catalog({
       parts: { [REF]: part(REF), [OTHER]: textured },
     });
@@ -592,12 +592,7 @@ describe("mulmo3d: terrain and textured imports", () => {
     ] as const) {
       const shape = file(name, `${order.join("\n")}\nCourse\nLinks\n`);
       const { code, out, err } = await cli(["check", shape], { fetch });
-      assert.equal(code, 1, name);
-      assert.match(
-        err,
-        /A scene uses a terrain part or textured parts, not both\./,
-        name,
-      );
+      assert.equal(code, 0, name + ": " + err);
       assertNoZip(out, err);
     }
     // Each alone is a scene still.

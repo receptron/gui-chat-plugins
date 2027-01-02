@@ -943,10 +943,6 @@ export async function linkImports(
         }
         if (original !== picture.name) slots.set(original, picture.name);
       }
-      if (terrain && pictures.size)
-        throw new CliError(
-          "A scene uses a terrain part or textured parts, not both.",
-        );
       blocks.set(
         ref,
         slots.size ? namespacePartTextures(part.block, slots) : part.block,

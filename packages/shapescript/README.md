@@ -6952,8 +6952,8 @@ npx --no-install mulmo3d fetch "author/course@1.0" && npx --no-install mulmo3d c
   `surface.u8` and `terrain.json`, at most 12 MB), on `check`, `render`, `inspect`, `movie`,
   `audio` and `benchmark`. Nothing of it is sent, cached or printed.
 - **One terrain per scene.** Refused with exit code 1: `--terrain` beside an
-  imported terrain part, two different terrain parts, a terrain part beside a textured part
-  (in either order), and a part marked both.
+  imported terrain part, two different terrain parts, and a part marked both. Textured parts
+  may be imported beside a terrain part.
 - **`--offline`** uses a cached terrain part as it is; one whose ZIP is not cached is an error
   naming the `fetch` to run. `--terrain` never asks the network.
 

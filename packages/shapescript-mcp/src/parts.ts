@@ -134,7 +134,7 @@ export function partNeeds(
                       : undefined;
 }
 export const partHelp =
-  'Use search_parts and get_part for reusable shapes. From 8.89.0, publish and search independent rule parts by kind scatter, motion or behavior. Use pattern Alias in scatter, motion Alias in animate or behavior Alias in swarm. Keep the consuming model outside the rule. From 8.106.0, search kind "sound" for reusable JingleScript scores. Use sound Alias { time 0 } after a pinned import. Publish export define Chime sound { score "..." } with part.kind sound. See get_feature "sound parts". Write import "author/golf-cart@1.0" as Cart on its own line before Cart { ... }. Always pin an exact returned version. For part authors use export define GolfCart { ... } and instantiate it in the showcase. Put all options, helper definitions and imports inside the export. Keep lights, camera and environment outside. A part can include texture "texture.png" on a shape or decal. Publish the PNG with permission. For separate LOD images, use a literal texture filename per level and send each as {name, data, surface:true} in textures. Set part.priority to an integer 0–100 (detail after coverage ranks by distance / (1 + priority / 100)). Imports supply their own maps automatically. A part can instead hold one terrain { ... } drawn from the terrain ZIP given as model_id when it is shared, with permission to publish the entire archive: search_parts and get_part then say terrain: true, and its import supplies that exact archive automatically, including in drafts and when shared. Pass no model_id with such an import, and use one terrain part and no textured part beside it. Only on explicit request include part: {name:"GolfCart",category:"Vehicles",tags:["golf"]} when sharing. Imports are saved inline with credits. To publish a material, use export define Rock material { ... } and part: {name:"Rock",kind:"material"}. Search kind "material" for these and earlier material shaders. Import a pinned version, then use material Rock as a base or overlay Rock for a GLSL layer. From 8.47.0 add up to four layers over colour, texture, noise, grain or GLSL. Use coverageMode mask with Surface for partial material coverage, preserving backing opacity. displacement .01 enables vertex relief, bounded by the sum of declared limits. See get_feature "glsl overlay". From 8.48.0 a material may scatter geometry over upward faces. See get_feature "material scatter". From 8.49.0 use wind on a planting surface or vertex for custom motion without expanding copies. See get_feature "vertex". Reusable shaders are parts too (search_parts kind "shader"). Publish a surface as top-level export define Frost shader { ... } (material is a synonym for shader) holding only material properties such as color, roughness, metallicity, opacity, glow, noise and grain, then sphere {\n material Frost\n}. Publish an aurora as export define Borealis aurora {\n intensity .8\n} then sky {\n aurora Borealis\n} with any further sky field on its own line. A material may hold one glsl line: a literal string that is exactly one pure function, glsl "vec3 shade(vec3 p, vec3 n, vec3 base) { float v = sin(p.x * 6.0); return base * (0.5 + 0.5 * v); }" (p is the object-space position, n the normalized object-space normal, base the linear diffuse RGB, and the result the diffuse colour; the string may span lines; glsl none removes it). Returning vec4 adds relief, vec4 shade(vec3 p, vec3 n, vec3 base) { float h = 0.002 * sin(120.0 * p.x); return vec4(base, h); }: w is the signed height in the units of p, lit by its slope by default (never opacity). ' +
+  'Use search_parts and get_part for reusable shapes. From 8.89.0, publish and search independent rule parts by kind scatter, motion or behavior. Use pattern Alias in scatter, motion Alias in animate or behavior Alias in swarm. Keep the consuming model outside the rule. From 8.106.0, search kind "sound" for reusable JingleScript scores. Use sound Alias { time 0 } after a pinned import. Publish export define Chime sound { score "..." } with part.kind sound. See get_feature "sound parts". Write import "author/golf-cart@1.0" as Cart on its own line before Cart { ... }. Always pin an exact returned version. For part authors use export define GolfCart { ... } and instantiate it in the showcase. Put all options, helper definitions and imports inside the export. Keep lights, camera and environment outside. A part can include texture "texture.png" on a shape or decal. Publish the PNG with permission. For separate LOD images, use a literal texture filename per level and send each as {name, data, surface:true} in textures. Set part.priority to an integer 0–100 (detail after coverage ranks by distance / (1 + priority / 100)). Imports supply their own maps automatically. A part can instead hold one terrain { ... } drawn from the terrain ZIP given as model_id when it is shared, with permission to publish the entire archive: search_parts and get_part then say terrain: true, and its import supplies that exact archive automatically, including in drafts and when shared. Pass no model_id with such an import, and use one terrain part a scene. Textured parts may be imported beside it: shared, such a scene keeps no copy of those files and is drawn from the pinned versions, so send no texture or model of your own with it and share it without part. Only on explicit request include part: {name:"GolfCart",category:"Vehicles",tags:["golf"]} when sharing. Imports are saved inline with credits. To publish a material, use export define Rock material { ... } and part: {name:"Rock",kind:"material"}. Search kind "material" for these and earlier material shaders. Import a pinned version, then use material Rock as a base or overlay Rock for a GLSL layer. From 8.47.0 add up to four layers over colour, texture, noise, grain or GLSL. Use coverageMode mask with Surface for partial material coverage, preserving backing opacity. displacement .01 enables vertex relief, bounded by the sum of declared limits. See get_feature "glsl overlay". From 8.48.0 a material may scatter geometry over upward faces. See get_feature "material scatter". From 8.49.0 use wind on a planting surface or vertex for custom motion without expanding copies. See get_feature "vertex". Reusable shaders are parts too (search_parts kind "shader"). Publish a surface as top-level export define Frost shader { ... } (material is a synonym for shader) holding only material properties such as color, roughness, metallicity, opacity, glow, noise and grain, then sphere {\n material Frost\n}. Publish an aurora as export define Borealis aurora {\n intensity .8\n} then sky {\n aurora Borealis\n} with any further sky field on its own line. A material may hold one glsl line: a literal string that is exactly one pure function, glsl "vec3 shade(vec3 p, vec3 n, vec3 base) { float v = sin(p.x * 6.0); return base * (0.5 + 0.5 * v); }" (p is the object-space position, n the normalized object-space normal, base the linear diffuse RGB, and the result the diffuse colour; the string may span lines; glsl none removes it). Returning vec4 adds relief, vec4 shade(vec3 p, vec3 n, vec3 base) { float h = 0.002 * sin(120.0 * p.x); return vec4(base, h); }: w is the signed height in the units of p, lit by its slope by default (never opacity). ' +
   VEC4_SHADE_NEEDS +
   " Either may take two more arguments, always both: vec4 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time). params is the four numbers of a material line params .28 .004 6 0: in the shader they are the part's defaults (0 0 0 0 with no line), and after material Alias on a shape they are that shape's own. Say what the four mean in the part's description. time is the scene's seconds, 0 in a scene with no motion. " +
   PARAMS_TIME_NEEDS +
@@ -894,12 +894,6 @@ export async function resolveParts(
           block = namespacePartTextures(block, mapping);
         }
       }
-      // (One file is published with a work: a scene of both could be shown
-      // and never shared.)
-      if (images.size && terrain)
-        throw Error(
-          "A scene uses one part file: a terrain part or a textured part, not both.",
-        );
     }
     parts.set(ref, block);
   }
@@ -1117,12 +1111,7 @@ export async function draftPartMaps(
   origin: string,
   source: string,
   script: string,
-): Promise<
-  | { partMaps: Record<string, string> }
-  | { modelUrl: string }
-  | { script: string; stream: StreamPlan }
-  | undefined
-> {
+): Promise<PartFiles | { script: string; stream: StreamPlan } | undefined> {
   if (script === source) {
     const stream = await resolveStream(db, source, origin);
     if (!stream) throw Error("Streaming draft no longer available");
@@ -1137,17 +1126,52 @@ export async function draftPartMaps(
   } = await resolveParts(db, source, draftNames(script));
   if (stream && expanded === script)
     return { script: stream.script, stream: { ...stream, origin } };
-  // A terrain part's archive is public and the scene's one file: the page a
-  // draft's bare link opens has nothing else to learn its address from.
-  if (terrain) return { modelUrl: terrainUrl(origin, terrain.id, terrain.key) };
   if (image) images.set("texture.png", image);
-  if (!images.size) return;
-  return {
-    partMaps: Object.fromEntries(
-      [...images].map(([slot, x]) => [
-        slot,
-        sharedViewMap(origin, x.id, x.key).url,
-      ]),
-    ),
-  };
+  return filesAt(origin, terrain, images);
+}
+/** Where the public files of a linked script's pinned imports are: a terrain
+ *  part's archive and the textured parts' maps, by the names the script
+ *  draws them under. A page with nothing else to learn them from (a draft's
+ *  bare link, a work shared without copies of them) is told these. */
+export type PartFiles = {
+  modelUrl?: string;
+  partMaps?: Record<string, string>;
+};
+const filesAt = (
+  origin: string,
+  terrain: { key: string; id: string } | undefined,
+  images: ReadonlyMap<string, { key: string; id: string }>,
+): PartFiles | undefined =>
+  terrain || images.size
+    ? {
+        ...(terrain
+          ? { modelUrl: terrainUrl(origin, terrain.id, terrain.key) }
+          : {}),
+        ...(images.size
+          ? {
+              partMaps: Object.fromEntries(
+                [...images].map(([slot, x]) => [
+                  slot,
+                  sharedViewMap(origin, x.id, x.key).url,
+                ]),
+              ),
+            }
+          : {}),
+      }
+    : undefined;
+/** The files of a work shared by its imports' pins alone (no copy of them is
+ *  kept with it): `undefined` where the script's imports give none. */
+export async function pinnedPartFiles(
+  db: Database,
+  origin: string,
+  source: string,
+  script: string,
+): Promise<PartFiles | undefined> {
+  const { image, images, terrain } = await resolveParts(
+    db,
+    source,
+    draftNames(script),
+  );
+  if (image) images.set("texture.png", image);
+  return filesAt(origin, terrain, images);
 }

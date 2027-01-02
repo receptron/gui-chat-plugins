@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+What a kind's `pageData` answers beyond `script` and `stream` (where a work's public files are) is given to its page beside the work.
+
 ## 0.1.1
 
 Allow a work kind to resolve public dependencies when opening a shared page.
