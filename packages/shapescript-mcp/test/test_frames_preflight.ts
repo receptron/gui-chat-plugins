@@ -364,7 +364,7 @@ describe("the preflight's own parts", () => {
     };
     assert.match(
       jobRefusal({ script: CUBE, glb, textures }, most) ?? "",
-      /model file .* and the pictures are about .* MB together/,
+      /model file .* and the pictures are about .* MB as sent, .* cannot be drawn with them together/,
     );
     // (Files that fit, with lettering that does not fit beside them: said of
     // the lettering, which can be made less. A name with no picture is none.)
@@ -388,12 +388,28 @@ describe("the preflight's own parts", () => {
         { script: CUBE, glb, textures: fitting, fonts: letters },
         most,
       ) ?? "",
-      /outlines of its lettering .* beside the model file and the pictures .* fewer different characters/,
+      /outlines of its lettering are about .* the model file .* and the pictures are about .* fewer different characters/,
     );
     assert.equal(
       jobRefusal({ script: CUBE, glb, textures: { lost: null } }, most),
       undefined,
     );
+    // (A model file alone beside lettering is counted too; and with no
+    // lettering to make less, none is spoken of.)
+    const tight = MOST_GLB_BASE64 + 100_000;
+    assert.match(
+      jobRefusal({ script: CUBE, glb, fonts: letters }, tight) ?? "",
+      /outlines of its lettering are about .* the model file .* is about .* fewer different characters/,
+    );
+    const wordy = jobRefusal(
+      { script: CUBE + "\n" + "// x".repeat(40_000), glb },
+      tight,
+    );
+    assert.match(
+      wordy ?? "",
+      /the script is about .* shorter script or smaller files/,
+    );
+    assert.doesNotMatch(wordy ?? "", /characters|font/);
     assert.equal(jobRefusal({ script: CUBE, glb }, most), undefined);
     assert.equal(jobRefusal({ script: CUBE, textures }, most), undefined);
     assert.equal(

@@ -88,22 +88,33 @@ export function jobRefusal(
     }
   const bytes =
     new TextEncoder().encode(JSON.stringify(job.script)).length + lettering;
-  // (As they are in the job: base64, with what stands around each. A name
-  // with no picture is a few bytes, and no picture.)
+  // What the script says and is lettered with, past the bound by itself: as
+  // it always was said.
+  if (bytes > mostBytes)
+    return `the script and the outlines of its lettering are about ${megabytes(bytes)} MB, and the renderer takes a job of ${megabytes(mostBytes)} MB: use fewer different characters, or one font family and weight`;
+  // The files, as they are in the job: base64, with what stands around
+  // each. (A name with no picture is a few bytes, and no picture.)
   let pictures = 0;
   for (const picture of Object.values(job.textures ?? {}))
     if (picture?.rgba) pictures += picture.rgba.length + 80;
-  const files =
-    job.glb !== undefined && pictures > 0 ? job.glb.length + pictures : 0;
+  const files = (job.glb?.length ?? 0) + pictures;
+  if (bytes + files <= mostBytes) return undefined;
+  const what =
+    job.glb === undefined
+      ? "the pictures are"
+      : pictures > 0
+        ? "the model file (a GLB or a terrain ZIP, a part's included) and the pictures are"
+        : "the model file (a GLB or a terrain ZIP, a part's included) is";
+  const sent = `${what} about ${megabytes(files)} MB as sent`;
+  const most = `the renderer takes a job of ${megabytes(mostBytes)} MB`;
   // The files alone past the bound: nothing of the script's would help.
   if (files > mostBytes)
-    return `the model file (a GLB or a terrain ZIP, a part's included) and the pictures are about ${megabytes(files)} MB together as they are sent, and the renderer takes a job of ${megabytes(mostBytes)} MB. The script is not at fault, and each file is one the View draws: frames of this scene cannot be drawn with both, so say so and go by the View`;
-  // They fit, and the script and its lettering beside them do not.
-  if (files > 0 && bytes <= mostBytes && bytes + files > mostBytes)
-    return `the script and the outlines of its lettering are about ${megabytes(bytes)} MB, and beside the model file and the pictures (about ${megabytes(files)} MB as they are sent) the renderer takes a job of ${megabytes(mostBytes)} MB: use fewer different characters, or one font family and weight`;
-  if (bytes > mostBytes)
-    return `the script and the outlines of its lettering are about ${megabytes(bytes)} MB, and the renderer takes a job of ${megabytes(mostBytes)} MB: use fewer different characters, or one font family and weight`;
-  return undefined;
+    return `${sent}, and ${most}. The script is not at fault, and each file is one the View draws: frames of this scene cannot be drawn with them together, so say so and go by the View`;
+  // They fit, and what is sent beside them does not: said of what can be
+  // made less, the lettering where there is any.
+  return lettering > 0
+    ? `the script and the outlines of its lettering are about ${megabytes(bytes)} MB, ${sent}, and ${most}: use fewer different characters, or one font family and weight`
+    : `the script is about ${megabytes(bytes)} MB, ${sent}, and ${most}: frames of this scene are drawn only with a shorter script or smaller files. The script is not shown to be wrong`;
 }
 
 /**
