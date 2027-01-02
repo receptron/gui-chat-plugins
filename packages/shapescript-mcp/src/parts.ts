@@ -1167,11 +1167,33 @@ export async function pinnedPartFiles(
   source: string,
   script: string,
 ): Promise<PartFiles | undefined> {
-  const { image, images, terrain } = await resolveParts(
-    db,
-    source,
-    draftNames(script),
-  );
-  if (image) images.set("texture.png", image);
+  const { images, terrain } = await pinnedParts(db, source, script);
   return filesAt(origin, terrain, images);
+}
+/** The files a linked script's imports give, under the names that script
+ *  draws them by. The names depend on which were reserved when it was linked,
+ *  and a kept script says so in a leading `// @reserved-maps` line only where
+ *  the server wrote one: a line its maker wrote there reads the same. So the
+ *  layout is the one whose every name the script draws, with that line or
+ *  without it. */
+export async function pinnedParts(
+  db: Database,
+  source: string,
+  script: string,
+): Promise<{
+  images: Map<string, { key: string; id: string }>;
+  terrain: { key: string; id: string } | undefined;
+}> {
+  const laid = async (reserved: ReadonlySet<string>) => {
+    const { image, images, terrain } = await resolveParts(db, source, reserved);
+    if (image) images.set("texture.png", image);
+    return { images, terrain };
+  };
+  const drawn = (found: Awaited<ReturnType<typeof laid>>) =>
+    [...found.images.keys()].every((name) => script.includes(`"${name}"`));
+  const reserved = draftNames(script);
+  const first = await laid(reserved);
+  if (!reserved.size || drawn(first)) return first;
+  const plain = await laid(new Set());
+  return drawn(plain) ? plain : first;
 }

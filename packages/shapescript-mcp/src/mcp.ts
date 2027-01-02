@@ -153,6 +153,7 @@ import {
   getPart,
   example,
   resolveParts,
+  pinnedParts,
   resolveStream,
   draftNames,
   preparePart,
@@ -2385,12 +2386,11 @@ async function open(
     // where those versions keep them. (A work that imports none has none,
     // and is built as it always was, whatever became of its parts.)
     try {
-      const { image, images, terrain } = await resolveParts(
+      const { images, terrain } = await pinnedParts(
         sharing.db,
         shape.source,
-        draftNames(shape.script),
+        shape.script,
       );
-      if (image) images.set("texture.png", image);
       if (images.size) {
         const maps = await loadMaps(env, images);
         saved = maps.assets;
@@ -3392,6 +3392,9 @@ async function frames(
 ): Promise<ToolResult> {
   // (A draft that imports a terrain part is given its archive below.)
   let env = given;
+  // The maps a draft's imported parts give: surfaces, drawn whole like a
+  // sent surface map, not reference pictures held to their small budget.
+  const partSurfaces = new Set<string>();
   const refused = (why: string): ToolResult =>
     failed(`No frames were drawn: ${why}.`);
   // All that can be refused is, before anything is built or read.
@@ -3440,6 +3443,8 @@ async function frames(
           draftNames(loaded.script),
         );
         if (loaded.source === loaded.script) script = expanded;
+        for (const name of images.keys()) partSurfaces.add(name);
+        if (image) partSurfaces.add("texture.png");
         if (images.size)
           sent = {
             ...sent,
@@ -3469,6 +3474,7 @@ async function frames(
       fontFetch: env.fontFetch,
       authoring: args.draft === undefined,
       glb: env.glb,
+      ...(partSurfaces.size ? { surfaces: partSurfaces } : {}),
     });
   // A script with no pictures and no model is read and not built: the
   // renderer builds it, once (./framesPreflight, RENDER-PREFLIGHT.md).

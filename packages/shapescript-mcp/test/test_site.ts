@@ -5889,6 +5889,84 @@ it("shows and shares a terrain part beside a textured part from their pinned fil
     ),
     files,
   );
+  // A first line of its maker's that reads as the server's own note of
+  // reserved names does not move the map from the name the script draws.
+  const noted = fine(
+    await them(SHARE_TOOL, {
+      title: "Noted",
+      script: `// @reserved-maps texture.png\n${placed}`,
+      acceptLicense: true,
+    }),
+  );
+  assert.deepEqual(filesOf(noted), files);
+  const notedPage = JSON.parse(
+    (
+      await (
+        await at(
+          bob.env,
+          new URL(String(noted.structuredContent?.url)).pathname,
+        )
+      ).text()
+    )
+      .split('id="shared">')[1]
+      ?.split("</script>")[0] ?? "",
+  );
+  assert.deepEqual(notedPage.partMaps, files.partMaps);
+  assert.deepEqual(
+    filesOf(
+      await tool(alice.env, SHOW_TOOL, { shape: noted.structuredContent?.id }),
+    ),
+    files,
+  );
+  // A second, larger map is a surface to the renderer too: drawn whole, not
+  // dropped as a reference picture past its budget.
+  const [wide, tall] = [2048, 1024];
+  const flag = fine(
+    await me(SHARE_TOOL, {
+      title: "Flag",
+      script: `export define Flag {\n cube { texture "texture.png" }\n}\nFlag`,
+      part: { name: "Flag" },
+      acceptLicense: true,
+      textures: [
+        {
+          name: "texture.png",
+          data: Buffer.from(
+            await encodePng(
+              new Uint8Array(wide * tall * 4).fill(7),
+              wide,
+              tall,
+              4,
+            ),
+          ).toString("base64"),
+        },
+      ],
+    }),
+  ).structuredContent;
+  const three = fine(
+    await them(PRESENT_TOOL, {
+      title: "Three",
+      script: `${placed}\nimport "${String(flag?.partRef)}" as Flag\nFlag`,
+    }),
+  );
+  const before = host.jobs.length;
+  fine(
+    await rendering("render_frames", {
+      draft: three.structuredContent?.draft,
+      times: [0],
+    }),
+  );
+  const job = host.jobs[before] as {
+    glb?: string;
+    textures?: Record<string, unknown>;
+  };
+  assert.ok(job.glb);
+  assert.deepEqual(
+    Object.entries(job.textures ?? {})
+      .filter(([, map]) => map)
+      .map(([name]) => name)
+      .sort(),
+    ["part-2.png", "texture.png"],
+  );
   const part = await them(SHARE_TOOL, {
     title: "Resort",
     script: `export define Resort {\n import "${String(links?.partRef)}" as Course\n import "${String(ball?.partRef)}" as Ball\n Course\n Ball\n}\nResort`,
