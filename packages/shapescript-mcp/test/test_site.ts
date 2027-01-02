@@ -5985,6 +5985,57 @@ it("shows and shares a terrain part beside a textured part from their pinned fil
     ),
     files,
   );
+  // Frames of a scene whose second map is past what the renderer takes say
+  // that it is left out: they are not the model as the View draws it.
+  const [wide, tall] = [2048, 1024];
+  const flag = fine(
+    await me(SHARE_TOOL, {
+      title: "Flag",
+      script: `export define Flag {\n cube { texture "texture.png" }\n}\nFlag`,
+      part: { name: "Flag" },
+      acceptLicense: true,
+      textures: [
+        {
+          name: "texture.png",
+          data: Buffer.from(
+            await encodePng(
+              new Uint8Array(wide * tall * 4).fill(7),
+              wide,
+              tall,
+              4,
+            ),
+          ).toString("base64"),
+        },
+      ],
+    }),
+  ).structuredContent;
+  const three = `${placed}\nimport "${String(flag?.partRef)}" as Flag\nFlag`;
+  const shownThree = fine(
+    await them(PRESENT_TOOL, { title: "Three", script: three }),
+  );
+  for (const asked of [
+    { draft: shownThree.structuredContent?.draft },
+    { script: three },
+  ]) {
+    const before = host.jobs.length;
+    const frames = fine(
+      await rendering("render_frames", { ...asked, times: [0] }),
+    );
+    assert.deepEqual(frames.structuredContent?.texturesLeftOut, ["part-2.png"]);
+    assert.match(wordsOf(frames), /NOT in these frames: "part-2\.png"/);
+    const job = host.jobs[before] as {
+      glb?: string;
+      textures?: Record<string, unknown>;
+    };
+    assert.ok(job.glb);
+    assert.equal(job.textures?.["part-2.png"], null);
+    assert.ok(job.textures?.["texture.png"]);
+  }
+  assert.equal(
+    fine(await rendering("render_frames", { draft, times: [0] }))
+      .structuredContent?.texturesLeftOut,
+    undefined,
+  );
   // Never over the work of a part it is drawn from: that would withdraw it.
   // (Nor of a part that gives it no file: the scene is resolved only while
   // every part it imports is offered.)

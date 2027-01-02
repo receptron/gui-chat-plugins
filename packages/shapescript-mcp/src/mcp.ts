@@ -3488,6 +3488,7 @@ async function frames(
   // renderer builds it, once (./framesPreflight, RENDER-PREFLIGHT.md).
   const alone = readAlone(assets, env.glb);
   let scene: { fonts: Faces; textures: TexturesJson };
+  let leftOut: string[] = [];
   if (alone) {
     const source = sourceOf(script);
     if (!source.ok) return doesNotBuild(source.error);
@@ -3502,6 +3503,11 @@ async function frames(
     const built = await buildHere();
     if (!built.ok) return doesNotBuild(built.error);
     scene = built;
+    // (Maps past what the renderer takes are left out of the job: said with
+    // the frames, which draw those shapes in their plain colour.)
+    leftOut = built.skipped
+      .map((line) => /^texture "([^"]+)" is too large/.exec(line)?.[1])
+      .filter((name) => name !== undefined);
   }
   const job: FramesJob = {
     kind: "frames",
@@ -3552,7 +3558,7 @@ async function frames(
       content: [
         {
           type: "text",
-          text: `One picture follows with ${drawn.frames.length} frame(s), left to right and then top to bottom, each labelled: ${listed}. ${drawn.frames.some((f) => f.metrics) ? "Inspect the pictures for clipping, focus changes and cropping. The pixel statistics are cues only. " : ""}The motion lasts ${drawn.duration.toFixed(2)} s${drawn.duration > 0 ? "" : " (the model does not move)"}. Drawn through the opening camera; dialogue captions and sound are not in it.${overlaysNote}${comparedNote}${receivedNote(sent)}${describeFrameAdvice(advice)}`,
+          text: `One picture follows with ${drawn.frames.length} frame(s), left to right and then top to bottom, each labelled: ${listed}. ${drawn.frames.some((f) => f.metrics) ? "Inspect the pictures for clipping, focus changes and cropping. The pixel statistics are cues only. " : ""}The motion lasts ${drawn.duration.toFixed(2)} s${drawn.duration > 0 ? "" : " (the model does not move)"}. Drawn through the opening camera; dialogue captions and sound are not in it.${leftOut.length ? ` NOT in these frames: ${leftOut.map((name) => `"${name}"`).join(", ")} ${leftOut.length === 1 ? "is" : "are"} larger than the renderer takes, so what ${leftOut.length === 1 ? "it covers is" : "they cover is"} drawn in plain colour here. The View draws ${leftOut.length === 1 ? "it" : "them"}: do not report the plain colour as the model's.` : ""}${overlaysNote}${comparedNote}${receivedNote(sent)}${describeFrameAdvice(advice)}`,
         },
         pictured(drawn.png),
         ...(typeof compared === "object" ? [pictured(compared.png)] : []),
@@ -3562,6 +3568,7 @@ async function frames(
         frames: drawn.frames,
         warnings: advice.warnings,
         warningsChecked: advice.checked,
+        ...(leftOut.length ? { texturesLeftOut: leftOut } : {}),
         ...(compared === undefined
           ? {}
           : {
