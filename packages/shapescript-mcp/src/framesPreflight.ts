@@ -59,11 +59,17 @@ const megabytes = (bytes: number): string => (bytes / 1e6).toFixed(1);
 /**
  * Why the renderer would refuse this job unread (its 400 and 413 say only
  * "not a valid job" and "too large"), or nothing where it would take it.
- * Sizes are counted without writing the job out; pictures are bounded where
- * they are read and are not counted again.
+ * Sizes are counted without writing the job out. Each picture is bounded
+ * where it is read; a model file and the pictures together are counted here,
+ * since the renderer's bound on a job has room for the pictures alone.
  */
 export function jobRefusal(
-  job: { script: string; fonts?: Faces; glb?: string },
+  job: {
+    script: string;
+    fonts?: Faces;
+    glb?: string;
+    textures?: Readonly<Record<string, { rgba?: string } | null>>;
+  },
   mostBytes: number,
 ): string | undefined {
   if (job.glb !== undefined && job.glb.length > MOST_GLB_BASE64)
@@ -82,6 +88,13 @@ export function jobRefusal(
     }
   const bytes =
     new TextEncoder().encode(JSON.stringify(job.script)).length + lettering;
+  // (As they are in the job: base64, with what stands around each.)
+  let pictures = 0;
+  for (const picture of Object.values(job.textures ?? {}))
+    pictures += (picture?.rgba?.length ?? 0) + 80;
+  const files = (job.glb?.length ?? 0) + pictures;
+  if (job.glb !== undefined && pictures > 0 && bytes + files > mostBytes)
+    return `the model file (a GLB or a terrain ZIP, a part's included) and the pictures are about ${megabytes(files)} MB together as they are sent, and the renderer takes a job of ${megabytes(mostBytes)} MB. The script is not at fault, and each file is one the View draws: frames of this scene cannot be drawn with both, so say so and go by the View`;
   if (bytes > mostBytes)
     return `the script and the outlines of its lettering are about ${megabytes(bytes)} MB, and the renderer takes a job of ${megabytes(mostBytes)} MB: use fewer different characters, or one font family and weight`;
   return undefined;

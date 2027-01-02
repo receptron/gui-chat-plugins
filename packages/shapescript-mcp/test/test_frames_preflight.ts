@@ -356,6 +356,29 @@ describe("the preflight's own parts", () => {
       jobRefusal({ script: CUBE, fonts: { A: { 桜: glyph } } }, 40) ?? "",
       /fewer different characters/,
     );
+    // A model file and pictures, each within its own bound, past the job's
+    // together; either alone, and both where they fit, are taken.
+    const glb = "A".repeat(MOST_GLB_BASE64);
+    const textures = {
+      "texture.png": { rgba: "A".repeat(most - MOST_GLB_BASE64) },
+    };
+    assert.match(
+      jobRefusal({ script: CUBE, glb, textures }, most) ?? "",
+      /model file .* and the pictures are about .* MB together/,
+    );
+    assert.equal(jobRefusal({ script: CUBE, glb }, most), undefined);
+    assert.equal(jobRefusal({ script: CUBE, textures }, most), undefined);
+    assert.equal(
+      jobRefusal(
+        {
+          script: CUBE,
+          glb: "A".repeat(1000),
+          textures: { "texture.png": { rgba: "A".repeat(1000) }, lost: null },
+        },
+        most,
+      ),
+      undefined,
+    );
   });
 
   it("tells a renderer's failures apart, and guesses at none", () => {
