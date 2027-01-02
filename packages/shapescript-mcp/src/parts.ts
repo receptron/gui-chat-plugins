@@ -851,11 +851,15 @@ export async function resolveParts(
     Object.create(null);
   let next = 1;
   let terrain: { key: string; id: string } | undefined;
+  // The work each imported part is the part of: all of them, whatever they
+  // give, since a script is resolved only while every one is offered.
+  const works = new Set<string>();
 
   for (const { ref } of imports) {
     let block = parts.get(ref);
     if (!block) {
       const { part, info } = await getPart(db, ref);
+      works.add(info.workId);
       const manifest = partManifest(ref, part, info.workId);
       if (manifest) manifests.set(ref, manifest);
       block = part.block;
@@ -911,6 +915,7 @@ export async function resolveParts(
     script: prefix + linkParts(source, parts, generators),
     image,
     terrain,
+    works,
     images: image ? new Map<string, { key: string; id: string }>() : images,
   };
 }

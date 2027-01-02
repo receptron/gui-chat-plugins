@@ -5986,10 +5986,20 @@ it("shows and shares a terrain part beside a textured part from their pinned fil
     files,
   );
   // Never over the work of a part it is drawn from: that would withdraw it.
-  for (const work of [links?.id, ball?.id]) {
+  // (Nor of a part that gives it no file: the scene is resolved only while
+  // every part it imports is offered.)
+  const tee = fine(
+    await me(SHARE_TOOL, {
+      title: "Tee",
+      script: "export define Tee { cube }\nTee",
+      part: { name: "Tee" },
+      acceptLicense: true,
+    }),
+  ).structuredContent;
+  for (const work of [links?.id, ball?.id, tee?.id]) {
     const over = await me(SHARE_TOOL, {
       title: "Round",
-      script: placed,
+      script: `${placed}\nimport "${String(tee?.partRef)}" as Tee\nTee`,
       acceptLicense: true,
       update: work,
     });

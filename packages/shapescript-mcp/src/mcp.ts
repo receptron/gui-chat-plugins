@@ -2124,8 +2124,9 @@ async function share(
   // (Updated into this scene, a part's own work would be that part no more:
   // the scene would be shared and have nothing to draw from.)
   if (pins && update !== undefined && source) {
-    const { images, terrain } = await pinnedParts(db, source, given.script);
-    if ([terrain, ...images.values()].some((file) => file?.id === update))
+    // (Of any part it imports: it is resolved only while all are offered.)
+    const { works } = await resolveKept(db, source, given.script);
+    if (works.has(update))
       return failed(
         "Not shared: `update` names the work of a part this scene imports, and replacing it would withdraw the part the scene is drawn from. Share it as a new model (`fresh: true`), or update another.",
       );
