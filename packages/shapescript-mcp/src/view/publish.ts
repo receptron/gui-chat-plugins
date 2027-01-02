@@ -20,6 +20,9 @@ export type Publication = {
    *  false for one the user uploaded (`modelId`). Absent for a GLB, and from
    *  a server from before. */
   partTerrain?: boolean;
+  /** Its files are imported parts' alone (a terrain ZIP beside maps): shared,
+   *  it keeps no copy of them and is drawn from those part versions. */
+  pinnedFiles?: boolean;
   fileId?: string;
   base64?: string;
 };
@@ -238,25 +241,30 @@ export function publishDialog(
         )) +
     // (One sentence for a GLB and for either archive: the page is close to
     // its size limit. A server from before says `modelId` alone.)
-    (info.modelId || zip
+    (info.pinnedFiles
       ? tr(
-          `Anyone can download the ${zip ? "imported part's " : ""}entire ${zip == null ? "GLB, .physics file or terrain ZIP" : "terrain ZIP, with routing metadata,"} and view the source.`,
-          `${zip ? "部品の" : ""}${zip == null ? "GLB、.physicsファイル、または地形ZIP" : "地形ZIP（ルーティング情報を含む）"}の全内容とソースコードが公開されます。`,
+          "No copy of the imported parts' terrain ZIP or textures is kept: the page draws them from those parts, and stops drawing if one is withdrawn. Anyone can view the source.",
+          "インポートした部品の地形ZIPと画像はコピーされません。公開ページは各部品から読み込むため、部品が取り下げられると表示できなくなります。ソースコードは誰でも閲覧できます。",
         )
-      : shape.partMaps
+      : info.modelId || zip
         ? tr(
-            "Anyone can view the source and all surface textures.",
-            "ソースコードと表面の画像を誰でも閲覧できます。",
+            `Anyone can download the ${zip ? "imported part's " : ""}entire ${zip == null ? "GLB, .physics file or terrain ZIP" : "terrain ZIP, with routing metadata,"} and view the source.`,
+            `${zip ? "部品の" : ""}${zip == null ? "GLB、.physicsファイル、または地形ZIP" : "地形ZIP（ルーティング情報を含む）"}の全内容とソースコードが公開されます。`,
           )
-        : map
+        : shape.partMaps
           ? tr(
-              "Anyone can view the model, source and surface texture.",
-              "作品、ソースコード、表面の画像を誰でも閲覧できます。",
+              "Anyone can view the source and all surface textures.",
+              "ソースコードと表面の画像を誰でも閲覧できます。",
             )
-          : tr(
-              "Anyone can view the model and its source.",
-              "作品とソースコードを誰でも閲覧できます。",
-            )) +
+          : map
+            ? tr(
+                "Anyone can view the model, source and surface texture.",
+                "作品、ソースコード、表面の画像を誰でも閲覧できます。",
+              )
+            : tr(
+                "Anyone can view the model and its source.",
+                "作品とソースコードを誰でも閲覧できます。",
+              )) +
     (/\banimeHead\b/.test(shape.script)
       ? tr(
           " Character reference images stay private.",

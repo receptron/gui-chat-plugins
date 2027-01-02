@@ -421,6 +421,19 @@ try {
       round,
     ],
   );
+  // (Beside textured parts no copy of either file is kept: said before consent.)
+  assert.deepEqual(
+    await filed("Pair", {
+      author: "artist",
+      draft,
+      partTerrain: true,
+      pinnedFiles: true,
+    }),
+    [
+      "@artist · No copy of the imported parts' terrain ZIP or textures is kept: the page draws them from those parts, and stops drawing if one is withdrawn. Anyone can view the source.",
+      { ...round, title: "Pair" },
+    ],
+  );
   assert.deepEqual((await filed("Links", { partTerrain: true, modelId }))[1], {
     title: "Links",
     script: "cube",

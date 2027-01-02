@@ -59,11 +59,17 @@ const megabytes = (bytes: number): string => (bytes / 1e6).toFixed(1);
 /**
  * Why the renderer would refuse this job unread (its 400 and 413 say only
  * "not a valid job" and "too large"), or nothing where it would take it.
- * Sizes are counted without writing the job out; pictures are bounded where
- * they are read and are not counted again.
+ * Sizes are counted without writing the job out. Each picture is bounded
+ * where it is read; a model file and the pictures together are counted here,
+ * since the renderer's bound on a job has room for the pictures alone.
  */
 export function jobRefusal(
-  job: { script: string; fonts?: Faces; glb?: string },
+  job: {
+    script: string;
+    fonts?: Faces;
+    glb?: string;
+    textures?: Readonly<Record<string, { rgba?: string } | null>>;
+  },
   mostBytes: number,
 ): string | undefined {
   if (job.glb !== undefined && job.glb.length > MOST_GLB_BASE64)
@@ -82,9 +88,58 @@ export function jobRefusal(
     }
   const bytes =
     new TextEncoder().encode(JSON.stringify(job.script)).length + lettering;
+  // What the script says and is lettered with, past the bound by itself: as
+  // it always was said.
   if (bytes > mostBytes)
     return `the script and the outlines of its lettering are about ${megabytes(bytes)} MB, and the renderer takes a job of ${megabytes(mostBytes)} MB: use fewer different characters, or one font family and weight`;
-  return undefined;
+  // The files, as they are in the job: base64, with what stands around
+  // each. (A name with no picture is a few bytes, and no picture.)
+  let pictures = 0;
+  for (const picture of Object.values(job.textures ?? {}))
+    if (picture?.rgba) pictures += picture.rgba.length;
+  const files = (job.glb?.length ?? 0) + pictures;
+  // The job as it is written, to the byte: everything but the three long
+  // kinds of string is written out here (its times, its size, every name,
+  // the faces), and each of those is added once by its length. (Base64 is
+  // one byte a character; the script's is its JSON without the two quotes
+  // the empty one already has.)
+  const encoder = new TextEncoder();
+  const rest = encoder.encode(
+    JSON.stringify({
+      ...job,
+      script: "",
+      ...(job.glb === undefined ? {} : { glb: "" }),
+      ...(job.textures
+        ? {
+            textures: Object.fromEntries(
+              Object.entries(job.textures).map(([name, picture]) => [
+                name,
+                picture && { ...picture, rgba: "" },
+              ]),
+            ),
+          }
+        : {}),
+    }),
+  ).length;
+  const written =
+    rest + encoder.encode(JSON.stringify(job.script)).length - 2 + files;
+  if (written <= mostBytes) return undefined;
+  const what =
+    job.glb === undefined
+      ? "the pictures are"
+      : pictures > 0
+        ? "the model file (a GLB or a terrain ZIP, a part's included) and the pictures are"
+        : "the model file (a GLB or a terrain ZIP, a part's included) is";
+  const sent = `${what} about ${megabytes(files)} MB as sent`;
+  const most = `the renderer takes a job of ${megabytes(mostBytes)} MB`;
+  // The files alone past the bound: nothing of the script's would help.
+  if (written - bytes > mostBytes)
+    return `${sent}, and ${most}. The script is not at fault, and each file is one the View draws: frames of this scene cannot be drawn with them together, so say so and go by the View`;
+  // They fit, and what is sent beside them does not: said of what can be
+  // made less, the lettering where there is any.
+  return lettering > 0
+    ? `the script and the outlines of its lettering are about ${megabytes(bytes)} MB, ${sent}, and ${most}: use fewer different characters, or one font family and weight`
+    : `the script is about ${megabytes(bytes)} MB, ${sent}, and ${most}: frames of this scene are drawn only with a shorter script or smaller files. The script is not shown to be wrong`;
 }
 
 /**

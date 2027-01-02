@@ -1974,10 +1974,20 @@ Links
 `texture.png`). A scene that writes `import "alice/links@1.0" as Links` is
 given that exact archive when it is checked, presented, reopened from a
 draft, rendered and shared: nothing is uploaded, and `model_id` is refused
-beside it, as a scene has one model file. One terrain part a scene, and no
-textured part with it. Sharing such a scene copies the archive to a
-permanent object of its own, with the definition inline, so the shared model
-stands without the part. A draft needs the part version to remain available.
+beside it, as a scene has one model file. One terrain part a scene. Sharing
+such a scene copies the archive to a permanent object of its own, with the
+definition inline, so the shared model stands without the part. A draft
+needs the part version to remain available.
+
+Textured parts may be imported beside a terrain part. A work keeps one file,
+so such a scene is shared with no copy of either: its page, its draft's page
+and `show_shapescript` are told where the pinned versions keep the archive
+and the maps (`modelUrl`, `partMaps`), resolved from the imports in its
+source each time. Nothing of the caller's own may be sent with it (no
+`textures`, `textureImage`, `texture_id` or `model_id`), and it is not
+shared as a `part`. Unlike other shared models it needs those part versions
+to remain available: with one withdrawn, its page has the script and no
+files to draw it from.
 
 Updating the part's work with another ZIP makes the next version; earlier
 versions keep the archive they were published with, at the address they had,

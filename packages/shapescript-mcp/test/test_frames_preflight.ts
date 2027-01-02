@@ -356,6 +356,90 @@ describe("the preflight's own parts", () => {
       jobRefusal({ script: CUBE, fonts: { A: { 桜: glyph } } }, 40) ?? "",
       /fewer different characters/,
     );
+    // A model file and pictures, each within its own bound, past the job's
+    // together; either alone, and both where they fit, are taken.
+    const glb = "A".repeat(MOST_GLB_BASE64);
+    const textures = {
+      "texture.png": { rgba: "A".repeat(most - MOST_GLB_BASE64) },
+    };
+    assert.match(
+      jobRefusal({ script: CUBE, glb, textures }, most) ?? "",
+      /model file .* and the pictures are about .* MB as sent, .* cannot be drawn with them together/,
+    );
+    // (Files that fit, with lettering that does not fit beside them: said of
+    // the lettering, which can be made less. A name with no picture is none.)
+    const room = 200_000;
+    const fitting = {
+      "texture.png": { rgba: "A".repeat(most - MOST_GLB_BASE64 - room) },
+      lost: null,
+    };
+    const long = { ha: 1, o: "m".repeat(MOST_OUTLINE_LENGTH - 1) };
+    const letters = {
+      A: Object.fromEntries(
+        Array.from({ length: 4 }, (_, at) => [String(at), long]),
+      ),
+    };
+    assert.equal(
+      jobRefusal({ script: CUBE, glb, textures: fitting }, most),
+      undefined,
+    );
+    assert.match(
+      jobRefusal(
+        { script: CUBE, glb, textures: fitting, fonts: letters },
+        most,
+      ) ?? "",
+      /outlines of its lettering are about .* the model file .* and the pictures are about .* fewer different characters/,
+    );
+    assert.equal(
+      jobRefusal({ script: CUBE, glb, textures: { lost: null } }, most),
+      undefined,
+    );
+    // (To the byte the renderer counts: the job as it is written, with its
+    // names, times and faces. Taken at that length, refused one under it.)
+    const whole = {
+      kind: "frames",
+      script: CUBE + ' // "桜"',
+      glb: "A".repeat(1000),
+      textures: {
+        "texture.png": { width: 1, height: 1, rgba: "AAAA" },
+        lost: null,
+      },
+      fonts: { A: { 桜: glyph } },
+      times: [0, 1.5],
+      width: 512,
+    };
+    const length = new TextEncoder().encode(JSON.stringify(whole)).length;
+    assert.equal(jobRefusal(whole, length), undefined);
+    assert.ok(jobRefusal(whole, length - 1));
+    // (A model file alone beside lettering is counted too; and with no
+    // lettering to make less, none is spoken of.)
+    const tight = MOST_GLB_BASE64 + 100_000;
+    assert.match(
+      jobRefusal({ script: CUBE, glb, fonts: letters }, tight) ?? "",
+      /outlines of its lettering are about .* the model file .* is about .* fewer different characters/,
+    );
+    const wordy = jobRefusal(
+      { script: CUBE + "\n" + "// x".repeat(40_000), glb },
+      tight,
+    );
+    assert.match(
+      wordy ?? "",
+      /the script is about .* shorter script or smaller files/,
+    );
+    assert.doesNotMatch(wordy ?? "", /characters|font/);
+    assert.equal(jobRefusal({ script: CUBE, glb }, most), undefined);
+    assert.equal(jobRefusal({ script: CUBE, textures }, most), undefined);
+    assert.equal(
+      jobRefusal(
+        {
+          script: CUBE,
+          glb: "A".repeat(1000),
+          textures: { "texture.png": { rgba: "A".repeat(1000) }, lost: null },
+        },
+        most,
+      ),
+      undefined,
+    );
   });
 
   it("tells a renderer's failures apart, and guesses at none", () => {

@@ -114,12 +114,18 @@ export interface Kind {
    *  own script to show. */
   page: () => Promise<string>;
   /** Resolve public dependencies when opening a work. Return undefined to
-   *  use the stored script, or null if the work is no longer available. */
+   *  use the stored script, or null if the work is no longer available.
+   *  Anything more it answers (where the work's public files are) is given
+   *  to the page beside the work, under names the work's own fields keep. */
   pageData?: (
     db: Database,
     work: { script: string; source?: string; assetKey?: string },
     origin: string,
-  ) => Promise<{ script: string; stream: unknown } | undefined | null>;
+  ) => Promise<
+    | { script: string; stream?: unknown; [more: string]: unknown }
+    | undefined
+    | null
+  >;
   /** The page's Content-Security-Policy. */
   csp: string;
 }

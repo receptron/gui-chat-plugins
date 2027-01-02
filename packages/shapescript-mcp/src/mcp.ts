@@ -153,8 +153,9 @@ import {
   getPart,
   example,
   resolveParts,
+  pinnedParts,
+  resolveKept,
   resolveStream,
-  draftNames,
   preparePart,
   partImages,
   holdsTerrain,
@@ -220,7 +221,7 @@ const keeps = (env: Env): boolean => sharingOf(env) !== null;
 const shares = (env: Env): boolean => keeps(env) && signsIn(env);
 
 /** This package's version: what a host is told, and part of the view's name. */
-export const SERVER_VERSION = "0.46.0";
+export const SERVER_VERSION = "0.47.0";
 
 /** What a deployment gives the server (and the site around it: `site`). */
 export type McpEnv = Env & {
@@ -253,11 +254,11 @@ export type McpEnv = Env & {
 
 // An address is a host cache key and can live in a conversation indefinitely.
 // Generation 2 reads import plans as well as the original inline results.
-export const VIEW_URI = "ui://shapescript/view-0.18.0-r71.html";
+export const VIEW_URI = "ui://shapescript/view-0.18.0-r72.html";
 export const EARLIER_VIEW_URIS: readonly string[] = [
   ...Array.from(
-    { length: 69 },
-    (_, i) => `ui://shapescript/view-0.18.0-r${70 - i}.html`,
+    { length: 70 },
+    (_, i) => `ui://shapescript/view-0.18.0-r${71 - i}.html`,
   ),
   "ui://shapescript/view-0.18.0.html",
   "ui://shapescript/view-0.17.0.html",
@@ -1320,6 +1321,7 @@ const shown = async (
     url?: string;
     modelUrl?: string;
     mapsUrl?: string;
+    partMaps?: Record<string, string>;
     stream?: Calling["stream"];
   },
 ): Promise<{ shape: Record<string, unknown> }> => ({
@@ -1850,7 +1852,7 @@ async function share(
   calling: Calling,
 ): Promise<ToolResult> {
   const { request, user } = calling;
-  let { env, uploaded, source, imported, stream } = calling;
+  let { env, uploaded, source, imported, stream, partTerrain } = calling;
   const sharing = sharingOf(env);
   if (!sharing || !signsIn(env))
     return failed(
@@ -1891,16 +1893,18 @@ async function share(
       }
     } else if (source && importsFile(loaded.script)) {
       try {
-        const { image, terrain, images } = await resolveParts(
+        const { image, terrain, images } = await resolveKept(
           db,
           source,
-          draftNames(loaded.script),
+          loaded.script,
         );
 
         if (images.size) imported = await loadMaps(env, images);
         if (image) uploaded = await importedImage(env, image, args);
-        if (terrain)
+        if (terrain) {
           env = { ...env, glb: await importedTerrain(env, terrain, args) };
+          partTerrain = true;
+        }
       } catch (error) {
         return failed(String(error));
       }
@@ -1989,12 +1993,26 @@ async function share(
   }
   const maps = { assets };
   const bundle = Object.keys(assets).some((name) => name !== "texture.png");
+  // A terrain part beside textured parts: two files, and a work keeps one.
+  // Every one of them is a pinned version's own public file (nothing of the
+  // caller's was sent), so the work keeps no copy and is shown from the pins
+  // in its source, as a draft is.
+  const pins =
+    !!env.glb &&
+    !!partTerrain &&
+    Object.keys(assets).length > 0 &&
+    !!source &&
+    source !== given.script &&
+    args.textures == null &&
+    args.textureImage == null &&
+    args.texture_id == null;
   const built = await build(given.script, withPictures(env, maps), undefined, {
     authoring: true,
     fontFetch: env.fontFetch,
     glb: env.glb,
     expanded: !!source && source !== given.script,
-    remote: bundle ? assets : undefined,
+    // (Maps the View fetches by address are never sent to it as pixels.)
+    remote: bundle || pins ? assets : undefined,
   });
   if (!built.ok)
     return failed(
@@ -2095,7 +2113,7 @@ async function share(
   const pixels = maps.assets["texture.png"];
   const store = env.textureStore;
   let assetKey: string | undefined;
-  if (env.glb && (pixels || bundle))
+  if (env.glb && (pixels || bundle) && !pins)
     return failed(
       isPhysics(env.glb.bytes)
         ? "Not shared: a physics take and texture uploads need separate asset slots."
@@ -2103,7 +2121,21 @@ async function share(
           ? "Not shared: only one public file is supported, and a terrain ZIP cannot be shared with texture.png."
           : "Embed the texture in the GLB before sharing. Only one public file is supported.",
     );
-  if (env.glb || pixels || bundle) {
+  // (Updated into this scene, a part's own work would be that part no more:
+  // the scene would be shared and have nothing to draw from.)
+  if (pins && update !== undefined && source) {
+    // (Of any part it imports: it is resolved only while all are offered.)
+    const { works } = await resolveKept(db, source, given.script);
+    if (works.has(update))
+      return failed(
+        "Not shared: `update` names the work of a part this scene imports, and replacing it would withdraw the part the scene is drawn from. Share it as a new model (`fresh: true`), or update another.",
+      );
+  }
+  if (pins && part)
+    return failed(
+      "Not shared: a scene of a terrain part and textured parts keeps no file of its own to publish a part with. Share it without `part`.",
+    );
+  if (!pins && (env.glb || pixels || bundle)) {
     if (!store)
       return failed("Not shared: permanent texture storage is unavailable.");
     const data = pixels?.data;
@@ -2214,6 +2246,11 @@ async function share(
             "The page loads pinned levels on demand and depends on those parts remaining public.",
           ]
         : []),
+      ...(pins
+        ? [
+            "No copy of the terrain part's archive or of the textured parts' maps is kept with it: the page draws them from those pinned part versions, and stops drawing if one of them is withdrawn. Tell the user so.",
+          ]
+        : []),
       "No picture of it is made here, so its address posted on X shows words alone.",
       `It is the user's own: opening its page signed in with X, they can take it off their page or delete it. Give the user the address.`,
       // (Pictures a conversation held are private to it, and a script that
@@ -2238,36 +2275,46 @@ async function share(
         ...stoodIn(built),
       },
       _meta: withSource(
-        bundle && store && assetKey
+        pins && env.glb
           ? await shown(built, {
               title,
               script: given.script,
               url: address,
-              mapsUrl: terrainUrl(store.origin, kept.id, assetKey),
+              modelUrl: env.glb.url,
+              partMaps:
+                imported?.urls ??
+                (uploaded ? { "texture.png": uploaded.url } : {}),
             })
-          : env.glb && store && assetKey
+          : bundle && store && assetKey
             ? await shown(built, {
                 title,
                 script: given.script,
                 url: address,
-                modelUrl: terrainUrl(store.origin, kept.id, assetKey),
+                mapsUrl: terrainUrl(store.origin, kept.id, assetKey),
               })
-            : assetKey && store
-              ? await presentedView(
-                  built,
-                  title,
-                  given.script,
-                  undefined,
-                  pixels,
-                  sharedViewMap(store.origin, kept.id, assetKey).url,
-                  address,
-                )
-              : await shown(built, {
+            : env.glb && store && assetKey
+              ? await shown(built, {
                   title,
                   script: given.script,
-                  ...(stream ? { stream } : {}),
                   url: address,
-                }),
+                  modelUrl: terrainUrl(store.origin, kept.id, assetKey),
+                })
+              : assetKey && store
+                ? await presentedView(
+                    built,
+                    title,
+                    given.script,
+                    undefined,
+                    pixels,
+                    sharedViewMap(store.origin, kept.id, assetKey).url,
+                    address,
+                  )
+                : await shown(built, {
+                    title,
+                    script: given.script,
+                    ...(stream ? { stream } : {}),
+                    url: address,
+                  }),
         source,
       ),
     },
@@ -2313,6 +2360,7 @@ async function open(
   let glb: McpEnv["glb"];
   let mapsUrl: string | undefined;
   let mapUrl: string | undefined;
+  let partMaps: Record<string, string> | undefined;
   if (shape.assetKey?.startsWith("permanent/")) {
     const store = env.textureStore;
     if (!store) return failed("Shared texture unavailable.");
@@ -2338,6 +2386,31 @@ async function open(
         };
       } else return failed("Unknown shared asset.");
     }
+  } else if (
+    !stream &&
+    shape.source &&
+    shape.source !== shape.script &&
+    importsFile(shape.script)
+  ) {
+    // Shared by its imports' pins, with no copy of their files: they are
+    // where those versions keep them. (A work that imports none has none,
+    // and is built as it always was, whatever became of its parts.)
+    try {
+      const { images, terrain } = await pinnedParts(
+        sharing.db,
+        shape.source,
+        shape.script,
+      );
+      if (images.size) {
+        const maps = await loadMaps(env, images);
+        saved = maps.assets;
+        partMaps = maps.urls;
+      }
+      if (terrain) glb = await importedTerrain(env, terrain, {});
+    } catch {
+      glb = partMaps = saved = undefined;
+    }
+    saved ??= texturesIn(await assetOf(sharing.db, shape));
   } else {
     saved = texturesIn(await assetOf(sharing.db, shape));
   }
@@ -2351,7 +2424,7 @@ async function open(
           glb,
           fontFetch: env.fontFetch,
           expanded: true,
-          remote: mapsUrl ? saved : undefined,
+          remote: mapsUrl || partMaps ? saved : undefined,
         },
       );
   const original = shape.source ?? shape.script;
@@ -2421,6 +2494,7 @@ async function open(
         : await shown(built, {
             title: shape.title,
             ...(mapsUrl ? { mapsUrl } : {}),
+            ...(partMaps ? { partMaps } : {}),
             ...(glb ? { modelUrl: glb.url } : {}),
             script: shape.script,
             url: address,
@@ -2763,7 +2837,7 @@ async function dispatch(
         (importsFile(loaded.script) || /\blod\s*\{/.test(loaded.script))
       ) {
         const { image, terrain, images, script, layout, stream } =
-          await resolveParts(site.db, loaded.source, draftNames(loaded.script));
+          await resolveKept(site.db, loaded.source, loaded.script);
         if (script === loaded.script)
           calling = {
             ...calling,
@@ -3323,9 +3397,11 @@ async function besideReference(
 
 async function frames(
   args: Record<string, unknown>,
-  { env, request, user }: Calling,
+  { env: given, request, user }: Calling,
   sent: Sent,
 ): Promise<ToolResult> {
+  // (A draft that imports a terrain part is given its archive below.)
+  let env = given;
   const refused = (why: string): ToolResult =>
     failed(`No frames were drawn: ${why}.`);
   // All that can be refused is, before anything is built or read.
@@ -3360,19 +3436,24 @@ async function frames(
     script = loaded.script;
     if (
       loaded.source &&
-      (loaded.source === loaded.script || loaded.script.includes("texture.png"))
+      (loaded.source === loaded.script || importsFile(loaded.script))
     ) {
       try {
         const {
           image,
           images,
+          terrain,
           script: expanded,
-        } = await resolveParts(
-          sharing.db,
-          loaded.source,
-          draftNames(loaded.script),
-        );
+        } = await resolveKept(sharing.db, loaded.source, loaded.script);
         if (loaded.source === loaded.script) script = expanded;
+        // Imported maps are pictures to the renderer, not surfaces, here as
+        // for a draft of textured parts alone: scripts/renderService.ts
+        // takes one map (texture.png) at the map budget and holds every
+        // other picture to the reference budget, and refuses a job past it
+        // (400). So a second large map is left out of the frames, as it
+        // was before a terrain part could stand beside it, and is not sent
+        // whole to be refused. Raising the renderer's bounds is its own
+        // change (RENDER-PREFLIGHT.md), in both places together.
         if (images.size)
           sent = {
             ...sent,
@@ -3385,6 +3466,8 @@ async function frames(
           const { asset } = await importedImage(env, image, args);
           sent = { ...sent, assets: { ...sent.assets, "texture.png": asset } };
         }
+        if (terrain)
+          env = { ...env, glb: await importedTerrain(env, terrain, args) };
       } catch (error) {
         return refused(String(error));
       }
@@ -3405,6 +3488,7 @@ async function frames(
   // renderer builds it, once (./framesPreflight, RENDER-PREFLIGHT.md).
   const alone = readAlone(assets, env.glb);
   let scene: { fonts: Faces; textures: TexturesJson };
+  let leftOut: string[] = [];
   if (alone) {
     const source = sourceOf(script);
     if (!source.ok) return doesNotBuild(source.error);
@@ -3419,6 +3503,11 @@ async function frames(
     const built = await buildHere();
     if (!built.ok) return doesNotBuild(built.error);
     scene = built;
+    // (Maps past what the renderer takes are left out of the job: said with
+    // the frames, which draw those shapes in their plain colour.)
+    leftOut = built.skipped
+      .map((line) => /^texture "([^"]+)" is too large/.exec(line)?.[1])
+      .filter((name) => name !== undefined);
   }
   const job: FramesJob = {
     kind: "frames",
@@ -3469,7 +3558,7 @@ async function frames(
       content: [
         {
           type: "text",
-          text: `One picture follows with ${drawn.frames.length} frame(s), left to right and then top to bottom, each labelled: ${listed}. ${drawn.frames.some((f) => f.metrics) ? "Inspect the pictures for clipping, focus changes and cropping. The pixel statistics are cues only. " : ""}The motion lasts ${drawn.duration.toFixed(2)} s${drawn.duration > 0 ? "" : " (the model does not move)"}. Drawn through the opening camera; dialogue captions and sound are not in it.${overlaysNote}${comparedNote}${receivedNote(sent)}${describeFrameAdvice(advice)}`,
+          text: `One picture follows with ${drawn.frames.length} frame(s), left to right and then top to bottom, each labelled: ${listed}. ${drawn.frames.some((f) => f.metrics) ? "Inspect the pictures for clipping, focus changes and cropping. The pixel statistics are cues only. " : ""}The motion lasts ${drawn.duration.toFixed(2)} s${drawn.duration > 0 ? "" : " (the model does not move)"}. Drawn through the opening camera; dialogue captions and sound are not in it.${leftOut.length ? ` NOT in these frames: ${leftOut.map((name) => `"${name}"`).join(", ")} ${leftOut.length === 1 ? "is" : "are"} larger than the renderer takes, so what ${leftOut.length === 1 ? "it covers is" : "they cover is"} drawn in plain colour here. That is these frames' limit, which is not the View's: a map an imported part gives is fetched by the View and drawn there, while another picture this large may be plain there too. Say which shapes these frames could not show, and do not report their plain colour as the model's.` : ""}${overlaysNote}${comparedNote}${receivedNote(sent)}${describeFrameAdvice(advice)}`,
         },
         pictured(drawn.png),
         ...(typeof compared === "object" ? [pictured(compared.png)] : []),
@@ -3479,6 +3568,7 @@ async function frames(
         frames: drawn.frames,
         warnings: advice.warnings,
         warningsChecked: advice.checked,
+        ...(leftOut.length ? { texturesLeftOut: leftOut } : {}),
         ...(compared === undefined
           ? {}
           : {
@@ -3975,13 +4065,33 @@ async function present(
     };
   } else withSource(meta, source);
   if (env.glb) meta.shape.modelUrl = env.glb.url;
+  // A terrain part's archive beside maps: the parts' own (shared from their
+  // pinned files, with no copy), or with one of the caller's (never shared:
+  // a work keeps one file).
+  // (Reference pictures are private and never shared: they are no file of
+  // the work's.)
+  const own =
+    args.texture_id != null ||
+    args.textureImage != null ||
+    (Array.isArray(args.textures) &&
+      args.textures.some(
+        (t) => t?.name === "texture.png" || t?.surface === true,
+      ));
+  const pinned = !!partTerrain && !!(imported || uploaded) && !own;
+  const ownBeside = !!partTerrain && own;
+  // (Offered no publication, its draft is still the page its link opens.)
+  if (draft && ownBeside) meta.shape.draft = draft;
   if (
     shares(env) &&
     !surfaces(args).size &&
+    // (What the share would refuse, the View does not offer.)
+    !ownBeside &&
     !user?.blocked &&
     (!built?.textures["texture.png"] || env.textureStore)
   ) {
-    const exported = partDirectives(String(script)).exports;
+    // (Shared from its parts' pinned files a scene keeps none of its own, so
+    // no part is published with it: the dialog offers none.)
+    const exported = pinned ? [] : partDirectives(String(script)).exports;
     const parts = exported.map((e) => e.name);
     // (Every name is in `parts`: the shaders among them are named again.)
     const shaderParts = exported.filter((e) => e.shader).map((e) => e.name);
@@ -4007,6 +4117,8 @@ async function present(
       ...(env.glb && isZip(env.glb.bytes)
         ? { partTerrain: Boolean(partTerrain) }
         : {}),
+      // (No copy is kept of either file: the dialog says so before consent.)
+      ...(pinned ? { pinnedFiles: true } : {}),
       ...(uploaded || imported
         ? args.texture_id
           ? { textureId: args.texture_id }
@@ -4020,7 +4132,7 @@ async function present(
       ? " with this title and script (which publishes it WITHOUT the synthesized voice: tell the user first)"
       : " with this title and script";
   const sharing = shares(env)
-    ? ` Nothing was published: if the user asks to share it, call ${SHARE_TOOL}${how}.${partTerrain ? " The part supplies its own published terrain ZIP, and sharing publishes a copy of that archive with this model. Keep the original import or draft and omit model_id." : ""}${imported ? " Keep the import source and all pinned part maps. Resubmit any named scene maps with explicit permission." : uploaded && !args.texture_id ? " The part supplies its own published texture. Keep the original import or draft and omit image arguments." : built?.textures["texture.png"] ? " Include the same surface map again and confirm publication of the surface image too." : ""}`
+    ? ` Nothing was published: if the user asks to share it, call ${SHARE_TOOL}${how}.${pinned ? " The parts supply their own published terrain ZIP and maps. Sharing keeps no copy of them: the shared page draws from those pinned part versions and stops drawing if one is withdrawn, so say so before sharing. Keep the original imports or draft, omit model_id, send no files and share it as a model, not as a part." : ownBeside ? " It cannot be shared as it is: a shared model keeps one file, and this one draws a terrain part's archive and a texture of the caller's own. Say so if the user asks to share it." : partTerrain ? " The part supplies its own published terrain ZIP, and sharing publishes a copy of that archive with this model. Keep the original import or draft and omit model_id." : ""}${pinned || ownBeside ? "" : imported ? " Keep the import source and all pinned part maps. Resubmit any named scene maps with explicit permission." : uploaded && !args.texture_id ? " The part supplies its own published texture. Keep the original import or draft and omit image arguments." : built?.textures["texture.png"] ? " Include the same surface map again and confirm publication of the surface image too." : ""}`
     : "";
   const sound = voiced
     ? " The speech is in the model: it is heard after the user presses the sound button (tell them). You have not heard it."

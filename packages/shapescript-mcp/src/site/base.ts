@@ -3,7 +3,7 @@
 // kinds, the 3D model.
 import type { Database, Kind, Site, SiteEnv } from "@gui-chat-plugin/mcp-site";
 import type { TextureAssets } from "@gui-chat-plugin/shapescript";
-import { PartError, resolveStream } from "../parts";
+import { PartError, pinnedPartFiles, resolveStream } from "../parts";
 import { ANI_ORIGIN } from "../ani";
 import type { AnimationHost } from "../animation";
 
@@ -68,8 +68,18 @@ export const shapeKind = (view: () => Promise<string>): Kind => ({
   async pageData(db, work, origin) {
     // Streaming works keep the pinned source in both columns, with no
     // bundled maps. Recheck public visibility before serving the manifest.
-    if (work.assetKey || !work.source || work.source !== work.script)
-      return undefined;
+    if (work.assetKey || !work.source) return undefined;
+    // Shared by its imports' pins, with no copy of their files (a terrain
+    // part beside textured parts): the page is told where those versions
+    // keep them. A work whose imports give no file is shown as it is kept,
+    // whatever became of its parts.
+    if (work.source !== work.script)
+      return /texture\.png|part-\d+\.png|terrain/.test(work.script)
+        ? pinnedPartFiles(db, origin, work.source, work.script).then(
+            (files) => files && { script: work.script, ...files },
+            () => undefined,
+          )
+        : undefined;
     try {
       const stream = await resolveStream(db, work.source, origin);
       return stream ? { script: stream.script, stream } : null;

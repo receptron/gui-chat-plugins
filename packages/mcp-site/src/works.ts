@@ -873,6 +873,7 @@ export async function pages(
     // What the page's own script shows: the work, whose it is, and where
     // its maker's others are.
     `<script type="application/json" id="shared">${inScript({
+      ...data,
       id: work.id,
       kind: work.kind,
       title: work.title,

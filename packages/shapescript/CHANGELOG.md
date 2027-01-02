@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.107.1
+
+The CLI takes a terrain part beside textured parts, as the servers now do: `check`, `render` and the rest draw the survey and the parts' pictures together.
+
 ## 8.107.0
 
 Draw again and again without starting a browser each time: `mulmo3d render-server` keeps one browser and reads a `render` request a line, as JSON. A script that has not changed is not built again, a failed request is answered and the next is read, and its frames are the bytes `render` writes.
