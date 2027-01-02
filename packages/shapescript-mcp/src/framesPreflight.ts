@@ -98,14 +98,16 @@ export function jobRefusal(
   for (const picture of Object.values(job.textures ?? {}))
     if (picture?.rgba) pictures += picture.rgba.length;
   const files = (job.glb?.length ?? 0) + pictures;
-  // And the rest of the job as it is written (its times, its size, every
-  // name, what stands around each file), with the long strings left out:
-  // the renderer bounds the whole of what it is sent.
-  const rest = new TextEncoder().encode(
+  // The job as it is written, to the byte: everything but the three long
+  // kinds of string is written out here (its times, its size, every name,
+  // the faces), and each of those is added once by its length. (Base64 is
+  // one byte a character; the script's is its JSON without the two quotes
+  // the empty one already has.)
+  const encoder = new TextEncoder();
+  const rest = encoder.encode(
     JSON.stringify({
       ...job,
       script: "",
-      fonts: undefined,
       ...(job.glb === undefined ? {} : { glb: "" }),
       ...(job.textures
         ? {
@@ -119,7 +121,9 @@ export function jobRefusal(
         : {}),
     }),
   ).length;
-  if (bytes + files + rest <= mostBytes) return undefined;
+  const written =
+    rest + encoder.encode(JSON.stringify(job.script)).length - 2 + files;
+  if (written <= mostBytes) return undefined;
   const what =
     job.glb === undefined
       ? "the pictures are"
@@ -129,7 +133,7 @@ export function jobRefusal(
   const sent = `${what} about ${megabytes(files)} MB as sent`;
   const most = `the renderer takes a job of ${megabytes(mostBytes)} MB`;
   // The files alone past the bound: nothing of the script's would help.
-  if (files + rest > mostBytes)
+  if (written - bytes > mostBytes)
     return `${sent}, and ${most}. The script is not at fault, and each file is one the View draws: frames of this scene cannot be drawn with them together, so say so and go by the View`;
   // They fit, and what is sent beside them does not: said of what can be
   // made less, the lettering where there is any.

@@ -394,20 +394,23 @@ describe("the preflight's own parts", () => {
       jobRefusal({ script: CUBE, glb, textures: { lost: null } }, most),
       undefined,
     );
-    // (To the byte the renderer counts: names, times and what stands around
-    // the files are part of the job.)
-    const edge = (extra: object) =>
-      jobRefusal(
-        {
-          script: CUBE,
-          glb: "A".repeat(1000),
-          textures: { "texture.png": { rgba: "A".repeat(1000) } },
-          ...extra,
-        },
-        2100,
-      );
-    assert.equal(edge({}), undefined);
-    assert.ok(edge({ times: Array.from({ length: 6 }, () => 1.23456) }));
+    // (To the byte the renderer counts: the job as it is written, with its
+    // names, times and faces. Taken at that length, refused one under it.)
+    const whole = {
+      kind: "frames",
+      script: CUBE + ' // "桜"',
+      glb: "A".repeat(1000),
+      textures: {
+        "texture.png": { width: 1, height: 1, rgba: "AAAA" },
+        lost: null,
+      },
+      fonts: { A: { 桜: glyph } },
+      times: [0, 1.5],
+      width: 512,
+    };
+    const length = new TextEncoder().encode(JSON.stringify(whole)).length;
+    assert.equal(jobRefusal(whole, length), undefined);
+    assert.ok(jobRefusal(whole, length - 1));
     // (A model file alone beside lettering is counted too; and with no
     // lettering to make less, none is spoken of.)
     const tight = MOST_GLB_BASE64 + 100_000;
