@@ -1116,8 +1116,8 @@ export function draftNames(script: string) {
  * names its maps are drawn by depend on which were reserved then, which the
  * server notes in a leading `// @reserved-maps` line of the kept script. A
  * source whose own first line reads like that note keeps it through linking,
- * so there the server's note is the first of two such lines, and one alone
- * is the maker's and reserves nothing. Read from where the lines stand, not
+ * so the server's note is there only where the kept script begins with one
+ * more such line than its source does; otherwise nothing was reserved. Read from where the lines stand, not
  * from what the script seems to draw: a rewrite of the script since (speech,
  * a pinned avatar) changes neither. Every reader of a draft or a shared work
  * asks this, so that they agree.
@@ -1127,8 +1127,11 @@ export async function resolveKept(
   source: string,
   script: string,
 ): ReturnType<typeof resolveParts> {
-  const note = /^\/\/ @reserved-maps [^\n]+\n/;
-  const noted = !note.test(source) || note.test(script.replace(note, ""));
+  // (However many such lines the source itself begins with.)
+  const leading = (text: string) =>
+    /^(?:\/\/ @reserved-maps [^\n]+\n)*/.exec(text)?.[0].split("\n").length ??
+    1;
+  const noted = leading(script) > leading(source);
   return resolveParts(db, source, noted ? draftNames(script) : new Set());
 }
 export async function draftPartMaps(

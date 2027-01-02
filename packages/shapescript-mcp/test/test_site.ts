@@ -5969,6 +5969,23 @@ it("shows and shares a terrain part beside a textured part from their pinned fil
     ),
     files,
   );
+  // (Two such lines of its maker's are still no note of the server's.)
+  const twice = `// @reserved-maps texture.png\n// @reserved-maps texture.png\n${placed}`;
+  const twiceShown = fine(
+    await them(PRESENT_TOOL, { title: "Twice", script: twice }),
+  );
+  const twiceDraft = db.raw
+    .prepare("SELECT script,source FROM drafts WHERE id=?")
+    .get(String(twiceShown.structuredContent?.draft));
+  assert.deepEqual(
+    await draftPartMaps(
+      db,
+      ORIGIN,
+      String(twiceDraft?.source),
+      String(twiceDraft?.script),
+    ),
+    files,
+  );
   // (With a map of the caller's own reserved, the server's note stands
   // before that line, and is the one read: the part's map has its own name.)
   const both = fine(
