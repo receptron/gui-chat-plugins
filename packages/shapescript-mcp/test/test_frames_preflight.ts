@@ -394,6 +394,20 @@ describe("the preflight's own parts", () => {
       jobRefusal({ script: CUBE, glb, textures: { lost: null } }, most),
       undefined,
     );
+    // (To the byte the renderer counts: names, times and what stands around
+    // the files are part of the job.)
+    const edge = (extra: object) =>
+      jobRefusal(
+        {
+          script: CUBE,
+          glb: "A".repeat(1000),
+          textures: { "texture.png": { rgba: "A".repeat(1000) } },
+          ...extra,
+        },
+        2100,
+      );
+    assert.equal(edge({}), undefined);
+    assert.ok(edge({ times: Array.from({ length: 6 }, () => 1.23456) }));
     // (A model file alone beside lettering is counted too; and with no
     // lettering to make less, none is spoken of.)
     const tight = MOST_GLB_BASE64 + 100_000;

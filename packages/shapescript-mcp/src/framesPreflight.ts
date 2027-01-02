@@ -96,9 +96,30 @@ export function jobRefusal(
   // each. (A name with no picture is a few bytes, and no picture.)
   let pictures = 0;
   for (const picture of Object.values(job.textures ?? {}))
-    if (picture?.rgba) pictures += picture.rgba.length + 80;
+    if (picture?.rgba) pictures += picture.rgba.length;
   const files = (job.glb?.length ?? 0) + pictures;
-  if (bytes + files <= mostBytes) return undefined;
+  // And the rest of the job as it is written (its times, its size, every
+  // name, what stands around each file), with the long strings left out:
+  // the renderer bounds the whole of what it is sent.
+  const rest = new TextEncoder().encode(
+    JSON.stringify({
+      ...job,
+      script: "",
+      fonts: undefined,
+      ...(job.glb === undefined ? {} : { glb: "" }),
+      ...(job.textures
+        ? {
+            textures: Object.fromEntries(
+              Object.entries(job.textures).map(([name, picture]) => [
+                name,
+                picture && { ...picture, rgba: "" },
+              ]),
+            ),
+          }
+        : {}),
+    }),
+  ).length;
+  if (bytes + files + rest <= mostBytes) return undefined;
   const what =
     job.glb === undefined
       ? "the pictures are"
@@ -108,7 +129,7 @@ export function jobRefusal(
   const sent = `${what} about ${megabytes(files)} MB as sent`;
   const most = `the renderer takes a job of ${megabytes(mostBytes)} MB`;
   // The files alone past the bound: nothing of the script's would help.
-  if (files > mostBytes)
+  if (files + rest > mostBytes)
     return `${sent}, and ${most}. The script is not at fault, and each file is one the View draws: frames of this scene cannot be drawn with them together, so say so and go by the View`;
   // They fit, and what is sent beside them does not: said of what can be
   // made less, the lettering where there is any.
