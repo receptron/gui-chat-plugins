@@ -3,6 +3,7 @@
 ## 0.47.0
 
 - A scene may import textured parts beside a terrain part. A work keeps one file, so such a scene is shared with no copy of either: its page and `show_shapescript` are told where the pinned versions keep the archive and the maps, resolved from the imports in its source. Nothing of the caller's own may be sent with it, and it is not shared as a part. It needs those part versions to remain available.
+- The View's address is `ui://shapescript/view-0.18.0-r72.html`: its publish dialog says, before consent, that a scene shared from its parts' pinned files keeps no copy of them. Earlier addresses continue to resolve.
 - A draft's page (`/movie/open/<draft>`) is told where an imported terrain part's archive is: `draftPartMaps` answers `modelUrl` beside `partMaps`. A bare draft link of such a scene stopped at "Supply the terrain ZIP".
 
 ## 0.46.0

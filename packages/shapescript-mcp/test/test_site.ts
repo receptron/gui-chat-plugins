@@ -5799,6 +5799,11 @@ it("shows and shares a terrain part beside a textured part from their pinned fil
   assert.match(wordsOf(fine(logo)), /cannot be shared as it is/);
   assert.doesNotMatch(wordsOf(logo), /Sharing keeps no copy/);
   assert.equal((logo._meta?.shape as { publish?: unknown }).publish, undefined);
+  assert.equal(
+    (logo._meta?.shape as { draft?: unknown }).draft,
+    logo.structuredContent?.draft,
+  );
+  assert.ok(logo.structuredContent?.draft);
   // (A call with no surface map of its own is shared from the pins still.)
   const bare = fine(
     await them(PRESENT_TOOL, { title: "Bare", script: placed, textures: [] }),

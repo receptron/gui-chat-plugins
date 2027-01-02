@@ -254,11 +254,11 @@ export type McpEnv = Env & {
 
 // An address is a host cache key and can live in a conversation indefinitely.
 // Generation 2 reads import plans as well as the original inline results.
-export const VIEW_URI = "ui://shapescript/view-0.18.0-r71.html";
+export const VIEW_URI = "ui://shapescript/view-0.18.0-r72.html";
 export const EARLIER_VIEW_URIS: readonly string[] = [
   ...Array.from(
-    { length: 69 },
-    (_, i) => `ui://shapescript/view-0.18.0-r${70 - i}.html`,
+    { length: 70 },
+    (_, i) => `ui://shapescript/view-0.18.0-r${71 - i}.html`,
   ),
   "ui://shapescript/view-0.18.0.html",
   "ui://shapescript/view-0.17.0.html",
@@ -4054,6 +4054,8 @@ async function present(
       ));
   const pinned = !!partTerrain && !!(imported || uploaded) && !own;
   const ownBeside = !!partTerrain && own;
+  // (Offered no publication, its draft is still the page its link opens.)
+  if (draft && ownBeside) meta.shape.draft = draft;
   if (
     shares(env) &&
     !surfaces(args).size &&
