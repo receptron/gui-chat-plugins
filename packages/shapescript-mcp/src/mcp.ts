@@ -2121,6 +2121,15 @@ async function share(
           ? "Not shared: only one public file is supported, and a terrain ZIP cannot be shared with texture.png."
           : "Embed the texture in the GLB before sharing. Only one public file is supported.",
     );
+  // (Updated into this scene, a part's own work would be that part no more:
+  // the scene would be shared and have nothing to draw from.)
+  if (pins && update !== undefined && source) {
+    const { images, terrain } = await pinnedParts(db, source, given.script);
+    if ([terrain, ...images.values()].some((file) => file?.id === update))
+      return failed(
+        "Not shared: `update` names the work of a part this scene imports, and replacing it would withdraw the part the scene is drawn from. Share it as a new model (`fresh: true`), or update another.",
+      );
+  }
   if (pins && part)
     return failed(
       "Not shared: a scene of a terrain part and textured parts keeps no file of its own to publish a part with. Share it without `part`.",

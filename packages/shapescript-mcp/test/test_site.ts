@@ -5985,6 +5985,18 @@ it("shows and shares a terrain part beside a textured part from their pinned fil
     ),
     files,
   );
+  // Never over the work of a part it is drawn from: that would withdraw it.
+  for (const work of [links?.id, ball?.id]) {
+    const over = await me(SHARE_TOOL, {
+      title: "Round",
+      script: placed,
+      acceptLicense: true,
+      update: work,
+    });
+    assert.equal(over.isError, true);
+    assert.match(wordsOf(over), /would withdraw the part/);
+  }
+  assert.ok(await partTerrainZip(db, store, links?.partRef));
   const part = await them(SHARE_TOOL, {
     title: "Resort",
     script: `export define Resort {\n import "${String(links?.partRef)}" as Course\n import "${String(ball?.partRef)}" as Ball\n Course\n Ball\n}\nResort`,
