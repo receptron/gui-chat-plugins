@@ -5804,7 +5804,11 @@ it("shows and shares a terrain part beside a textured part from their pinned fil
     await them(PRESENT_TOOL, { title: "Bare", script: placed, textures: [] }),
   );
   assert.match(wordsOf(bare), /Sharing keeps no copy of them/);
-  assert.ok((bare._meta?.shape as { publish?: unknown }).publish);
+  assert.equal(
+    (bare._meta?.shape as { publish?: { pinnedFiles?: boolean } }).publish
+      ?.pinnedFiles,
+    true,
+  );
   const offered = (result: ToolResult) =>
     (fine(result)._meta?.shape as { publish?: { parts?: string[] } }).publish
       ?.parts;
@@ -5900,7 +5904,7 @@ it("shows and shares a terrain part beside a textured part from their pinned fil
   const noted = fine(
     await them(SHARE_TOOL, {
       title: "Noted",
-      script: `// @reserved-maps texture.png\n${placed}`,
+      script: `// @reserved-maps texture.png\n// not "part-1.png"\n${placed}`,
       acceptLicense: true,
     }),
   );
@@ -5922,7 +5926,7 @@ it("shows and shares a terrain part beside a textured part from their pinned fil
   const notedShown = fine(
     await them(PRESENT_TOOL, {
       title: "Noted",
-      script: `// @reserved-maps texture.png\n${placed}`,
+      script: `// @reserved-maps texture.png\n// not "part-1.png"\n${placed}`,
     }),
   );
   const notedDraft = db.raw

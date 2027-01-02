@@ -1111,7 +1111,8 @@ export function draftNames(script: string) {
  * names its maps are drawn by depend on which were reserved then, and a kept
  * script says so in a leading `// @reserved-maps` line only where the server
  * wrote one: a line its maker wrote there reads the same. So the layout is
- * the one whose every name the script draws, with that line or without it.
+ * the one whose expansion the script is, with that line or without it, or
+ * failing both the one whose every name the script draws.
  * Every reader of a draft or a shared work asks this, so that they agree.
  */
 export async function resolveKept(
@@ -1125,8 +1126,12 @@ export async function resolveKept(
     );
   const reserved = draftNames(script);
   const first = await resolveParts(db, source, reserved);
-  if (!reserved.size || drawn(first)) return first;
+  if (!reserved.size || first.script === script) return first;
+  // The expansion itself says which, where it was kept as it was linked;
+  // one rewritten since (speech, a pinned avatar) is read by its names.
   const plain = await resolveParts(db, source);
+  if (plain.script === script) return plain;
+  if (drawn(first)) return first;
   return drawn(plain) ? plain : first;
 }
 export async function draftPartMaps(

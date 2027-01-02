@@ -4097,6 +4097,8 @@ async function present(
       ...(env.glb && isZip(env.glb.bytes)
         ? { partTerrain: Boolean(partTerrain) }
         : {}),
+      // (No copy is kept of either file: the dialog says so before consent.)
+      ...(pinned ? { pinnedFiles: true } : {}),
       ...(uploaded || imported
         ? args.texture_id
           ? { textureId: args.texture_id }
