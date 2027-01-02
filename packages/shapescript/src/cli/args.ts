@@ -387,7 +387,7 @@ A script's import "author/slug@1.0" as Alias lines are resolved before any
 command reads it: each part is fetched once from share.mulmocast.com and kept
 in MULMO3D_CACHE_DIR, or this user's cache directory. Imported parts can
 each bring a different PNG, up to 128 MiB of decoded pixels together. A
-terrain part cannot share a scene with a textured part. Its survey
+scene takes one terrain part, with textured parts beside it. Its survey
 (a ZIP) is fetched and kept with it. A script with no import asks nothing of
 the network, and --offline never does.
 

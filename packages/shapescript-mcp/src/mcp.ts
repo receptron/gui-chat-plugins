@@ -4044,13 +4044,24 @@ async function present(
     };
   } else withSource(meta, source);
   if (env.glb) meta.shape.modelUrl = env.glb.url;
+  // A terrain part's archive beside maps: the parts' own (shared from their
+  // pinned files, with no copy), or with one of the caller's (never shared:
+  // a work keeps one file).
+  const own =
+    args.texture_id != null ||
+    args.textureImage != null ||
+    args.textures != null;
+  const pinned = !!partTerrain && !!(imported || uploaded) && !own;
+  const ownBeside = !!partTerrain && own;
   if (
     shares(env) &&
     !surfaces(args).size &&
     !user?.blocked &&
     (!built?.textures["texture.png"] || env.textureStore)
   ) {
-    const exported = partDirectives(String(script)).exports;
+    // (Shared from its parts' pinned files a scene keeps none of its own, so
+    // no part is published with it: the dialog offers none.)
+    const exported = pinned ? [] : partDirectives(String(script)).exports;
     const parts = exported.map((e) => e.name);
     // (Every name is in `parts`: the shaders among them are named again.)
     const shaderParts = exported.filter((e) => e.shader).map((e) => e.name);
@@ -4089,7 +4100,7 @@ async function present(
       ? " with this title and script (which publishes it WITHOUT the synthesized voice: tell the user first)"
       : " with this title and script";
   const sharing = shares(env)
-    ? ` Nothing was published: if the user asks to share it, call ${SHARE_TOOL}${how}.${partTerrain ? (imported || uploaded ? " The parts supply their own published terrain ZIP and maps. Sharing keeps no copy of them: the shared page draws from those pinned part versions and stops drawing if one is withdrawn, so say so before sharing. Keep the original imports or draft, omit model_id and send no files." : " The part supplies its own published terrain ZIP, and sharing publishes a copy of that archive with this model. Keep the original import or draft and omit model_id.") : ""}${partTerrain && (imported || uploaded) ? "" : imported ? " Keep the import source and all pinned part maps. Resubmit any named scene maps with explicit permission." : uploaded && !args.texture_id ? " The part supplies its own published texture. Keep the original import or draft and omit image arguments." : built?.textures["texture.png"] ? " Include the same surface map again and confirm publication of the surface image too." : ""}`
+    ? ` Nothing was published: if the user asks to share it, call ${SHARE_TOOL}${how}.${pinned ? " The parts supply their own published terrain ZIP and maps. Sharing keeps no copy of them: the shared page draws from those pinned part versions and stops drawing if one is withdrawn, so say so before sharing. Keep the original imports or draft, omit model_id, send no files and share it as a model, not as a part." : ownBeside ? " It cannot be shared as it is: a shared model keeps one file, and this one draws a terrain part's archive and a texture of the caller's own. Say so if the user asks to share it." : partTerrain ? " The part supplies its own published terrain ZIP, and sharing publishes a copy of that archive with this model. Keep the original import or draft and omit model_id." : ""}${pinned || ownBeside ? "" : imported ? " Keep the import source and all pinned part maps. Resubmit any named scene maps with explicit permission." : uploaded && !args.texture_id ? " The part supplies its own published texture. Keep the original import or draft and omit image arguments." : built?.textures["texture.png"] ? " Include the same surface map again and confirm publication of the surface image too." : ""}`
     : "";
   const sound = voiced
     ? " The speech is in the model: it is heard after the user presses the sound button (tell them). You have not heard it."

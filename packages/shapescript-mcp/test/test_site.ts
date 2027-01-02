@@ -5789,6 +5789,34 @@ it("shows and shares a terrain part beside a textured part from their pinned fil
     files,
   );
   assert.match(wordsOf(shown), /Sharing keeps no copy of them/);
+  // With a texture of the caller's own beside the archive, it is said not to
+  // be shared; and no part is offered of a scene that keeps no file.
+  const logo = await them(PRESENT_TOOL, {
+    title: "Logo",
+    script: `import "${String(links?.partRef)}" as Course\nCourse\ncube { texture "texture.png" }`,
+    textures: [{ name: "texture.png", data: png }],
+  });
+  assert.match(wordsOf(fine(logo)), /cannot be shared as it is/);
+  assert.doesNotMatch(wordsOf(logo), /Sharing keeps no copy/);
+  const offered = (result: ToolResult) =>
+    (fine(result)._meta?.shape as { publish?: { parts?: string[] } }).publish
+      ?.parts;
+  const exporting = `export define Tee { cube }\nTee\n`;
+  assert.deepEqual(
+    offered(
+      await them(PRESENT_TOOL, {
+        title: "Tee",
+        script: `${exporting}import "${String(ball?.partRef)}" as Ball\nBall`,
+      }),
+    ),
+    ["Tee"],
+  );
+  assert.equal(
+    offered(
+      await them(PRESENT_TOOL, { title: "Tee", script: exporting + placed }),
+    ),
+    undefined,
+  );
   // A renderer asked for frames of the draft is handed the archive too.
   const host = swatchHost();
   const rendering = callsAs({
