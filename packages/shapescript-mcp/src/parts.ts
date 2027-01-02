@@ -1112,7 +1112,7 @@ export function draftNames(script: string) {
  * script says so in a leading `// @reserved-maps` line only where the server
  * wrote one: a line its maker wrote there reads the same. So the layout is
  * the one whose expansion the script is, with that line or without it, or
- * failing both the one whose every name the script draws.
+ * failing both the one whose every name a map line of the script draws.
  * Every reader of a draft or a shared work asks this, so that they agree.
  */
 export async function resolveKept(
@@ -1120,9 +1120,22 @@ export async function resolveKept(
   source: string,
   script: string,
 ): ReturnType<typeof resolveParts> {
+  // (A name a map line draws, before any comment on its line: not one that
+  // is only quoted in a comment.)
+  const lines = script.split("\n");
+  const draws = (name: string) => {
+    const line = new RegExp(
+      `\\b(?:texture|normalMap|metalnessMap|roughnessMap|displacementMap)\\s+"${name.replace(".", "\\.")}"`,
+    );
+    return lines.some((text) => {
+      const at = text.search(line);
+      const comment = text.indexOf("//");
+      return at >= 0 && (comment < 0 || at < comment);
+    });
+  };
   const drawn = (found: Awaited<ReturnType<typeof resolveParts>>) =>
     [...found.images.keys(), ...(found.image ? ["texture.png"] : [])].every(
-      (name) => script.includes(`"${name}"`),
+      draws,
     );
   const reserved = draftNames(script);
   const first = await resolveParts(db, source, reserved);

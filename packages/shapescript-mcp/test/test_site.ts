@@ -5946,6 +5946,17 @@ it("shows and shares a terrain part beside a textured part from their pinned fil
     ),
     files,
   );
+  // (Rewritten since it was linked, as for speech or a pinned avatar, it is
+  // read by the names its map lines draw: not by one quoted in a comment.)
+  assert.deepEqual(
+    await draftPartMaps(
+      db,
+      ORIGIN,
+      String(notedDraft?.source),
+      String(notedDraft?.script) + "\n// rewritten",
+    ),
+    files,
+  );
   assert.deepEqual(
     filesOf(
       await them(SHARE_TOOL, {
