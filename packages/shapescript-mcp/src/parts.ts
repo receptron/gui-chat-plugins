@@ -1113,46 +1113,23 @@ export function draftNames(script: string) {
 }
 /**
  * A kept script's imports, resolved as they were when it was linked. The
- * names its maps are drawn by depend on which were reserved then, and a kept
- * script says so in a leading `// @reserved-maps` line only where the server
- * wrote one: a line its maker wrote there reads the same. So the layout is
- * the one whose expansion the script is, with that line or without it, or
- * failing both the one whose every name a map line of the script draws.
- * Every reader of a draft or a shared work asks this, so that they agree.
+ * names its maps are drawn by depend on which were reserved then, which the
+ * server notes in a leading `// @reserved-maps` line of the kept script. A
+ * source whose own first line reads like that note keeps it through linking,
+ * so there the server's note is the first of two such lines, and one alone
+ * is the maker's and reserves nothing. Read from where the lines stand, not
+ * from what the script seems to draw: a rewrite of the script since (speech,
+ * a pinned avatar) changes neither. Every reader of a draft or a shared work
+ * asks this, so that they agree.
  */
 export async function resolveKept(
   db: Database,
   source: string,
   script: string,
 ): ReturnType<typeof resolveParts> {
-  // (A name a map line draws, before any comment on its line: not one that
-  // is only quoted in a comment.)
-  const lines = script.split("\n");
-  const draws = (name: string) => {
-    const line = new RegExp(
-      `\\b(?:texture|normalMap|metalnessMap|roughnessMap|displacementMap)\\s+"${name.replace(".", "\\.")}"`,
-      // (Keywords are read whatever their case, as the parser reads them.)
-      "i",
-    );
-    return lines.some((text) => {
-      const at = text.search(line);
-      const comment = text.indexOf("//");
-      return at >= 0 && (comment < 0 || at < comment);
-    });
-  };
-  const drawn = (found: Awaited<ReturnType<typeof resolveParts>>) =>
-    [...found.images.keys(), ...(found.image ? ["texture.png"] : [])].every(
-      draws,
-    );
-  const reserved = draftNames(script);
-  const first = await resolveParts(db, source, reserved);
-  if (!reserved.size || first.script === script) return first;
-  // The expansion itself says which, where it was kept as it was linked;
-  // one rewritten since (speech, a pinned avatar) is read by its names.
-  const plain = await resolveParts(db, source);
-  if (plain.script === script) return plain;
-  if (drawn(first)) return first;
-  return drawn(plain) ? plain : first;
+  const note = /^\/\/ @reserved-maps [^\n]+\n/;
+  const noted = !note.test(source) || note.test(script.replace(note, ""));
+  return resolveParts(db, source, noted ? draftNames(script) : new Set());
 }
 export async function draftPartMaps(
   db: Database,

@@ -5947,7 +5947,7 @@ it("shows and shares a terrain part beside a textured part from their pinned fil
     files,
   );
   // (Rewritten since it was linked, as for speech or a pinned avatar, it is
-  // read by the names its map lines draw: not by one quoted in a comment.)
+  // read the same: by where that line stands, not by what the script draws.)
   assert.deepEqual(
     await draftPartMaps(
       db,
@@ -5964,10 +5964,36 @@ it("shows and shares a terrain part beside a textured part from their pinned fil
       String(notedDraft?.source),
       String(notedDraft?.script).replace(
         'texture "texture.png"',
-        'Texture "texture.png"',
+        'Texture"texture.png"',
       ) + "\n// rewritten",
     ),
     files,
+  );
+  // (With a map of the caller's own reserved, the server's note stands
+  // before that line, and is the one read: the part's map has its own name.)
+  const both = fine(
+    await them(PRESENT_TOOL, {
+      title: "Both",
+      script: `// @reserved-maps texture.png\n${placed}\ncube { texture "texture.png" }`,
+      textures: [{ name: "texture.png", data: png }],
+    }),
+  );
+  const bothDraft = db.raw
+    .prepare("SELECT script,source FROM drafts WHERE id=?")
+    .get(String(both.structuredContent?.draft));
+  assert.match(
+    String(bothDraft?.script),
+    /^\/\/ @reserved-maps texture\.png\n\/\/ @reserved-maps texture\.png\n/,
+  );
+  const bothFiles = await draftPartMaps(
+    db,
+    ORIGIN,
+    String(bothDraft?.source),
+    String(bothDraft?.script),
+  );
+  assert.deepEqual(
+    Object.keys((bothFiles as { partMaps?: object }).partMaps ?? {}),
+    ["part-1.png"],
   );
   assert.deepEqual(
     filesOf(
